@@ -666,7 +666,7 @@ final class WorkspaceModel: ObservableObject {
     private var chatSessions: [UUID?: ChatSession] = [:]
     private var plannerSessions: [UUID?: PlannerSession] = [:]
     @Published private(set) var transcriptionStatuses: [UUID: String] = [:]
-    private var transcriptionTasks: [UUID: Task<Void, Never>] = [:]
+    @Published private var transcriptionTasks: [UUID: (id: UUID, task: Task<Void, Never>)] = [:]
 
     func plannerSession(for classID: UUID?) -> PlannerSession {
         if let session = plannerSessions[classID] { return session }
@@ -695,93 +695,65 @@ final class WorkspaceModel: ObservableObject {
         transcriptionStatuses[recordingID]
     }
 
-    func transcribeLectureLocally(_ recordingID: UUID) {
-        guard transcriptionTasks[recordingID] == nil,
-              let repository,
-              let recording = state.recordings.first(where: { $0.id == recordingID }),
-              let path = recording.localAudioPath, path.hasPrefix("/"), !path.utf8.contains(0) else {
-            if state.recordings.first(where: { $0.id == recordingID })?.localAudioPath == nil {
-                errorMessage = "Link the finalized lecture audio before starting local transcription."
-            }
+    func isTranscribing(_ recordingID: UUID) -> Bool { transcriptionTasks[recordingID] != nil }
+
+    func transcribeLectureLocally(_ recordingID: UUID, source: LectureTranscriptSource = .recording) {
+        guard transcriptionTasks[recordingID] == nil, let repository,
+              let recording = state.recordings.first(where: { $0.id == recordingID }) else { return }
+        guard recording.localAudioPath != nil else {
+            errorMessage = "Link the finalized lecture audio before transcribing it."
             return
         }
-        transcriptionStatuses[recordingID] = "Checking the finalized audio…"
         let root = rootURL
-        let expected = recording
-        transcriptionTasks[recordingID] = Task { @MainActor [weak self] in
+        let work = LocalLectureTranscription(library: root, recording: recording)
+        let attempt = UUID()
+        switch source {
+        case .recording where work.hasSavedResponse, .transcriptionID, .jsonFile:
+            transcriptionStatuses[recordingID] = "Recovering the transcript…"
+        default:
+            transcriptionStatuses[recordingID] = "Transcribing with ElevenLabs…"
+        }
+        let task = Task { @MainActor [weak self] in
+            guard let self else { return }
             defer {
-                self?.transcriptionTasks.removeValue(forKey: recordingID)
+                if transcriptionTasks[recordingID]?.id == attempt { transcriptionTasks[recordingID] = nil }
             }
             do {
-                let credentials = ElevenLabsCredentials.forLibrary(root)
-                let key = try await credentials.apiKeyAsync()
-                self?.transcriptionStatuses[recordingID] = "Transcribing with ElevenLabs…"
-                let audio = URL(fileURLWithPath: path, isDirectory: false)
-                _ = try await AudioPlaybackService.verifyAudio(url: audio, recording: expected)
-                let client = try ElevenLabsTranscriptionClient(apiKey: key)
-                let result = try await client.transcribe(audioURL: audio, expectedSize: expected.sizeBytes,
-                                                         expectedSHA256: expected.sha256)
+                let result = try await work.prepare(source: source) {
+                    let key = try await ElevenLabsCredentials.forLibrary(root).apiKeyAsync()
+                    return try ElevenLabsTranscriptionClient(apiKey: key)
+                }
                 try Task.checkCancellation()
-                try self?.saveLocalTranscript(result, for: expected, repository: repository)
-                self?.transcriptionStatuses[recordingID] = "Transcript saved locally."
-            } catch is CancellationError {
-                self?.transcriptionStatuses[recordingID] = "Transcription cancelled."
+                guard rootURL == root else { return }
+                try work.save(result, in: repository)
+                await Task.detached(priority: .utility) { work.finish(result) }.value
+                guard rootURL == root, transcriptionTasks[recordingID]?.id == attempt else { return }
+                refresh()
+                transcriptionStatuses[recordingID] = "Transcript saved locally."
             } catch {
-                self?.transcriptionStatuses[recordingID] = error.localizedDescription
-                self?.errorMessage = error.localizedDescription
+                guard rootURL == root, transcriptionTasks[recordingID]?.id == attempt else { return }
+                if Task.isCancelled {
+                    transcriptionStatuses[recordingID] = "Transcription cancelled."
+                } else {
+                    var message = error.localizedDescription
+                    if work.hasSavedResponse {
+                        message += " Use Recover Saved Response to retry without uploading audio."
+                    }
+                    transcriptionStatuses[recordingID] = message
+                    errorMessage = message
+                }
             }
         }
+        transcriptionTasks[recordingID] = (attempt, task)
     }
 
     func cancelLocalTranscription(_ recordingID: UUID) {
-        transcriptionTasks[recordingID]?.cancel()
-        transcriptionTasks.removeValue(forKey: recordingID)
-        transcriptionStatuses[recordingID] = "Transcription cancelled."
+        transcriptionTasks[recordingID]?.task.cancel()
     }
-
     private func cancelLocalTranscriptions() {
-        for task in transcriptionTasks.values { task.cancel() }
+        for entry in transcriptionTasks.values { entry.task.cancel() }
         transcriptionTasks.removeAll()
-    }
-
-    private func saveLocalTranscript(_ result: ElevenLabsTranscriptionResult, for recording: LectureRecording,
-                                     repository: ContextRepository) throws {
-        let acceptedJobID = "local-elevenlabs-\(UUID().uuidString)"
-        let payload: [String: Any] = [
-            "schema_version": 1,
-            "filename": recording.filename,
-            "size_bytes": recording.sizeBytes,
-            "sha256": recording.sha256,
-            "accepted_job_id": acceptedJobID,
-            "cues": result.cues.map { cue in
-                ["start": cue.start, "end": cue.end, "text": cue.text] as [String: Any]
-            },
-            "audio_events": result.audioEvents.map { event in
-                ["start": event.start, "end": event.end, "text": event.text] as [String: Any]
-            }
-        ]
-        let bytes = try JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys])
-        let content = try repository.storePayload(bytes, mediaType: "application/vnd.lcp.transcript+json")
-        let revision = TranscriptRevision(recordingID: recording.id, acceptedJobID: acceptedJobID, content: content,
-                                          cues: result.cues, audioEvents: result.audioEvents,
-                                          createdAt: Date.now, duration: result.duration)
-        try repository.update { state in
-            guard let index = state.recordings.firstIndex(where: { $0.id == recording.id }),
-                  state.recordings[index].filename == recording.filename,
-                  state.recordings[index].sizeBytes == recording.sizeBytes,
-                  state.recordings[index].sha256 == recording.sha256 else {
-                throw DesktopUIError.message("This lecture changed while transcription was running. Reopen it and try again.")
-            }
-            state.transcriptRevisions.append(revision)
-            state.recordings[index].acceptedJobID = acceptedJobID
-            state.recordings[index].currentTranscriptRevisionID = revision.id
-            state.recordings[index].status.processing = "local_transcribed"
-            state.recordings[index].status.quality = "unreviewed"
-            state.recordings[index].status.transcriptAvailable = "available"
-            state.recordings[index].status.drivePublication = "not_published"
-            state.recordings[index].status.observedAt = Date.now
-        }
-        refresh()
+        transcriptionStatuses.removeAll()
     }
 
     func openClassChat(for classID: UUID) {

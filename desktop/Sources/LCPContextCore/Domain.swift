@@ -413,8 +413,12 @@ public struct TranscriptRevision: Codable, Equatable, Identifiable, Sendable {
     public var audioEvents: [TranscriptAudioEvent]
     public var createdAt: Date
     public var duration: Double
+    /// When true every text passage refers to the full recording.
+    public var usesRecordingTiming: Bool?
     public init(id: UUID = UUID(), recordingID: UUID, acceptedJobID: String, content: PayloadReference,
-                cues: [TranscriptCue], audioEvents: [TranscriptAudioEvent] = [], createdAt: Date = Date(), duration: Double = 0) {
+                cues: [TranscriptCue], audioEvents: [TranscriptAudioEvent] = [], createdAt: Date = Date(), duration: Double = 0,
+                usesRecordingTiming: Bool? = nil) {
+        self.usesRecordingTiming = usesRecordingTiming
         self.id = id; self.recordingID = recordingID; self.acceptedJobID = acceptedJobID; self.content = content
         self.cues = cues; self.audioEvents = audioEvents; self.createdAt = createdAt; self.duration = duration
     }

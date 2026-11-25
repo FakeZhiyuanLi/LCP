@@ -33,4 +33,6 @@ Open **Connections** in the sidebar to set up a university account. Choose **Man
 
 **To transcribe a recording**, open **Connections → ElevenLabs → Set Up…**, paste your ElevenLabs API key, and choose **Test and Save Key**. In the class’s **Lectures** tab, select a recording and choose **Transcribe Locally**. ElevenLabs processes the selected audio using your account and may charge for the transcription. LCP saves the transcript in your class library.
 
+If an earlier transcription failed to save, select its recording and choose **Recover Existing Transcript…**. Enter the matching ElevenLabs transcription ID or import its JSON export. **Recover Saved Response** retries a response already on this Mac. Both recovery paths avoid another audio upload. LCP labels text that lacks reliable timestamps as a whole-recording transcript.
+
 **To back up your work**, open **Settings → Library → Back Up Library** and choose a new folder.

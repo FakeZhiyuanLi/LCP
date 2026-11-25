@@ -5,13 +5,15 @@ import LCPContextCore
 /// A transcript returned by ElevenLabs before it is attached to a local
 /// lecture record. The caller owns persistence and source identity.
 public struct ElevenLabsTranscriptionResult: Equatable, Sendable {
+    public let usesRecordingTiming: Bool
     public let languageCode: String
     public let duration: Double
     public let cues: [TranscriptCue]
     public let audioEvents: [TranscriptAudioEvent]
 
     public init(languageCode: String, duration: Double, cues: [TranscriptCue],
-                audioEvents: [TranscriptAudioEvent] = []) {
+                audioEvents: [TranscriptAudioEvent] = [], usesRecordingTiming: Bool = false) {
+        self.usesRecordingTiming = usesRecordingTiming
         self.languageCode = languageCode
         self.duration = duration
         self.cues = cues
@@ -28,6 +30,8 @@ public enum ElevenLabsTranscriptionError: LocalizedError, Equatable, Sendable {
     case invalidAudio
     case responseTooLarge
     case invalidResponse
+    case malformedTranscript
+    case invalidTranscriptID
     case emptyTranscript
     case http(Int)
     case network(Int)
@@ -41,7 +45,11 @@ public enum ElevenLabsTranscriptionError: LocalizedError, Equatable, Sendable {
         case .responseTooLarge:
             return "ElevenLabs returned a response that was too large for LCP to store safely."
         case .invalidResponse:
-            return "ElevenLabs returned an invalid or incomplete transcript."
+            return "LCP could not read the response from ElevenLabs."
+        case .malformedTranscript:
+            return "LCP could not find complete speech text or usable timed passages in this response."
+        case .invalidTranscriptID:
+            return "Enter the transcription ID provided by ElevenLabs."
         case .emptyTranscript:
             return "ElevenLabs returned no spoken transcript for this recording."
         case .http(401):
@@ -126,6 +134,25 @@ public struct ElevenLabsTranscriptionClient: Sendable {
 
     public func transcribe(audioURL: URL, expectedSize: UInt64? = nil,
                            expectedSHA256: String? = nil) async throws -> ElevenLabsTranscriptionResult {
+        let data = try await upload(audioURL: audioURL, expectedSize: expectedSize, expectedSHA256: expectedSHA256)
+        return try Self.parse(data)
+    }
+
+    /// Retrieves an existing result without sending audio or requesting a new transcription.
+    public func retrieveTranscript(id: String) async throws -> Data {
+        let value = id.trimmingCharacters(in: .whitespacesAndNewlines)
+        let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_")
+        guard !value.isEmpty, value.utf8.count <= 256, value.unicodeScalars.allSatisfy(allowed.contains) else {
+            throw ElevenLabsTranscriptionError.invalidTranscriptID
+        }
+        var request = URLRequest(url: endpoint.appendingPathComponent("transcripts").appendingPathComponent(value))
+        request.setValue(apiKey, forHTTPHeaderField: "xi-api-key")
+        let (body, response) = try await requestData(request)
+        try Self.validateResponse(response, body: body)
+        return body
+    }
+
+    func upload(audioURL: URL, expectedSize: UInt64?, expectedSHA256: String?) async throws -> Data {
         let size = try Self.audioSize(audioURL)
         if let expectedSize, expectedSize != size { throw ElevenLabsTranscriptionError.invalidAudio }
         if let expectedSHA256, try Self.digest(audioURL, size: size) != expectedSHA256 {
@@ -172,7 +199,7 @@ public struct ElevenLabsTranscriptionClient: Sendable {
             throw ElevenLabsTranscriptionError.invalidAudio
         }
         try Self.validateResponse(response, body: body)
-        return try Self.parse(body)
+        return body
     }
 
     private func requestData(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
@@ -272,104 +299,4 @@ public struct ElevenLabsTranscriptionClient: Sendable {
         try append(Data("\r\n--\(boundary)--\r\n".utf8))
     }
 
-    private static func parse(_ data: Data) throws -> ElevenLabsTranscriptionResult {
-        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            throw ElevenLabsTranscriptionError.invalidResponse
-        }
-        let language = (object["language_code"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
-            .isEmpty == false ? (object["language_code"] as! String) : "en"
-        let declaredDuration = number(object["audio_duration_secs"]) ?? number(object["duration"])
-
-        let rawWords = object["words"] as? [[String: Any]]
-        var events: [TranscriptAudioEvent] = []
-        var words: [TranscriptCue] = []
-        var wordsValid = rawWords != nil
-        if let rawWords {
-            for item in rawWords {
-                let type = item["type"] as? String
-                // Scribe includes formatting-only spacing entries between
-                // spoken words. They do not participate in speech ordering or
-                // transcript cues. Older responses may omit `type`, which is
-                // treated as a spoken word for compatibility.
-                if type == "spacing" { continue }
-                guard type == nil || type == "word" || type == "audio_event" else {
-                    wordsValid = false
-                    continue
-                }
-                guard let start = number(item["start"]), let end = number(item["end"]),
-                      start.isFinite, end.isFinite, start >= 0, end > start else {
-                    wordsValid = false
-                    continue
-                }
-                let text = (item["text"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                if type == "audio_event" {
-                    guard !text.isEmpty, text.utf8.count <= 65_536 else { wordsValid = false; continue }
-                    events.append(TranscriptAudioEvent(start: start, end: end, text: text))
-                } else {
-                    guard !text.isEmpty, text.utf8.count <= 65_536 else { wordsValid = false; continue }
-                    let speaker = (item["speaker_id"] as? String) ?? (item["speaker"] as? String)
-                    words.append(TranscriptCue(start: start, end: end, text: text, speaker: speaker))
-                }
-            }
-            wordsValid = wordsValid && isOrdered(words)
-        }
-        if let rawEvents = object["audio_events"] as? [[String: Any]] {
-            for item in rawEvents {
-                guard let start = number(item["start"]), let end = number(item["end"]),
-                      start.isFinite, end.isFinite, start >= 0, end > start,
-                      let rawText = item["text"] as? String else {
-                    throw ElevenLabsTranscriptionError.invalidResponse
-                }
-                let text = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !text.isEmpty, text.utf8.count <= 65_536 else {
-                    throw ElevenLabsTranscriptionError.invalidResponse
-                }
-                events.append(TranscriptAudioEvent(start: start, end: end, text: text))
-            }
-        }
-
-        if !wordsValid || words.isEmpty {
-            words = try parseSegments(object["segments"] as? [[String: Any]])
-        }
-        guard !words.isEmpty else { throw ElevenLabsTranscriptionError.emptyTranscript }
-        let maximumEnd = max(words.map(\.end).max() ?? 0, events.map(\.end).max() ?? 0)
-        let duration = max(declaredDuration ?? 0, maximumEnd)
-        guard duration.isFinite, duration > 0 else { throw ElevenLabsTranscriptionError.invalidResponse }
-        guard words.allSatisfy({ $0.end <= duration + 0.001 }), events.allSatisfy({ $0.end <= duration + 0.001 }) else {
-            throw ElevenLabsTranscriptionError.invalidResponse
-        }
-        return ElevenLabsTranscriptionResult(languageCode: language, duration: duration, cues: words,
-                                             audioEvents: events.sorted { $0.start < $1.start })
-    }
-
-    private static func parseSegments(_ segments: [[String: Any]]?) throws -> [TranscriptCue] {
-        guard let segments, !segments.isEmpty else { throw ElevenLabsTranscriptionError.invalidResponse }
-        var cues: [TranscriptCue] = []
-        for item in segments {
-            guard let start = number(item["start"]), let end = number(item["end"]),
-                  start.isFinite, end.isFinite, start >= 0, end > start,
-                  let rawText = item["text"] as? String else { throw ElevenLabsTranscriptionError.invalidResponse }
-            let text = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !text.isEmpty, text.utf8.count <= 65_536 else { throw ElevenLabsTranscriptionError.invalidResponse }
-            let speaker = (item["speaker_id"] as? String) ?? (item["speaker"] as? String)
-            cues.append(TranscriptCue(start: start, end: end, text: text, speaker: speaker))
-        }
-        guard isOrdered(cues) else { throw ElevenLabsTranscriptionError.invalidResponse }
-        return cues
-    }
-
-    private static func isOrdered(_ cues: [TranscriptCue]) -> Bool {
-        var previousStart = -1.0
-        for cue in cues {
-            guard cue.start >= previousStart else { return false }
-            previousStart = cue.start
-        }
-        return true
-    }
-
-    private static func number(_ value: Any?) -> Double? {
-        if let value = value as? NSNumber { return value.doubleValue }
-        if let value = value as? String { return Double(value) }
-        return nil
-    }
 }

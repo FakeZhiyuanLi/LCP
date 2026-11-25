@@ -137,7 +137,7 @@ public struct TranscriptCitationReview: Identifiable, Sendable {
     public func choose(cueIndex: Int) throws -> TranscriptCitationReplacement {
         guard current.cues.indices.contains(cueIndex) else { throw ContextServiceError.invalidCitation }
         let cue = current.cues[cueIndex]
-        let time = RetrievalService.timestamp(cue.start) + "–" + RetrievalService.timestamp(cue.end)
+        let time = RetrievalService.timingLabel(cue, in: current)
         let citation = RetrievalService.citation(classID: original.citation.classID, kind: "transcript",
             sourceID: original.citation.sourceID, revisionID: current.id, digest: current.content.sha256,
             locator: .cues(start: cueIndex, end: cueIndex), label: "\(recordingName) [\(time)]")
@@ -338,7 +338,7 @@ public final class RetrievalService {
                     for (index, cue) in revision.cues.enumerated() {
                         let citation = Self.citation(classID: recording.classID!, kind: "transcript", sourceID: recording.id,
                             revisionID: revision.id, digest: revision.content.sha256, locator: .cues(start: index, end: index),
-                            label: "\(recording.filename) [\(Self.timestamp(cue.start))–\(Self.timestamp(cue.end))]")
+                            label: "\(recording.filename) [\(Self.timingLabel(cue, in: revision))]")
                         add(cue.text, citation: citation, title: recording.filename,
                             provenance: "Accepted lecture transcript · job \(revision.acceptedJobID)")
                     }
@@ -431,7 +431,7 @@ public final class RetrievalService {
             }
             let text = selection.map { cue in
                 let speaker = cue.speaker.map { "\($0): " } ?? ""
-                return "[\(Self.timestamp(cue.start))–\(Self.timestamp(cue.end))] \(speaker)\(cue.text)"
+                return "[\(Self.timingLabel(cue, in: revision))] \(speaker)\(cue.text)"
             }.joined(separator: "\n")
             passage = ResolvedPassage(citation: citation, title: recording.filename, text: text,
                                       provenance: "Accepted lecture transcript · job \(revision.acceptedJobID)")
@@ -578,7 +578,7 @@ public final class RetrievalService {
                         let cue = revision.cues[index]
                         let c = Self.citation(classID: recording.classID!, kind: "transcript", sourceID: recording.id, revisionID: revision.id,
                             digest: revision.content.sha256, locator: .cues(start: index, end: index),
-                            label: "\(recording.filename) [\(Self.timestamp(cue.start))–\(Self.timestamp(cue.end))]")
+                            label: "\(recording.filename) [\(Self.timingLabel(cue, in: revision))]")
                         passages.append(ResolvedPassage(citation: c, title: recording.filename, text: cue.text,
                                                        provenance: "Accepted lecture transcript · job \(revision.acceptedJobID)"))
                     }
@@ -855,6 +855,10 @@ public final class RetrievalService {
         case .cues(let start, let end): return "cues \(start)–\(end)"
         case .whole: return "whole source"
         }
+    }
+
+    public static func timingLabel(_ cue: TranscriptCue, in revision: TranscriptRevision) -> String {
+        revision.usesRecordingTiming == true ? "Whole recording" : "\(timestamp(cue.start))–\(timestamp(cue.end))"
     }
 
     fileprivate static func timestamp(_ seconds: Double) -> String {

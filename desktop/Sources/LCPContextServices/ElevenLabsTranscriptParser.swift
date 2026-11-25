@@ -1,0 +1,116 @@
+import CoreFoundation
+import Foundation
+import LCPContextCore
+import OSLog
+
+extension ElevenLabsTranscriptionClient {
+    private static let parserLog = Logger(subsystem: "org.lcp.Desktop", category: "Transcription")
+
+    /// A timed cue always has an actual positive span. When Scribe supplies text
+    /// with incomplete timing, its citation covers the entire verified recording.
+    static func parse(_ data: Data, sourceDuration: Double? = nil) throws -> ElevenLabsTranscriptionResult {
+        guard data.count <= maximumResponseBytes else { throw ElevenLabsTranscriptionError.responseTooLarge }
+        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw ElevenLabsTranscriptionError.malformedTranscript
+        }
+        let language = (object["language_code"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "en"
+        let duration = sourceDuration ?? number(object["audio_duration_secs"]) ?? number(object["duration"])
+        if let duration, !duration.isFinite || duration <= 0 { throw ElevenLabsTranscriptionError.invalidAudio }
+
+        let tokens = object["words"] as? [Any] ?? []
+        let entries = tokens.compactMap { $0 as? [String: Any] }
+        let speech = entries.filter { !["spacing", "audio_event"].contains($0["type"] as? String ?? "word") }
+        let annotations = entries.filter { $0["type"] as? String == "audio_event" }
+            + (object["audio_events"] as? [Any] ?? []).compactMap { $0 as? [String: Any] }
+        let events = annotations.compactMap { entry -> TranscriptAudioEvent? in
+            guard let cue = timedCue(entry, duration: duration) else { return nil }
+            return TranscriptAudioEvent(start: cue.start, end: cue.end, text: cue.text)
+        }.sorted { $0.start < $1.start }
+
+        let timedWords = entries.count == tokens.count ? orderedCues(speech, duration: duration) : nil
+        if let cues = timedWords ?? orderedCues(object["segments"] as? [[String: Any]], duration: duration) {
+            let last = max(cues.lazy.map(\.end).max() ?? 0, events.lazy.map(\.end).max() ?? 0)
+            return ElevenLabsTranscriptionResult(languageCode: language, duration: duration ?? last,
+                                                 cues: cues, audioEvents: events)
+        }
+        if !tokens.isEmpty && entries.count == tokens.count && speech.isEmpty {
+            throw ElevenLabsTranscriptionError.emptyTranscript
+        }
+        guard let text = object["text"] as? String else { throw ElevenLabsTranscriptionError.malformedTranscript }
+        let fullText = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !fullText.isEmpty else { throw ElevenLabsTranscriptionError.emptyTranscript }
+        guard let duration else { throw ElevenLabsTranscriptionError.malformedTranscript }
+        guard fullText.utf8.count <= 16 * 1_024 * 1_024 else { throw ElevenLabsTranscriptionError.responseTooLarge }
+        parserLog.notice("Using whole-recording text for a response with incomplete timing. Word entries: \(tokens.count, privacy: .public).")
+        return ElevenLabsTranscriptionResult(languageCode: language, duration: duration,
+                                             cues: recordingPassages(fullText, duration: duration),
+                                             audioEvents: events, usesRecordingTiming: true)
+    }
+
+    private static func orderedCues(_ items: [[String: Any]]?, duration: Double?) -> [TranscriptCue]? {
+        guard let items, !items.isEmpty, items.count <= 100_000 else { return nil }
+        var cues: [TranscriptCue] = []
+        for item in items {
+            let type = item["type"] as? String
+            guard type == nil || type == "word" || type == "punctuation" else { return nil }
+            // Untimed punctuation can share the preceding word's span, without
+            // assigning a new speech interval to the punctuation itself.
+            if let raw = item["text"] as? String, !raw.isEmpty, raw.utf8.count <= 128,
+               raw.unicodeScalars.allSatisfy(CharacterSet.punctuationCharacters.contains),
+               let last = cues.indices.last, timedCue(item, duration: duration) == nil,
+               cues[last].text.utf8.count + raw.utf8.count <= 65_536 {
+                cues[last].text += raw
+                continue
+            }
+            guard let cue = timedCue(item, duration: duration),
+                  cue.start >= (cues.last?.start ?? 0) else { return nil }
+            cues.append(cue)
+        }
+        return cues.isEmpty ? nil : cues
+    }
+
+    private static func timedCue(_ item: [String: Any], duration: Double?) -> TranscriptCue? {
+        guard let start = number(item["start"]), let end = number(item["end"]),
+              start >= 0, end > start, duration.map({ end <= $0 }) ?? true,
+              let raw = item["text"] as? String else { return nil }
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, text.utf8.count <= 65_536 else { return nil }
+        let speaker = item["speaker_id"] as? String ?? item["speaker"] as? String
+        return TranscriptCue(start: start, end: end, text: text, speaker: speaker)
+    }
+
+    private static func number(_ value: Any?) -> Double? {
+        let result: Double?
+        if let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() {
+            result = number.doubleValue
+        } else { result = (value as? String).flatMap(Double.init) }
+        return result?.isFinite == true ? result : nil
+    }
+
+    /// Preserve every scalar and use the same source range for every passage.
+    /// Prefer whitespace for breaks. A long unbroken run still fits a citation.
+    private static func recordingPassages(_ text: String, duration: Double) -> [TranscriptCue] {
+        let scalars = text.unicodeScalars
+        var passages: [TranscriptCue] = []
+        var start = scalars.startIndex
+        while start < scalars.endIndex {
+            var cursor = start
+            var lastBreak: String.UnicodeScalarView.Index?
+            var bytes = 0
+            while cursor < scalars.endIndex {
+                let scalar = scalars[cursor]
+                guard bytes + scalar.utf8.count <= 8_192 else { break }
+                bytes += scalar.utf8.count
+                scalars.formIndex(after: &cursor)
+                if CharacterSet.whitespacesAndNewlines.contains(scalar) { lastBreak = cursor }
+            }
+            let end = cursor == scalars.endIndex ? cursor : (lastBreak ?? cursor)
+            let passage = String(scalars[start..<end])
+            if !passage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                passages.append(TranscriptCue(start: 0, end: duration, text: passage))
+            }
+            start = end
+        }
+        return passages
+    }
+}

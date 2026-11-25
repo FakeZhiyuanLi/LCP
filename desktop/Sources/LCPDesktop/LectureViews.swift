@@ -76,6 +76,8 @@ private struct LectureDetailView: View {
     @State private var audioLoadTask: Task<Void, Never>?
     @State private var showAssociationEditor = false
     @State private var showElevenLabs = false
+    @State private var showTranscriptRecovery = false
+    @State private var confirmNewTranscription = false
     var revisions: [TranscriptRevision] { model.state.transcriptRevisions.filter { $0.recordingID == recording.id }.sorted { $0.createdAt > $1.createdAt } }
     var revision: TranscriptRevision? {
         if let revisionID { return revisions.first { $0.id == revisionID } }
@@ -93,6 +95,16 @@ private struct LectureDetailView: View {
         }
         .sheet(isPresented: $showAssociationEditor) { RecordingClassAssociationEditor(model: model, recording: recording) }
         .sheet(isPresented: $showElevenLabs) { ElevenLabsConnectionSheet(credentials: elevenLabs) }
+        .sheet(isPresented: $showTranscriptRecovery) {
+            ElevenLabsTranscriptRecoveryView(recording: recording, hasKey: elevenLabs.status?.isConfigured == true) { source in
+                model.transcribeLectureLocally(recording.id, source: source)
+            }
+        }
+        .confirmationDialog("Submit this recording to ElevenLabs again?", isPresented: $confirmNewTranscription) {
+            Button("Submit New Transcription") { model.transcribeLectureLocally(recording.id, source: .newSubmission) }
+        } message: {
+            Text("A previous response is saved on this Mac. A new submission may incur another transcription charge.")
+        }
         .task(id: model.rootURL) { await elevenLabs.refreshStatus() }
     }
 
@@ -159,16 +171,24 @@ private struct LectureDetailView: View {
                 if revisionID != nil { Text("Viewing an explicitly selected historical revision. Current processing facts may differ.").font(.caption).foregroundStyle(.orange) }
             }
             if let revision {
+                if revision.usesRecordingTiming == true {
+                    Label("Whole-recording transcript · Word timing unavailable", systemImage: "text.alignleft")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
                 LazyVStack(alignment: .leading, spacing: 16) {
                     ForEach(Array(revision.cues.enumerated()), id: \.offset) { index, cue in
                         HStack(alignment: .top, spacing: 12) {
-                            VStack(alignment: .leading, spacing: 5) {
-                                Button(formatDuration(cue.start)) { play(from: cue.start) }.buttonStyle(.link).disabled(playback.recordingID != recording.id).font(.system(.callout, design: .monospaced))
-                                    .accessibilityLabel("Play \(recording.filename) at \(formatDuration(cue.start))")
-                                if let speaker = cue.speaker { Text(speaker).font(.caption2).foregroundStyle(.secondary) }
-                            }.frame(width: 70, alignment: .leading)
+                            if revision.usesRecordingTiming != true {
+                                VStack(alignment: .leading, spacing: 5) {
+                                    Button(formatDuration(cue.start)) { play(from: cue.start) }
+                                        .buttonStyle(.link).disabled(playback.recordingID != recording.id)
+                                        .font(.system(.callout, design: .monospaced))
+                                        .accessibilityLabel("Play \(recording.filename) at \(formatDuration(cue.start))")
+                                    if let speaker = cue.speaker { Text(speaker).font(.caption2).foregroundStyle(.secondary) }
+                                }.frame(width: 70, alignment: .leading)
+                            }
                             Text(cue.text).frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
-                            MoreActionsMenu(title: "Citation actions for \(recording.filename) at \(formatDuration(cue.start))") {
+                            MoreActionsMenu(title: "Citation actions for \(recording.filename), \(RetrievalService.timingLabel(cue, in: revision))") {
                                 Button("Open Exact Citation") { model.presentedCitation = citation(revision, cueIndex: index) }
                                 Button("Copy Citation Link") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(CitationLink.url(for: citation(revision, cueIndex: index)).absoluteString, forType: .string) }
                                 Button("Bookmark Cue") { bookmark(revision, cueIndex: index) }
@@ -214,7 +234,8 @@ private struct LectureDetailView: View {
     }
 
     private var transcriptionControls: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let pending = LocalLectureTranscription(library: model.rootURL, recording: recording).hasSavedResponse
+        return VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 Label("Local transcription", systemImage: "waveform.and.mic")
                     .font(.headline)
@@ -227,10 +248,14 @@ private struct LectureDetailView: View {
                 }
             }
             HStack(spacing: 10) {
-                if model.transcriptionStatus(for: recording.id)?.hasPrefix("Checking") == true ||
-                    model.transcriptionStatus(for: recording.id)?.hasPrefix("Transcribing") == true {
+                if model.isTranscribing(recording.id) {
                     ProgressView().controlSize(.small)
                     Button("Cancel") { model.cancelLocalTranscription(recording.id) }
+                } else if pending {
+                    Button("Recover Saved Response") { model.transcribeLectureLocally(recording.id) }
+                    if elevenLabs.status?.isConfigured == true {
+                        Button("New Transcription…") { confirmNewTranscription = true }
+                    }
                 } else if elevenLabs.status?.isConfigured == true {
                     Button(recording.currentTranscriptRevisionID == nil ? "Transcribe Locally" : "Transcribe Again Locally",
                            systemImage: "waveform.and.mic") {
@@ -247,7 +272,10 @@ private struct LectureDetailView: View {
                     Button("Set Up ElevenLabs…", systemImage: "key") { showElevenLabs = true }
                 }
             }
-            Text("Sends this verified audio file to ElevenLabs using your saved key, then stores the transcript in this library for offline class context.")
+            if !model.isTranscribing(recording.id), recording.localAudioPath != nil {
+                Button("Recover Existing Transcript…") { showTranscriptRecovery = true }
+            }
+            Text(pending ? "The previous response is available on this Mac for recovery." : "Transcribe Locally sends this audio to ElevenLabs. You can also recover a previous result using its transcription ID or JSON export.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -257,7 +285,7 @@ private struct LectureDetailView: View {
     }
     @ViewBuilder private func fact(_ label: String, _ value: String) -> some View { GridRow { Text(label).foregroundStyle(.secondary); Text(value.replacingOccurrences(of: "_", with: " ")).textSelection(.enabled) } }
     private func citation(_ revision: TranscriptRevision, cueIndex: Int) -> SourceCitation {
-        SourceCitation(classID: recording.classID ?? viewingClassID, sourceKind: "transcript", sourceID: recording.id, revisionID: revision.id, payloadSHA256: revision.content.sha256, locator: .cues(start: cueIndex, end: cueIndex), label: "\(recording.filename) [\(formatDuration(revision.cues[cueIndex].start))]")
+        SourceCitation(classID: recording.classID ?? viewingClassID, sourceKind: "transcript", sourceID: recording.id, revisionID: revision.id, payloadSHA256: revision.content.sha256, locator: .cues(start: cueIndex, end: cueIndex), label: "\(recording.filename) [\(RetrievalService.timingLabel(revision.cues[cueIndex], in: revision))]")
     }
     private func bookmark(_ revision: TranscriptRevision, cueIndex: Int) {
         guard let repository = model.repository, let classID = recording.classID else { return }
