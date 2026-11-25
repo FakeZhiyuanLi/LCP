@@ -38,7 +38,7 @@ enum UniversityCredentialError: LocalizedError {
     private let service: String
     private var pending: [String: UUID] = [:]
     private var checks: [UniversitySource: UUID] = [:]
-    private var checkResults: [UniversitySource: UniversityConnectionStatus] = [:]
+    private var checkResults: [UniversitySource: ConnectionStatus] = [:]
     private init(service: String) { self.service = service }
 
     private func query(_ name: String) -> [String: Any] {
@@ -525,7 +525,7 @@ enum UniversityCredentialError: LocalizedError {
         checkResults[source] = nil
     }
 
-    func lastCheck(for source: UniversitySource) -> UniversityConnectionStatus? { checkResults[source] }
+    func lastCheck(for source: UniversitySource) -> ConnectionStatus? { checkResults[source] }
 
     /// A candidate Canvas token is saved only after the courses API accepts it.
     func checkConnection(_ source: UniversitySource, candidateCanvasToken: String? = nil,

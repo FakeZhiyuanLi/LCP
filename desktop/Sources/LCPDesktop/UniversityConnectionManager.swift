@@ -3,8 +3,8 @@ import SwiftUI
 import UniformTypeIdentifiers
 import LCPContextServices
 
-enum UniversityConnectionStatus: Equatable {
-    case unavailable, needsClient, disconnected, saved, verified(Date), checkFailed, manual
+enum ConnectionStatus: Equatable {
+    case unavailable, needsClient, disconnected, saved, accountReadRestricted, verified(Date), checkFailed, manual
 
     @MainActor static func read(_ service: UniversitySource, credentials: UniversityCredentials) -> Self {
         do {
@@ -35,7 +35,8 @@ enum UniversityConnectionStatus: Equatable {
         case .unavailable: "Keychain unavailable"
         case .needsClient: "Setup required"
         case .disconnected: "Not connected"
-        case .saved: "Sign-in saved"
+        case .saved: "Credentials saved"
+        case .accountReadRestricted: "Key saved · account check restricted"
         case .verified: "Verified"
         case .checkFailed: "Check failed"
         case .manual: "Manual import"
@@ -44,7 +45,7 @@ enum UniversityConnectionStatus: Equatable {
 
     var isConfigured: Bool {
         switch self {
-        case .saved, .verified, .checkFailed: true
+        case .saved, .accountReadRestricted, .verified, .checkFailed: true
         default: false
         }
     }
@@ -57,7 +58,7 @@ struct UniversityConnectionManager: View {
     let onChange: () -> Void
 
     @Environment(\.dismiss) private var dismiss
-    @State private var status = UniversityConnectionStatus.disconnected
+    @State private var status = ConnectionStatus.disconnected
     @State private var token = ""
     @State private var choosingClient = false
     @State private var folderCreationEnabled = false
@@ -188,7 +189,7 @@ struct UniversityConnectionManager: View {
         let service = service
         let credentials = credentials
         refreshTask = Task { @MainActor in
-            let nextStatus = await UniversityConnectionStatus.readAsync(service, credentials: credentials)
+            let nextStatus = await ConnectionStatus.readAsync(service, credentials: credentials)
             guard !Task.isCancelled else { return }
             status = nextStatus
             if service == .drive, nextStatus.isConfigured {

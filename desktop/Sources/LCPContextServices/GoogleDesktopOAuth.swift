@@ -113,7 +113,7 @@ public enum GoogleDesktopOAuth {
         config.urlCredentialStorage = nil
         config.urlCache = nil
         config.timeoutIntervalForResource = 30
-        let session = URLSession(configuration: config, delegate: GoogleTokenRedirectDelegate(), delegateQueue: nil)
+        let session = URLSession(configuration: config, delegate: RejectHTTPRedirects(), delegateQueue: nil)
         defer { session.invalidateAndCancel() }
         do {
             let (stream, response) = try await session.bytes(for: request)
@@ -272,7 +272,7 @@ public enum GoogleDesktopOAuth {
     }
 }
 
-private final class GoogleTokenRedirectDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+final class RejectHTTPRedirects: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
         completionHandler(nil)

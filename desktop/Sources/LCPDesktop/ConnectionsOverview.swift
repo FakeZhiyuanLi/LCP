@@ -3,11 +3,22 @@ import SwiftUI
 
 struct ConnectionsOverview: View {
     @ObservedObject var model: WorkspaceModel
-    @State private var statuses: [UniversitySource: UniversityConnectionStatus] = [:]
-    @State private var managing: UniversitySource?
-    @State private var statusTask: Task<Void, Never>?
+    @ObservedObject private var elevenLabs: ElevenLabsCredentials
+    @State private var statuses: [UniversitySource: ConnectionStatus] = [:]
+    @State private var managing: Destination?
+    @State private var refreshID = UUID()
 
     private let accounts: [UniversitySource] = [.canvas, .drive, .gmail, .calendar]
+
+    private enum Destination: Hashable, Identifiable {
+        case university(UniversitySource), elevenLabs
+        var id: Self { self }
+    }
+
+    init(model: WorkspaceModel) {
+        self.model = model
+        self.elevenLabs = .forLibrary(model.rootURL)
+    }
 
     var body: some View {
         ScrollView {
@@ -18,14 +29,24 @@ struct ConnectionsOverview: View {
                     HStack {
                         Text("University accounts").font(.headline).accessibilityAddTraits(.isHeader)
                         Spacer()
-                        Button("Refresh Status", systemImage: "arrow.clockwise", action: refresh)
+                        Button("Refresh Status", systemImage: "arrow.clockwise") { refreshID = UUID() }
                             .help("Reread the account settings saved for this library")
                     }
                     VStack(spacing: 0) {
                         ForEach(accounts) { service in
                             if service != accounts.first { Divider().padding(.leading, 64) }
-                            accountRow(service)
+                            connectionRow(service.rawValue, symbol: service.symbol, status: statuses[service]) {
+                                managing = .university(service)
+                            }
                         }
+                    }
+                    .workspacePanel()
+                }
+
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Lecture transcription").font(.headline).accessibilityAddTraits(.isHeader)
+                    connectionRow("ElevenLabs", symbol: "waveform.and.mic", status: elevenLabs.status) {
+                        managing = .elevenLabs
                     }
                     .workspacePanel()
                 }
@@ -55,62 +76,61 @@ struct ConnectionsOverview: View {
             .workspacePage()
         }
         .navigationTitle("Connections")
-        .onAppear(perform: refresh)
-        .onDisappear { statusTask?.cancel() }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in refresh() }
-        .sheet(item: $managing, onDismiss: refresh) { service in
-            UniversityConnectionManager(service: service, model: model, onChange: {
-                refresh()
-                if service == .canvas { model.syncCanvasNow() }
-            })
+        .task(id: refreshID) { await refreshUniversityAccounts() }
+        .task(id: refreshID) { await elevenLabs.refreshStatus() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in refreshID = UUID() }
+        .sheet(item: $managing, onDismiss: { refreshID = UUID() }) { destination in
+            switch destination {
+            case .university(let service):
+                UniversityConnectionManager(service: service, model: model, onChange: {
+                    refreshID = UUID()
+                    if service == .canvas { model.syncCanvasNow() }
+                })
+            case .elevenLabs:
+                ElevenLabsConnectionSheet(credentials: elevenLabs)
+            }
         }
     }
 
-    private func accountRow(_ service: UniversitySource) -> some View {
-        let status = statuses[service]
-        return HStack(spacing: 14) {
-            Image(systemName: service.symbol)
+    private func connectionRow(_ name: String, symbol: String, status: ConnectionStatus?,
+                               manage: @escaping () -> Void) -> some View {
+        HStack(spacing: 14) {
+            Image(systemName: symbol)
                 .font(.system(size: 18, weight: .medium))
                 .foregroundStyle(WorkspacePalette.accent)
                 .frame(width: 36, height: 36)
                 .background(WorkspacePalette.tintSurface, in: RoundedRectangle(cornerRadius: 9))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
-                Text(service.rawValue).font(.headline)
+                Text(name).font(.headline)
                 Label(status?.label ?? "Reading status…", systemImage: statusSymbol(status))
                     .font(.callout).foregroundStyle(.secondary)
             }
             Spacer(minLength: 10)
-            Button(status?.isConfigured == true ? "Manage…" : "Set Up…") { managing = service }
-                .accessibilityLabel("Manage \(service.rawValue) connection")
+            Button(status?.isConfigured == true ? "Manage…" : "Set Up…", action: manage)
+                .accessibilityLabel("Manage \(name) connection")
                 .disabled(status == nil)
         }
         .padding(.horizontal, 14).padding(.vertical, 12)
         .accessibilityElement(children: .contain)
     }
 
-    private func statusSymbol(_ status: UniversityConnectionStatus?) -> String {
+    private func statusSymbol(_ status: ConnectionStatus?) -> String {
         switch status {
         case .verified: "checkmark.circle"
         case .checkFailed, .unavailable: "exclamationmark.circle"
-        case .saved: "key"
+        case .saved, .accountReadRestricted: "key"
         default: "circle"
         }
     }
 
-    private func refresh() {
+    private func refreshUniversityAccounts() async {
         let credentials = UniversityCredentials.forLibrary(model.rootURL)
-        statusTask?.cancel()
-        let accounts = accounts
-        statusTask = Task { @MainActor in
-            var next: [UniversitySource: UniversityConnectionStatus] = [:]
-            for service in accounts {
-                guard !Task.isCancelled else { return }
-                next[service] = await UniversityConnectionStatus.readAsync(service, credentials: credentials)
-            }
+        for service in accounts {
             guard !Task.isCancelled else { return }
-            statuses = next
-            statusTask = nil
+            let status = await ConnectionStatus.readAsync(service, credentials: credentials)
+            guard !Task.isCancelled else { return }
+            statuses[service] = status
         }
     }
 }

@@ -19,6 +19,10 @@ public struct ElevenLabsTranscriptionResult: Equatable, Sendable {
     }
 }
 
+public enum ElevenLabsKeyCheck: Sendable {
+    case accountVerified, accountReadRestricted
+}
+
 public enum ElevenLabsTranscriptionError: LocalizedError, Equatable, Sendable {
     case invalidAPIKey
     case invalidAudio
@@ -97,14 +101,27 @@ public struct ElevenLabsTranscriptionClient: Sendable {
     }
 
     /// Performs a credential-only request. No audio or class context is sent.
-    public func checkConnection() async throws {
+    @discardableResult
+    public func checkConnection() async throws -> ElevenLabsKeyCheck {
         guard let url = URL(string: "https://api.elevenlabs.io/v1/user") else {
             throw ElevenLabsTranscriptionError.invalidResponse
         }
         var request = URLRequest(url: url)
         request.setValue(apiKey, forHTTPHeaderField: "xi-api-key")
         let (body, response) = try await requestData(request)
+        // Restricted transcription keys can authenticate while lacking the separate user_read scope.
+        if [401, 403].contains(response.statusCode), body.count <= 16_384,
+           let envelope = try? JSONDecoder().decode(KeyCheckError.self, from: body),
+           envelope.detail.status == "missing_permissions", envelope.detail.message.contains("user_read") {
+            return .accountReadRestricted
+        }
         try Self.validateResponse(response, body: body)
+        return .accountVerified
+    }
+
+    private struct KeyCheckError: Decodable {
+        struct Detail: Decodable { let status: String; let message: String }
+        let detail: Detail
     }
 
     public func transcribe(audioURL: URL, expectedSize: UInt64? = nil,
@@ -135,7 +152,7 @@ public struct ElevenLabsTranscriptionClient: Sendable {
         let body: Data
         let response: HTTPURLResponse
         do {
-            let session = URLSession(configuration: configuration)
+            let session = URLSession(configuration: configuration, delegate: RejectHTTPRedirects(), delegateQueue: nil)
             defer { session.invalidateAndCancel() }
             let result = try await session.upload(for: request, fromFile: multipart)
             guard let http = result.1 as? HTTPURLResponse else {
@@ -160,7 +177,7 @@ public struct ElevenLabsTranscriptionClient: Sendable {
 
     private func requestData(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         do {
-            let session = URLSession(configuration: configuration)
+            let session = URLSession(configuration: configuration, delegate: RejectHTTPRedirects(), delegateQueue: nil)
             defer { session.invalidateAndCancel() }
             let (body, response) = try await session.data(for: request)
             guard let http = response as? HTTPURLResponse else {

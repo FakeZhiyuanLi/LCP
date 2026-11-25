@@ -31,4 +31,6 @@ Open **Connections** in the sidebar to set up a university account. Choose **Man
 
 **To record a lecture**, open **Capture**, choose your class, and select **Start Recording**. Allow microphone access when prompted. Every class has an **On this Mac** destination. Choose **Stop and Finalize** to save the audio under that class’s **Lectures** tab. For server transcription, select a synced recording destination and save its mapping before recording.
 
+**To transcribe a recording**, open **Connections → ElevenLabs → Set Up…**, paste your ElevenLabs API key, and choose **Test and Save Key**. In the class’s **Lectures** tab, select a recording and choose **Transcribe Locally**. ElevenLabs processes the selected audio using your account and may charge for the transcription. LCP saves the transcript in your class library.
+
 **To back up your work**, open **Settings → Library → Back Up Library** and choose a new folder.

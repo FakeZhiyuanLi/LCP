@@ -96,7 +96,7 @@ private struct UniversitySourceBrowser: View {
     let classID: UUID
     let source: UniversitySource
     @Binding var activeSource: UniversitySource
-    @State private var connection: UniversityConnectionStatus?
+    @State private var connection: ConnectionStatus?
     @State private var managingConnection = false
     @State private var courses: [UniversityItem] = []
     @State private var courseCursor: String?
@@ -396,7 +396,7 @@ private struct UniversitySourceBrowser: View {
         let source = source
         let credentials = credentials
         connectionTask = Task { @MainActor in
-            let next = await UniversityConnectionStatus.readAsync(source, credentials: credentials)
+            let next = await ConnectionStatus.readAsync(source, credentials: credentials)
             guard !Task.isCancelled else { return }
             connection = next
             if source == .canvas, next.isConfigured, !loadedCourses {

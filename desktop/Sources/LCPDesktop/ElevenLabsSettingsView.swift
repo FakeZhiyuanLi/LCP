@@ -1,91 +1,98 @@
 import SwiftUI
 
 struct ElevenLabsSettingsView: View {
-    @ObservedObject var model: WorkspaceModel
+    @ObservedObject var credentials: ElevenLabsCredentials
     @State private var apiKey = ""
-    @State private var status = ""
-    @State private var hasKey = false
-    @State private var isWorking = false
+    @State private var errorMessage: String?
+    @State private var request: Task<Void, Never>?
+
+    private var hasKey: Bool { credentials.status?.isConfigured == true }
 
     var body: some View {
         Form {
-            Section("Local transcription") {
-                Text("Add your own ElevenLabs API key to transcribe finalized lecture audio from this Mac. LCP stores the transcript in the selected library and keeps it available offline.")
-                SecureField("ElevenLabs API key", text: $apiKey)
-                    .textFieldStyle(.roundedBorder)
-                    .disabled(isWorking)
-                HStack {
-                    Button(hasKey ? "Replace and Test Key" : "Test and Save Key") { saveKey() }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(isWorking || apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            Section("ElevenLabs connection") {
+                LabeledContent("Status", value: credentials.status?.label ?? "Reading status…")
+                if case let .verified(date) = credentials.status {
+                    LabeledContent("Account checked", value: date.formatted(date: .abbreviated, time: .shortened))
+                }
+                if credentials.status == .unavailable {
+                    Text("Unlock your Mac Keychain to manage this key.")
+                    Button("Try Again") { run { await credentials.refreshStatus() } }
+                } else {
                     if hasKey {
-                        Button("Remove Key", role: .destructive) { removeKey() }
-                            .disabled(isWorking)
+                        HStack {
+                            Button("Check Connection") { run { try await credentials.checkSavedKey() } }
+                            Button("Disconnect", role: .destructive) {
+                                run {
+                                    try await credentials.removeAsync()
+                                    apiKey = ""
+                                }
+                            }
+                        }
                     }
-                    if isWorking { ProgressView().controlSize(.small) }
-                }
-                if !status.isEmpty {
-                    Text(status).font(.callout).foregroundStyle(.secondary)
+                    SecureField(hasKey ? "Replacement API key" : "ElevenLabs API key", text: $apiKey)
+                        .textFieldStyle(.roundedBorder)
+                        .accessibilityLabel(hasKey ? "Replacement ElevenLabs API key" : "ElevenLabs API key")
+                    HStack {
+                        Button(hasKey ? "Replace and Test Key" : "Test and Save Key") {
+                            let candidate = apiKey
+                            run {
+                                try await credentials.checkAndSave(candidate)
+                                apiKey = ""
+                            }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        Link("Get an API Key", destination: URL(string: "https://elevenlabs.io/app/developers/api-keys")!)
+                    }
+                    Text("Enable Speech to Text on your key. LCP keeps it in the Mac Keychain for this library. Testing the connection sends no lecture audio.")
+                        .font(.callout).foregroundStyle(.secondary)
                 }
             }
-            Section("What this does") {
-                Label("Audio is sent to ElevenLabs when you choose Transcribe Locally for a lecture.", systemImage: "arrow.up.right")
-                Label("The parsed transcript is saved in this library and can be used by class context and chat.", systemImage: "internaldrive")
-                Label("This setting does not upload audio or transcripts to Google Drive.", systemImage: "lock.shield")
+            .disabled(credentials.activity != nil || credentials.status == nil)
+            if let activity = credentials.activity {
+                ProgressView(activity).controlSize(.small)
+            } else if let errorMessage {
+                Label(errorMessage, systemImage: "exclamationmark.circle").foregroundStyle(.orange)
+                    .textSelection(.enabled)
             }
-            Section("Privacy and cost") {
-                Text("The API key stays in the Mac Keychain and is excluded from backups, exports, agent grants, and diagnostics. ElevenLabs may charge for each transcription according to your account.")
-                    .font(.caption).foregroundStyle(.secondary)
+            Section("Transcribe a lecture") {
+                Text("In a class, open Lectures, select a recording and choose Transcribe Locally. ElevenLabs processes that audio using your account and may charge for it. LCP saves the transcript in this library for offline use.")
             }
         }
         .formStyle(.grouped)
-        .onAppear { loadStatus() }
+        .task { await credentials.refreshStatus() }
+        .onDisappear { request?.cancel(); request = nil; apiKey = ""; errorMessage = nil }
     }
 
-    private func loadStatus() {
-        let credentials = ElevenLabsCredentials.forLibrary(model.rootURL)
-        Task { @MainActor in
-            do {
-                hasKey = try await credentials.hasAPIKeyAsync()
-                if hasKey { status = "An ElevenLabs key is saved in this Mac's Keychain." }
-            } catch {
-                status = error.localizedDescription
-            }
+    private func run(_ action: @escaping @MainActor () async throws -> Void) {
+        guard request == nil else { return }
+        errorMessage = nil
+        request = Task { @MainActor in
+            do { try await action() }
+            catch { if !Task.isCancelled { errorMessage = error.localizedDescription } }
+            if !Task.isCancelled { request = nil }
         }
     }
+}
 
-    private func saveKey() {
-        guard !isWorking else { return }
-        isWorking = true
-        status = "Testing the key without sending class audio…"
-        let credentials = ElevenLabsCredentials.forLibrary(model.rootURL)
-        let candidate = apiKey
-        Task { @MainActor in
-            defer { isWorking = false }
-            do {
-                try await credentials.checkAndSave(candidate)
-                apiKey = ""
-                hasKey = true
-                status = "ElevenLabs is connected. Local transcription is ready."
-            } catch {
-                status = error.localizedDescription
-            }
-        }
-    }
+struct ElevenLabsConnectionSheet: View {
+    let credentials: ElevenLabsCredentials
+    @Environment(\.dismiss) private var dismiss
 
-    private func removeKey() {
-        guard !isWorking else { return }
-        isWorking = true
-        let credentials = ElevenLabsCredentials.forLibrary(model.rootURL)
-        Task { @MainActor in
-            defer { isWorking = false }
-            do {
-                try await credentials.removeAsync()
-                hasKey = false
-                status = "ElevenLabs is disconnected."
-            } catch {
-                status = error.localizedDescription
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Label("ElevenLabs", systemImage: "waveform.and.mic")
+                    .font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
             }
+            .padding()
+            Divider()
+            ElevenLabsSettingsView(credentials: credentials)
         }
+        .frame(width: 500, height: 435)
+        .tint(WorkspacePalette.accent)
     }
 }

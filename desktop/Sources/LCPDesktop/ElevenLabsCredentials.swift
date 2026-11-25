@@ -1,3 +1,4 @@
+import Combine
 import CryptoKit
 import Foundation
 import LCPContextServices
@@ -6,23 +7,30 @@ import Security
 enum ElevenLabsCredentialError: LocalizedError {
     case keychain
     case missing
+    case busy
 
     var errorDescription: String? {
         switch self {
         case .keychain:
             return "LCP could not read or update the ElevenLabs key in the Mac Keychain."
         case .missing:
-            return "Add an ElevenLabs API key in Settings before transcribing locally."
+            return "Open Connections → ElevenLabs to add a transcription key for this library."
+        case .busy:
+            return "An ElevenLabs connection update is already in progress."
         }
     }
 }
 
 /// Stores the optional ElevenLabs key separately for each local LCP library.
 @MainActor
-final class ElevenLabsCredentials {
+final class ElevenLabsCredentials: ObservableObject {
     private static var profiles: [String: ElevenLabsCredentials] = [:]
     private let service: String
     private let account = "ElevenLabs API key"
+    private let verifyKey: (String) async throws -> ElevenLabsKeyCheck
+    private var changeGeneration = 0
+    @Published private(set) var status: ConnectionStatus?
+    @Published private(set) var activity: String?
 
     static func forLibrary(_ root: URL) -> ElevenLabsCredentials {
         let path = root.resolvingSymlinksInPath().standardizedFileURL.path
@@ -33,14 +41,31 @@ final class ElevenLabsCredentials {
         return value
     }
 
-    private init(service: String) { self.service = service }
+    init(service: String, verifyKey: @escaping (String) async throws -> ElevenLabsKeyCheck = { key in
+        try await ElevenLabsTranscriptionClient(apiKey: key).checkConnection()
+    }) {
+        self.service = service
+        self.verifyKey = verifyKey
+    }
 
-    func hasAPIKeyAsync() async throws -> Bool {
+    /// Browsing the Connections screen needs only item existence, never the protected key bytes.
+    func refreshStatus() async {
+        guard activity == nil else { return }
+        let generation = changeGeneration
         let service = service
         let account = account
-        return try await Task.detached(priority: .utility) {
-            try Self.read(service: service, account: account) != nil
+        let result = await Task.detached(priority: .utility) {
+            var request = Self.query(service: service, account: account)
+            request[kSecMatchLimit as String] = kSecMatchLimitOne
+            return SecItemCopyMatching(request as CFDictionary, nil)
         }.value
+        guard !Task.isCancelled, generation == changeGeneration else { return }
+        switch result {
+        case errSecSuccess:
+            if status?.isConfigured != true { status = .saved }
+        case errSecItemNotFound: status = .disconnected
+        default: status = .unavailable
+        }
     }
 
     func apiKeyAsync() async throws -> String {
@@ -58,21 +83,62 @@ final class ElevenLabsCredentials {
     /// Checks the candidate before writing it, so a failed key never replaces
     /// a working credential.
     func checkAndSave(_ candidate: String) async throws {
+        try begin("Testing and saving key…")
+        defer { activity = nil }
         let key = try ElevenLabsTranscriptionClient.validateAPIKey(candidate)
-        try await ElevenLabsTranscriptionClient(apiKey: key).checkConnection()
+        let checked = try await checkedStatus(for: key)
+        try Task.checkCancellation()
         let service = service
         let account = account
         try await Task.detached(priority: .userInitiated) {
             try Self.write(Data(key.utf8), service: service, account: account)
         }.value
+        status = checked
+    }
+
+    func checkSavedKey() async throws {
+        try begin("Checking connection…")
+        defer { activity = nil }
+        do {
+            let key = try await apiKeyAsync()
+            try Task.checkCancellation()
+            let checked = try await checkedStatus(for: key)
+            try Task.checkCancellation()
+            status = checked
+        } catch {
+            guard !Task.isCancelled else { throw CancellationError() }
+            switch error {
+            case ElevenLabsCredentialError.missing: status = .disconnected
+            case ElevenLabsCredentialError.keychain: status = .unavailable
+            default: status = .checkFailed
+            }
+            throw error
+        }
     }
 
     func removeAsync() async throws {
+        try begin("Disconnecting…")
+        defer { activity = nil }
         let service = service
         let account = account
         try await Task.detached(priority: .utility) {
             try Self.remove(service: service, account: account)
         }.value
+        status = .disconnected
+    }
+
+    private func begin(_ description: String) throws {
+        try Task.checkCancellation()
+        guard activity == nil else { throw ElevenLabsCredentialError.busy }
+        changeGeneration += 1
+        activity = description
+    }
+
+    private func checkedStatus(for key: String) async throws -> ConnectionStatus {
+        switch try await verifyKey(key) {
+        case .accountVerified: return .verified(.now)
+        case .accountReadRestricted: return .accountReadRestricted
+        }
     }
 
     nonisolated private static func query(service: String, account: String) -> [String: Any] {

@@ -50,7 +50,8 @@ struct LectureLibraryView: View {
             .workspacePanel()
             VStack {
                 if let selected = recordings.first(where: { $0.id == selectedRecordingID }) {
-                    LectureDetailView(model: model, recording: selected, viewingClassID: classID).id(selected.id)
+                    LectureDetailView(model: model, recording: selected, viewingClassID: classID,
+                                      elevenLabs: .forLibrary(model.rootURL)).id(selected.id)
                 } else { ContentUnavailableView("Choose a Lecture", systemImage: "text.page") }
             }
             .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
@@ -69,10 +70,12 @@ private struct LectureDetailView: View {
     @ObservedObject var model: WorkspaceModel
     let recording: LectureRecording
     let viewingClassID: UUID
+    @ObservedObject var elevenLabs: ElevenLabsCredentials
     @StateObject private var playback = AudioPlaybackService()
     @State private var revisionID: UUID?
     @State private var audioLoadTask: Task<Void, Never>?
     @State private var showAssociationEditor = false
+    @State private var showElevenLabs = false
     var revisions: [TranscriptRevision] { model.state.transcriptRevisions.filter { $0.recordingID == recording.id }.sorted { $0.createdAt > $1.createdAt } }
     var revision: TranscriptRevision? {
         if let revisionID { return revisions.first { $0.id == revisionID } }
@@ -89,6 +92,8 @@ private struct LectureDetailView: View {
             playback.unload()
         }
         .sheet(isPresented: $showAssociationEditor) { RecordingClassAssociationEditor(model: model, recording: recording) }
+        .sheet(isPresented: $showElevenLabs) { ElevenLabsConnectionSheet(credentials: elevenLabs) }
+        .task(id: model.rootURL) { await elevenLabs.refreshStatus() }
     }
 
     private var detailContents: some View {
@@ -226,13 +231,20 @@ private struct LectureDetailView: View {
                     model.transcriptionStatus(for: recording.id)?.hasPrefix("Transcribing") == true {
                     ProgressView().controlSize(.small)
                     Button("Cancel") { model.cancelLocalTranscription(recording.id) }
-                } else {
+                } else if elevenLabs.status?.isConfigured == true {
                     Button(recording.currentTranscriptRevisionID == nil ? "Transcribe Locally" : "Transcribe Again Locally",
                            systemImage: "waveform.and.mic") {
                         model.transcribeLectureLocally(recording.id)
                     }
                     .buttonStyle(.bordered)
                     .disabled(recording.localAudioPath == nil || model.transcriptionStatus(for: recording.id) == "Transcript saved locally.")
+                    if elevenLabs.status == .checkFailed {
+                        Button("Manage ElevenLabs…") { showElevenLabs = true }
+                    }
+                } else if elevenLabs.status == nil {
+                    ProgressView("Reading connection…").controlSize(.small)
+                } else {
+                    Button("Set Up ElevenLabs…", systemImage: "key") { showElevenLabs = true }
                 }
             }
             Text("Sends this verified audio file to ElevenLabs using your saved key, then stores the transcript in this library for offline class context.")
