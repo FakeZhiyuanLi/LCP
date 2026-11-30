@@ -388,6 +388,44 @@ directory also contains the review ZIP, build receipt, release manifest and
 `SHA256SUMS`. Run `shasum -a 256 -c SHA256SUMS` in that directory to verify
 the artifacts. Use a fresh output directory for each run.
 
+### Build on one Mac and test on another
+
+You can write and build LCP on one Apple Silicon Mac and test it on the Mac
+that holds your library. The build Mac needs the full Xcode app. The testing
+Mac keeps LCP Desktop, its library, its Keychain items and the Apple
+Development identity selected for local updates. The build Mac does not need
+that identity and does not install the app. Keep the checkout at the same path
+on both Macs, or pass `--remote-checkout` with the build Mac's path.
+
+On the build Mac, raise the build number for each test build, then build and
+package the app.
+
+```sh
+desktop/scripts/build-app.sh --configuration Release
+desktop/scripts/package-release.sh --dmg
+```
+
+On the testing Mac, enable local updates once, then run this command from its
+checkout. Replace `build-mac` with the SSH host alias of the build Mac.
+
+```sh
+python3 desktop/scripts/remote_release.py build-mac
+```
+
+The command copies the build Mac's newest release over SSH. It verifies
+`SHA256SUMS`, the bundle and its build receipt, signs the helper and the app
+with your Apple Development identity, and queues the release. Quit LCP Desktop
+to install it. The output shows the source revision and whether the build had
+uncommitted changes. Use `--release` with an absolute path to import a
+different release directory. The testing Mac keeps its copy in
+`desktop/build/releases/<release>-from-<host>`.
+
+To test the update scripts, run this command on either Mac.
+
+```sh
+python3 -B -m unittest discover -s desktop/Tests/Updates -p 'test_*.py'
+```
+
 Personal builds use ad-hoc signing by default. For distribution to other Macs through
 Gatekeeper, use a **Developer ID Application** signing identity with its private
 key in the build Mac's Keychain and configure a Keychain profile with
