@@ -307,6 +307,23 @@ final class WorkspaceModel: ObservableObject {
         presentedCanvasCourseworkReview = canvasSyncPendingReviews.first
     }
 
+    /// Applies a reviewed Canvas coursework proposal to the review's own class.
+    /// The Settings queue covers every class, so this never depends on the
+    /// class the workspace currently shows. CourseworkService rechecks the class,
+    /// material revision, coursework snapshot and term time zone under its lock.
+    func acceptCourseworkReview(_ review: CourseworkImportReview) throws {
+        guard let repository else { throw DesktopUIError.message("The class library is unavailable.") }
+        try repository.refresh()
+        guard repository.state.classes.contains(where: { $0.id == review.proposed.classID }) else {
+            refresh()
+            refreshCanvasReviewQueue()
+            throw DesktopUIError.message("This assignment's class is no longer in the library.")
+        }
+        _ = try CourseworkService(repository: repository).accept(review)
+        refresh()
+        refreshCanvasReviewQueue()
+    }
+
     private func startCanvasSync(force: Bool) {
         guard isReady, repository != nil, !restorePending, !canvasSyncInProgress else { return }
         if !force, canvasSyncInterval == .manual { return }

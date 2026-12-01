@@ -45,14 +45,8 @@ struct CourseworkReviewView: View {
     }
 
     private func accept() {
-        guard model.selectedClassID == review.proposed.classID, let repository = model.repository else {
-            feedback = "Reopen this review from the assignment's class."
-            return
-        }
         do {
-            _ = try CourseworkService(repository: repository).accept(review)
-            model.refresh()
-            model.refreshCanvasReviewQueue()
+            try model.acceptCourseworkReview(review)
             dismiss()
         } catch { feedback = error.localizedDescription }
     }
