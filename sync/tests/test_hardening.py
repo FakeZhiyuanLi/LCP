@@ -255,7 +255,7 @@ def test_deploy_files_use_the_socket() -> None:
     unit = (DEPLOY / "lcp-sync.socket").read_text()
     assert re.search(r"upstream lcp_sync \{\s*server unix:@SOCKET@;", http)
     assert "127.0.0.1" not in location and "@PORT@" not in location
-    assert location.count("proxy_pass http://lcp_sync;") == 3
+    assert location.count("proxy_pass http://lcp_sync;") == 5
     assert "SocketMode=0660" in unit and "SocketGroup=@NGINX_GROUP@" in unit and "ListenStream=@SOCKET@" in unit
     service = (DEPLOY / "lcp-sync.service").read_text()
     assert "Requires=lcp-sync.socket" in service

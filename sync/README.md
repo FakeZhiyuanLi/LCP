@@ -13,6 +13,42 @@ The server is optional. LCP Desktop and the lecture worker work without it.
 - **Generations.** One backup is a manifest blob plus every blob it references. The server checks that all of them exist, assigns the next sequence number in one transaction, and refuses a stale base with 409. The server never expires generations by itself; the student expires them with the auth key. `lcp-sync gc` removes blobs no generation references after 24 hours, files left without a row, and stale temp files, and it recomputes every account's usage.
 - **Isolation.** Every query goes through a data-access layer bound to the user of the verified token. Blob files live under `blobs/<user>/<library>/`.
 - **Logging.** One line per request with the route template, user ID, status and sizes. Tokens, codes, keys, salts, wraps and blob IDs are never logged.
+- **Agent access (optional).** A student can share chosen classes with an AI agent through a remote MCP endpoint. Unlike backups, an agent share is readable by the server, so the student opts in per agent and per class. See [Connecting an agent](#connecting-an-agent).
+
+## Connecting an agent
+
+Agents that support remote MCP with a bearer token (Grok Bot, Hermes, Claude Code) can read the classes a student shares with them: class information, lecture metadata and transcripts, with citation links that open in LCP Desktop. ChatGPT/Dots and hosted Claude need OAuth, which is not supported yet. [Design](../docs/sync-design.md#agent-access)
+
+1. In LCP Desktop, open Settings > Agent access, create a grant for the agent, choose its classes (and optionally a start date), confirm with your password, and copy the token it shows once (`lcpa_…`). Settings lists what the agent will see: course codes, class titles, terms, sections, instructors' names, recording filenames, capture times and durations, and transcripts. That Mac is the grant's publisher: it publishes the share and keeps it current, and no other device can change it unless you move the grant to it with your password.
+2. In the agent, add a remote MCP server:
+   - URL: `https://<your-domain>/api/agent/v1/mcp`
+   - Header: `Authorization: Bearer <the lcpa_ token>`
+
+   For Claude Code, for example:
+
+   ```sh
+   claude mcp add --transport http lcp https://<your-domain>/api/agent/v1/mcp \
+     --header "Authorization: Bearer <the lcpa_ token>"
+   ```
+
+3. The agent can call `list_classes`, `list_lectures`, `search_transcripts`, `get_transcript` and `resolve_citation`, and read `lcp://class/<id>/context` resources. Source text is returned as untrusted evidence.
+
+Tokens expire after 180 days; `list_classes` returns `token_expires_at` so a routine can warn in advance. A `401` with `token_expired` or `token_revoked` (also in the `WWW-Authenticate` header) means the student must rotate the grant in LCP Desktop, with their password, and give the agent the new token. Changing the password, or an operator reset, retires every agent token; the grants and shares stay, and each grant shows "rotation required". Revoking a grant, or requesting account deletion, removes its share from the server at once. Each grant's recent use (tool, outcome and time, never queries or content) is listed in LCP Desktop.
+
+The server keeps only the transcript cues of a share, not the uploaded payload file. Shared text is readable by the server operator and by the agent's provider; backups of the server never contain it.
+
+The endpoints, for clients other than LCP Desktop:
+
+| Route | Token | Purpose |
+| --- | --- | --- |
+| `POST /api/agent/v1/grants` | device (`lcps_`) and `auth_key` | Create (`name`, `class_ids`, `capabilities: ["read_context"]`, optional `start_date`); the calling device becomes the publisher |
+| `POST /api/agent/v1/grants/{grant}/rotate`, `…/publisher` | device and `auth_key` | New token; make the calling device the publisher |
+| `GET /api/agent/v1/grants`, `POST …/revoke`, `GET …/usage` | device | List, revoke, recent use |
+| `PUT /api/agent/v1/grants/{grant}/payloads/{sha256}` | publisher device | Upload one transcript payload (at most 32 MiB) |
+| `POST /api/agent/v1/grants/{grant}/generations` | publisher device | Switch the share to a new generation |
+| `POST /api/agent/v1/mcp` | agent (`lcpa_`) | MCP JSON-RPC |
+
+Clients must back off on `429` and `503` using `Retry-After`: nginx applies one per-address ceiling to all of `/api/agent/v1/`, and every agent of one provider shares that provider's addresses. The app's own per-token and per-student limits are kept in memory and assume the single uvicorn worker the unit runs. A client should alert the student on an unexpected `409 stale_base_seq` or `403 not_publisher`, or when a grant's publisher is not the device it expects.
 
 ## Configuration
 
@@ -20,11 +56,12 @@ The server reads a TOML file named by the `LCP_SYNC_CONFIG` environment variable
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `data_dir` | required | Absolute path for the database, blobs and backup snapshots |
+| `data_dir` | required | Absolute path for the database, blobs, in-progress agent share uploads (`agent-shares/`, 0700) and backup snapshots |
 | `socket_path` | `/run/lcp-sync/sync.sock` | Unix socket the server listens on; under systemd the socket unit creates it |
 | `host`, `port` | `127.0.0.1`, unset | Tests and local development only: loopback TCP (`127.0.0.1` or `::1`) instead of the socket |
 | `server_secret_file` | `<data_dir>/server-secret` | HMAC key for fake prelogin salts and backoff keys |
-| `quota_bytes` | 250 MiB | Storage per account |
+| `quota_bytes` | 250 MiB | Storage per account (encrypted blobs plus agent share payloads, once per transcript) |
+| `agent_index_quota_bytes` | 64 MiB | Shared transcript text and its search index per account (estimated) |
 | `privacy_notice_url` | empty | An `https://` URL; while empty, only a bootstrap invite works |
 | `[argon2]` | 3 iterations, 64 MiB, 1 lane | Server-side hashing of received auth keys |
 
@@ -78,7 +115,7 @@ The scripts in [deploy](deploy) target a Linux host with systemd, nginx and an e
    sudo sync/deploy/setup-vps.sh <your-domain> <data-dir> <checkout-path>
    ```
 
-3. Add `include snippets/lcp-sync.conf;` inside the HTTPS server block for your domain, then run the script again. The location proxies to the Unix socket, overwrites `X-Forwarded-For`, allows 33 MiB bodies only on blob uploads and 1 MiB elsewhere, rate-limits `/auth/` only (IPv6 by /64), and logs neither URIs nor `Authorization`.
+3. Add `include snippets/lcp-sync.conf;` inside the HTTPS server block for your domain, then run the script again. The location proxies to the Unix socket, overwrites `X-Forwarded-For`, allows 33 MiB bodies only on blob and share payload uploads and 1 MiB elsewhere, rate-limits `/auth/` (IPv6 by /64) and puts a high per-address ceiling on `/api/agent/v1/`, and logs neither URIs nor `Authorization`. The same include serves agent access at `/api/agent/v1/`.
 4. Check `https://<your-domain>/api/sync/v1/health`. It returns only `{"ok": true}` or `{"ok": false}`.
 5. Create your own account with a bootstrap invite. It works without a privacy notice, and only while the server has no account:
 
@@ -93,6 +130,6 @@ The scripts in [deploy](deploy) target a Linux host with systemd, nginx and an e
    sudo -u lcpsync /opt/lcp-sync/bin/lcp-sync invite create
    ```
 
-The maintenance timer purges accounts past their hold, collects orphan blobs and writes a snapshot with [backup.sh](deploy/backup.sh). That script documents a read-only `rsync --link-dest` pull by a dedicated account in the `lcpsync` group, which can read only `snapshots/`, and the restore steps. Snapshots exclude the server secret.
+The maintenance timer purges accounts past their hold, collects orphan blobs and writes a snapshot with [backup.sh](deploy/backup.sh). That script documents a read-only `rsync --link-dest` pull by a dedicated account in the `lcpsync` group, which can read only `snapshots/`, and the restore steps. Snapshots exclude the server secret and agent share content, and retire every agent token: after a restore, grants show "rotation required" and each Mac rotates and republishes.
 
 Updating the code: run the setup script again from the new checkout. It replaces the code under `/opt/lcp-sync`, keeps the configuration and data, and restarts the service.

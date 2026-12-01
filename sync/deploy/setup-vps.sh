@@ -6,7 +6,7 @@
 #
 #   domain         the HTTPS server_name whose server block will include the snippet
 #   data-dir       a new path, or an existing directory lcpsync already owns, for
-#                  the database, server secret, blobs and snapshots
+#                  the database, server secret, blobs, agent-shares and snapshots
 #   checkout-path  absolute path of this repository's checkout
 #
 # Both paths must match ^/[A-Za-z0-9._/-]+$ and may not be a system directory such
@@ -148,7 +148,13 @@ else
 fi
 
 echo "== database and server secret"
+# agent-shares/ holds only in-progress share uploads; 0700, owned by the service user.
+if [[ ! -e "${DATA_DIR}/agent-shares" && ! -L "${DATA_DIR}/agent-shares" ]]; then
+    install -d -m 700 -o "${SERVICE_USER}" -g "${SERVICE_USER}" "${DATA_DIR}/agent-shares"
+fi
+safe_dir_mode "${DATA_DIR}/agent-shares" "${SERVICE_USER}" "${SERVICE_USER}" 700 || exit 1
 runuser -u "${SERVICE_USER}" -- "${PREFIX}/bin/lcp-sync" init
+safe_dir_mode "${DATA_DIR}/agent-shares" "${SERVICE_USER}" "${SERVICE_USER}" 700 || exit 1
 
 echo "== systemd units"
 render "${DEPLOY}/lcp-sync.socket" /etc/systemd/system/lcp-sync.socket 644

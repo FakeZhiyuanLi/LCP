@@ -5,7 +5,7 @@ import sqlite3
 from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import db, security, store
+from . import agent_grants, db, security, store
 from .ids import is_hex_id, is_username
 from .store import Principal, UserStore
 from .web import (
@@ -256,7 +256,12 @@ def delete_account(
     credentials = require_auth_key(svc, users, who, body.auth_key)
     if body.username != credentials["username"]:
         raise ApiError(403, "invalid_credentials")
-    return {"delete_due_at": users.request_deletion(svc.now())}
+    now = svc.now()
+    # Agent grants, tokens and shared cue text go now, not after the 7-day hold.
+    remove_agent_access = lambda conn: agent_grants.remove_all(conn, svc.config.share_root, users.user_id, now)  # noqa: E731
+    due = users.request_deletion(now, also=remove_agent_access)
+    db.checkpoint(users.conn)  # withdrawn share text leaves the WAL too
+    return {"delete_due_at": due}
 
 
 @router.get("/devices")

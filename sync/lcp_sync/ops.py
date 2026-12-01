@@ -10,12 +10,15 @@ import shutil
 import sqlite3
 import tarfile
 import tempfile
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import db, throttle
+from . import agent_shares, db, throttle
+from .agent_tokens import RETIRED_TOKEN_SECONDS
+from .agent_grants import AUDIT_RETENTION_SECONDS, AUDIT_ROWS_PER_GRANT
 from .blobs import TEMP_PREFIX, disk_free_fraction, exclusive_upload_lock
 from .config import Config
 from .ids import blob_path, is_blob_id, is_hex_id, is_username, user_dir
@@ -130,6 +133,7 @@ def purge_due(conn: sqlite3.Connection, config: Config, *, now: float) -> list[s
             with db.immediate(conn):
                 _delete_user_rows(conn, row["user_id"])
             shutil.rmtree(user_dir(config.blob_root, row["user_id"]), ignore_errors=True)
+            shutil.rmtree(user_dir(config.share_root, row["user_id"]), ignore_errors=True)
             purged.append(row["username"])
     return purged
 
@@ -141,8 +145,10 @@ def gc(conn: sqlite3.Connection, config: Config, *, now: float) -> GcResult:
     """Collect garbage under the maintenance lock. Never removes generations.
 
     In one transaction: delete blob rows no generation references and untouched
-    for 24 hours, and reconcile every user's bytes_used with SUM(size_bytes), which
-    also repairs any charge left by a crash. After COMMIT, without holding the
+    for 24 hours, delete agent share payload rows no current share generation
+    references and untouched for 24 hours, prune the agent audit, and reconcile every
+    user's bytes_used with SUM(blob sizes) plus its agent share charges, which also
+    repairs any charge left by a crash. After COMMIT, without holding the
     write lock: remove blob files that have no row and stale temp files, both only
     when older than 24 hours, so a file just renamed by an upload is never taken.
     """
@@ -160,21 +166,84 @@ def gc(conn: sqlite3.Connection, config: Config, *, now: float) -> GcResult:
                 """,
                 (cutoff,),
             ).fetchall()
+            _collect_staged_payloads(conn, cutoff)
             conn.execute(
                 """
                 UPDATE users SET bytes_used = (
                     SELECT COALESCE(SUM(size_bytes), 0) FROM blobs b WHERE b.user_id = users.user_id
+                ) + (
+                    SELECT COALESCE(SUM(size_bytes), 0) FROM agent_share_charges c WHERE c.user_id = users.user_id
                 )
                 """
             )
             throttle.prune(conn, now)
             conn.execute("DELETE FROM login_markers WHERE created_at < ?", (int(now) - LOGIN_MARKER_SECONDS,))
+            conn.execute("DELETE FROM agent_audit WHERE at < ?", (int(now) - AUDIT_RETENTION_SECONDS,))
+            conn.execute(
+                """
+                DELETE FROM agent_audit WHERE rowid IN (
+                    SELECT rowid FROM (
+                        SELECT rowid, ROW_NUMBER() OVER (PARTITION BY user_id, grant_id ORDER BY at DESC, rowid DESC) AS n
+                        FROM agent_audit
+                    ) WHERE n > ?
+                )
+                """,
+                (AUDIT_ROWS_PER_GRANT,),
+            )
+            conn.execute("DELETE FROM agent_retired_tokens WHERE retired_at < ?", (int(now) - RETIRED_TOKEN_SECONDS,))
         try:
             with exclusive_upload_lock(config.upload_lock_path):
                 temp_removed, orphan_removed = _sweep_files(conn, config, cutoff)
+                temp_removed += _sweep_share_files(config, cutoff)
         except TimeoutError as error:
             raise OperatorError("uploads kept the upload lock busy; run gc again later") from error
+        db.checkpoint(conn)
     return GcResult(len(removed), sum(row["size_bytes"] for row in removed), temp_removed, orphan_removed)
+
+
+def _collect_staged_payloads(conn: sqlite3.Connection, cutoff: int) -> None:
+    """Unlink staged payloads that no current generation of their grant references, after
+    the grace period, and delete cue sets that no grant links any more."""
+    stale = conn.execute(
+        """
+        SELECT user_id, grant_id, sha256 FROM agent_grant_payloads l
+        WHERE l.touched_at < ? AND NOT EXISTS (
+            SELECT 1 FROM agent_recordings r
+            WHERE r.user_id = l.user_id AND r.grant_id = l.grant_id AND r.transcript_sha256 = l.sha256
+        )
+        """,
+        (cutoff,),
+    ).fetchall()
+    for row in stale:
+        conn.execute(
+            "DELETE FROM agent_grant_payloads WHERE user_id = ? AND grant_id = ? AND sha256 = ?",
+            (row["user_id"], row["grant_id"], row["sha256"]),
+        )
+    orphans = conn.execute(
+        """
+        SELECT user_id, sha256 FROM agent_payloads p WHERE NOT EXISTS (
+            SELECT 1 FROM agent_grant_payloads l WHERE l.user_id = p.user_id AND l.sha256 = p.sha256
+        )
+        """
+    ).fetchall()
+    for row in orphans:
+        agent_shares.delete_orphan_payloads(conn, row["user_id"], [row["sha256"]])
+
+
+def _sweep_share_files(config: Config, cutoff: int) -> int:
+    """Remove upload files left by an interrupted upload (none are kept otherwise), then empty directories."""
+    root = config.share_root
+    if not root.exists():
+        return 0
+    removed = 0
+    for path in sorted(root.rglob("*")):
+        if path.is_file() and path.stat().st_mtime < cutoff:
+            path.unlink(missing_ok=True)
+            removed += 1
+    for directory in sorted((p for p in root.rglob("*") if p.is_dir()), reverse=True):
+        if not any(directory.iterdir()):
+            directory.rmdir()
+    return removed
 
 
 def _row_exists(conn: sqlite3.Connection, parts: tuple[str, ...]) -> bool:
@@ -212,28 +281,39 @@ def _sweep_files(conn: sqlite3.Connection, config: Config, cutoff: int) -> tuple
 # Backup snapshot ---------------------------------------------------------------------
 
 
-def backup(conn: sqlite3.Connection, config: Config, destination: Path) -> int:
+def backup(conn: sqlite3.Connection, config: Config, destination: Path, *, now: float | None = None) -> int:
     """Write a consistent SQLite backup and a hard-linked blob tree into a new directory.
 
-    Blobs are immutable once renamed into place, so hard links are a safe
-    snapshot. GC is paused for the duration through the maintenance lock.
-    Returns the number of blob files linked.
+    The database is copied to a private temp file (0600, in a 0700 directory), its
+    agent share content is scrubbed and its agent tokens retired, it is compacted
+    and verified, and only then given its final mode and name. Blobs are immutable
+    once renamed into place, so hard links are a safe snapshot. GC is paused for the
+    duration through the maintenance lock. Returns the number of blob files linked.
     """
     if destination.exists():
         raise OperatorError(f"{destination} already exists")
     with _locked(config):
-        # Group-readable (0750 dirs, 0640 files) so a pull account in the service
-        # group can read snapshots/ and nothing else in the 0710 data directory.
-        destination.mkdir(mode=0o750, parents=True)
-        os.chmod(destination, 0o750)
-        database = destination / "lcp-sync.sqlite3"
-        os.close(os.open(database, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o640))
-        os.chmod(database, 0o640)
-        target = sqlite3.connect(database)
+        # Private while it is built; group-readable (0750 dirs, 0640 files) once complete,
+        # so a pull account in the service group can read snapshots/ and nothing else.
+        destination.mkdir(mode=0o700, parents=True)
+        os.chmod(destination, 0o700)
+        temp = destination / ".lcp-sync.sqlite3.partial"
+        os.close(os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
         try:
-            conn.backup(target)
-        finally:
-            target.close()
+            target = sqlite3.connect(temp)
+            try:
+                conn.backup(target)
+                target.execute("PRAGMA journal_mode = DELETE")
+                target.execute("PRAGMA secure_delete = ON")
+                _scrub_agent_content(target, int(time.time() if now is None else now))
+                _verify_snapshot(target)
+            finally:
+                target.close()
+            os.chmod(temp, 0o640)
+            os.replace(temp, destination / "lcp-sync.sqlite3")
+        except BaseException:
+            temp.unlink(missing_ok=True)
+            raise
         linked = 0
         if config.blob_root.exists():
             for source in sorted(config.blob_root.rglob("*")):
@@ -245,8 +325,44 @@ def backup(conn: sqlite3.Connection, config: Config, destination: Path) -> int:
                     os.link(source, link)
                     os.chmod(link, 0o640)  # same inode as the live blob, which stays behind 0700 blobs/
                     linked += 1
+        os.chmod(destination, 0o750)
         (destination / "COMPLETE").write_text("lcp-sync backup snapshot\n")
     return linked
+
+
+def _scrub_agent_content(snapshot: sqlite3.Connection, now: int) -> None:
+    """Keep snapshots ciphertext-only and force rotation after a restore.
+
+    Drops server-readable share content and its charges, and moves every agent
+    token hash to the retired list, so a restored snapshot answers old tokens with
+    token_revoked. Grants remain; after a restore each Mac rotates and republishes.
+    """
+    for table in db.AGENT_CONTENT_TABLES:
+        snapshot.execute(f"DELETE FROM {table}")
+    snapshot.execute("DELETE FROM agent_share_generations")
+    snapshot.execute("INSERT INTO agent_cues_fts (agent_cues_fts) VALUES ('rebuild')")
+    snapshot.execute(
+        """
+        INSERT OR REPLACE INTO agent_retired_tokens (token_hash, user_id, retired_at)
+        SELECT token_hash, user_id, ? FROM agent_grants WHERE token_hash IS NOT NULL
+        """,
+        (now,),
+    )
+    snapshot.execute("UPDATE agent_grants SET token_hash = NULL")
+    snapshot.execute(
+        "UPDATE users SET bytes_used = (SELECT COALESCE(SUM(size_bytes), 0) FROM blobs b WHERE b.user_id = users.user_id)"
+    )
+    snapshot.commit()
+    snapshot.execute("VACUUM")
+
+
+def _verify_snapshot(snapshot: sqlite3.Connection) -> None:
+    if snapshot.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+        raise OperatorError("the snapshot database failed its integrity check")
+    leftovers = sum(snapshot.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] for table in db.AGENT_CONTENT_TABLES)
+    tokens = snapshot.execute("SELECT COUNT(*) FROM agent_grants WHERE token_hash IS NOT NULL").fetchone()[0]
+    if leftovers or tokens:
+        raise OperatorError("the snapshot still holds agent share content or tokens")
 
 
 # Per-user export and import -----------------------------------------------------------
@@ -397,7 +513,14 @@ def import_user(conn: sqlite3.Connection, config: Config, archive: Path, *, repl
                         [row[column] for column in columns],
                     )
             conn.execute("UPDATE users SET epoch = ? WHERE user_id = ?", (db.new_epoch(), user_id))
+            # The exported usage may include agent share charges, which are not exported.
+            conn.execute(
+                "UPDATE users SET bytes_used = (SELECT COALESCE(SUM(size_bytes), 0) FROM blobs WHERE user_id = ?) WHERE user_id = ?",
+                (user_id, user_id),
+            )
 
+        # Agent grants are not exported; _delete_user_rows removed them, so their files go too.
+        agent_shares.remove_user_files(config.share_root, user_id)
         keep = {blob_path(config.blob_root, user_id, row["library_id"], row["blob_id"]) for row in tables["blobs"]}
         root = user_dir(config.blob_root, user_id)
         for path in sorted(root.rglob("*"), reverse=True):

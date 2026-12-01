@@ -5,6 +5,7 @@ data_dir = "/srv/lcp-sync/data"                 # database, blobs, snapshots
 socket_path = "/run/lcp-sync/sync.sock"          # only nginx's group can connect (0660)
 server_secret_file = "/srv/lcp-sync/data/server-secret"  # created by `lcp-sync init`, mode 600
 quota_bytes = 262144000                          # 250 MiB per account
+agent_index_quota_bytes = 67108864               # 64 MiB of shared cue text and search index per account
 privacy_notice_url = ""                          # https:// URL; empty refuses all but a bootstrap invite
 
 # Tests and local development only: serve on loopback TCP instead of the socket.

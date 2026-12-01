@@ -14,7 +14,8 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from . import auth_routes, data_routes, db
+from . import agent_mcp, agent_routes, auth_routes, data_routes, db
+from .agent_limits import AgentRateLimiter
 from .blobs import disk_free_fraction
 from .config import Config, load_config
 from .security import Hasher
@@ -33,6 +34,11 @@ def create_app(
 ) -> FastAPI:
     config = config or load_config()
     secret = db.read_secret(config)
+    conn = db.connect(config)
+    try:
+        db.migrate(conn)  # an existing database gains the agent tables without a separate step
+    finally:
+        conn.close()
     app = FastAPI(title="LCP Sync", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.services = Services(
         config=config,
@@ -42,8 +48,11 @@ def create_app(
         throttle=Throttle(secret),
         secret=secret,
     )
+    app.state.agent_limiter = AgentRateLimiter()
     app.include_router(auth_routes.router)
     app.include_router(data_routes.router)
+    app.include_router(agent_routes.router)
+    app.include_router(agent_mcp.router)
     app.add_exception_handler(ApiError, _api_error)
     app.add_exception_handler(RequestValidationError, _invalid_request)
     app.add_exception_handler(StarletteHTTPException, _http_error)

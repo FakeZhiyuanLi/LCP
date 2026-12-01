@@ -7,6 +7,7 @@ from pathlib import Path
 
 ENV_VAR = "LCP_SYNC_CONFIG"
 DEFAULT_QUOTA_BYTES = 250 * 1024 * 1024
+DEFAULT_AGENT_INDEX_QUOTA_BYTES = 64 * 1024 * 1024
 DEFAULT_SOCKET_PATH = "/run/lcp-sync/sync.sock"
 LOOPBACK_HOSTS = ("127.0.0.1", "::1")
 
@@ -34,6 +35,8 @@ class Config:
     quota_bytes: int
     privacy_notice_url: str
     argon2: Argon2Params
+    # Agent share cue text and its search index, estimated per payload; separate from quota_bytes.
+    agent_index_quota_bytes: int = DEFAULT_AGENT_INDEX_QUOTA_BYTES
 
     @property
     def database_path(self) -> Path:
@@ -42,6 +45,11 @@ class Config:
     @property
     def blob_root(self) -> Path:
         return self.data_dir / "blobs"
+
+    @property
+    def share_root(self) -> Path:
+        """Agent share payloads: server-readable, per grant, outside the encrypted blob tree."""
+        return self.data_dir / "agent-shares"
 
     @property
     def lock_path(self) -> Path:
@@ -53,7 +61,10 @@ class Config:
         return self.data_dir / "upload.lock"
 
 
-TOP_LEVEL_KEYS = {"data_dir", "socket_path", "host", "port", "server_secret_file", "quota_bytes", "privacy_notice_url", "argon2"}
+TOP_LEVEL_KEYS = {
+    "data_dir", "socket_path", "host", "port", "server_secret_file", "quota_bytes", "agent_index_quota_bytes",
+    "privacy_notice_url", "argon2",
+}
 ARGON2_KEYS = {"time_cost", "memory_cost_kib", "parallelism"}
 
 
@@ -83,6 +94,9 @@ def parse_config(raw: dict) -> Config:
         raise ConfigError("host must be 127.0.0.1 or ::1; serve on the Unix socket in production")
     port = _integer(raw["port"], "port", 1, 65535) if "port" in raw else None
     quota = _integer(raw.get("quota_bytes", DEFAULT_QUOTA_BYTES), "quota_bytes", 1, 2**53)
+    index_quota = _integer(
+        raw.get("agent_index_quota_bytes", DEFAULT_AGENT_INDEX_QUOTA_BYTES), "agent_index_quota_bytes", 1, 2**53
+    )
     privacy = raw.get("privacy_notice_url", "")
     if not isinstance(privacy, str) or (privacy and not privacy.startswith("https://")):
         raise ConfigError("privacy_notice_url must be empty or an https:// URL")
@@ -104,6 +118,7 @@ def parse_config(raw: dict) -> Config:
         quota_bytes=quota,
         privacy_notice_url=privacy,
         argon2=argon2,
+        agent_index_quota_bytes=index_quota,
     )
 
 

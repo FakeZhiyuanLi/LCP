@@ -77,7 +77,9 @@ class Account:
 class Harness:
     """One isolated server with its own data directory, clock and disk gauge."""
 
-    def __init__(self, root: Path, privacy_url: str = PRIVACY_URL, quota_bytes: int = 1_000_000) -> None:
+    def __init__(
+        self, root: Path, privacy_url: str = PRIVACY_URL, quota_bytes: int = 1_000_000, agent_index_quota_bytes: int = 4_000_000
+    ) -> None:
         data_dir = root / "data"
         self.config = Config(
             data_dir=data_dir,
@@ -88,6 +90,7 @@ class Harness:
             quota_bytes=quota_bytes,
             privacy_notice_url=privacy_url,
             argon2=TEST_ARGON2,
+            agent_index_quota_bytes=agent_index_quota_bytes,
         )
         db.initialize(self.config)
         self.clock = FakeClock()

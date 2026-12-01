@@ -124,3 +124,56 @@ def test_setup_documents_a_dedicated_socket_group() -> None:
     assert re.search(r"groupadd .*lcpsync-proxy", text)
     design = (DEPLOY.parents[1] / "docs" / "sync-design.md").read_text()
     assert "no other local process" not in design
+
+
+def _block(text: str, opener: str) -> str:
+    """The lines of the block whose first line is `opener`, through its closing brace (quoted braces ignored)."""
+    lines = text.splitlines()
+    start = next(index for index, line in enumerate(lines) if line.strip() == opener)
+    depth = 0
+    for index in range(start, len(lines)):
+        code = unquoted(lines[index])
+        depth += code.count("{") - code.count("}")
+        if depth == 0:
+            return "\n".join(lines[start : index + 1])
+    raise AssertionError(f"unbalanced block {opener}")
+
+
+def test_agent_location_has_the_sync_protections() -> None:
+    text = (DEPLOY / "nginx-location.conf").read_text()
+    agent = _block(text, "location ^~ /api/agent/v1/ {")
+    assert not brace_problems(agent)
+    for directive in (
+        "client_max_body_size 1m;",
+        "proxy_set_header X-Forwarded-For $remote_addr;",
+        "access_log /var/log/nginx/lcp-sync.access.log lcp_sync;",
+        "error_log /var/log/nginx/lcp-sync.error.log crit;",
+        "proxy_pass http://lcp_sync;",
+        "limit_req zone=lcp_agent_client",
+    ):
+        assert directive in agent, directive
+    payloads = _block(agent, 'location ~ "^/api/agent/v1/grants/[0-9a-f]{32}/payloads/[0-9a-f]{64}$" {')
+    assert "client_max_body_size 33m;" in payloads
+    # 33 MiB appears only on sync blob uploads and agent share payload uploads.
+    assert text.count("client_max_body_size 33m;") == 2
+    outside = agent.replace(payloads, "")
+    assert "33m" not in outside
+
+
+def test_agent_rate_limit_never_keys_on_authorization() -> None:
+    http = (DEPLOY / "nginx-http.conf").read_text()
+    zone = next(line for line in http.splitlines() if "zone=lcp_agent_client" in line)
+    assert zone.startswith("limit_req_zone $lcp_sync_client ")
+    for path in DEPLOY.glob("*.conf"):
+        code = "\n".join(unquoted(line) for line in path.read_text().splitlines())
+        assert "http_authorization" not in code.lower(), path.name
+        assert "add_header Access-Control" not in code, path.name
+
+
+def test_setup_enforces_the_agent_share_directory() -> None:
+    text = (DEPLOY / "setup-vps.sh").read_text()
+    create = 'install -d -m 700 -o "${SERVICE_USER}" -g "${SERVICE_USER}" "${DATA_DIR}/agent-shares"'
+    enforce = 'safe_dir_mode "${DATA_DIR}/agent-shares" "${SERVICE_USER}" "${SERVICE_USER}" 700 || exit 1'
+    assert create in text and enforce in text
+    # Enforced on every run, after init could have created it.
+    assert text.rindex(enforce) > text.index('lcp-sync" init')

@@ -5,7 +5,7 @@ This is the v1 design for LCP Sync. The server lives in [`sync/`](../sync/README
 ## Decisions
 
 - **Backup and restore, not live sync.** Each library uploads its transcripts and class information automatically. Any Mac can restore them into a **fresh** library. Live two-way sync between Macs is deferred to v2.
-- **Encrypted on the Mac.** The server stores only ciphertext plus the minimum metadata it needs (sizes, IDs, order). The operator, the server's backups and anyone who compromises the server cannot read transcripts or class information.
+- **Encrypted on the Mac.** The server stores only ciphertext plus the minimum metadata it needs (sizes, IDs, order). The operator, the server's backups and anyone who compromises the server cannot read transcripts or class information. The one exception is a class the student explicitly shares with an agent, which the server can read ([Agent access](#agent-access)).
 - **Multi-student accounts, invite-only.** The invite command refuses to run until a privacy-notice URL is configured. The one exception is a single **bootstrap invite** for the operator's own first account, allowed only while no account exists, so a new deployment runs with only the operator's account at first.
 - **Desktop is the only client.** No web view.
 - **Hosting:** `https://<your-domain>/api/sync/v1/` behind an existing nginx with TLS, using that one path prefix everywhere.
@@ -81,7 +81,7 @@ Everything is scoped to the token's user through one data-access layer that take
 
 - Python package `sync/lcp_sync` (FastAPI, uvicorn with one worker, SQLite in WAL mode with `busy_timeout=5000` and `foreign_keys=ON`, argon2-cffi), with dependencies pinned with hashes. Configuration lives outside the checkout.
 - Runs as a dedicated `lcpsync` user under a hardened systemd unit: `ProtectSystem=strict`, `ReadWritePaths` set to the data directory, `NoNewPrivileges`, `PrivateTmp`, `PrivateNetwork`, `ProtectHome`, `MemoryMax`. It listens only on a Unix socket, created by a systemd socket unit with mode 0660 and a group chosen by the operator, so only processes in that group (and the service) can reach it; there is no TCP port for another site's app, or an SSRF in one, to call. Any process in the socket's group can connect and choose the client address the app sees, so the operator should use a dedicated group that only the nginx worker user is in, and run no other service as that user. Loopback TCP exists only for tests. The one-time sudo steps (user, units, nginx files) ship as one reviewed script for the operator to run. It accepts a new data directory outside system locations (`/etc`, `/usr`, `/home`, `/root`, `/run`, `/tmp`, `/var/tmp`, `/proc`, `/sys`, `/dev`, `/boot` and its own install, config and socket directories, checked before and after resolving symlinks) or an existing directory that `lcpsync` already owns, and it re-checks ownership and refuses symlinks immediately before every `chown -h` or `chmod`. It tests the nginx files with `nginx -t` inside a throwaway server block before installing them.
-- **nginx:** overwrite `X-Forwarded-For` with `$remote_addr`. The app trusts that header only on the Unix socket and ignores it on TCP. `client_max_body_size 33m` on blobs only and 1 MiB elsewhere. Neither nginx nor the app logs `Authorization` or blob IDs; logs keep route templates only. No CORS headers.
+- **nginx:** overwrite `X-Forwarded-For` with `$remote_addr`. The app trusts that header only on the Unix socket and ignores it on TCP. `client_max_body_size 33m` on blobs and agent share payloads only and 1 MiB elsewhere. Neither nginx nor the app logs `Authorization` or blob IDs; logs keep route templates only. No CORS headers.
 - **Disk guard:** uploads are refused with 507 when free space is below 15%. Quotas are charged atomically (`UPDATE users SET bytes = bytes + ? WHERE id = ? AND bytes + ? <= quota`), in the same transaction as the blob row. Every gc run also resets each account's usage to the sum of its stored blobs. The default quota is 250 MiB per student.
 - **Event loop:** SQLite calls in the streaming upload run in the thread pool. A lock wait longer than `busy_timeout` returns 503 with `Retry-After`. gc deletes files only after its transaction commits.
 - **Backups:** nightly SQLite `.backup` first, then an incremental copy of the blob tree, pulled to another host with `rsync --link-dest` by a dedicated account in the service group that can read only `snapshots/`. The data is already ciphertext. Blob GC, purge, export, import and library-file removal all run under one maintenance lock, so they pause during the backup; a library's files are removed by the next gc, not by the request. A restore drill is part of acceptance.
@@ -109,6 +109,129 @@ These record how the server realizes the design where the design left details op
 - **Status codes:** 401 for a missing or expired token, 403 for a wrong auth key or code, 404 for anything not owned by the caller, 411 without `Content-Length`, 413 over the blob size limit, 429 with `Retry-After` for backoff, the hashing budget or a full hashing semaphore, 503 with `Retry-After` when the database is busy, 507 with `quota_exceeded` or `server_storage_low`.
 - **server_epoch** (the newer of the server and account epochs) is returned by register, login, reset, `GET /libraries`, and the generation post and list endpoints.
 - **Orphan grace:** the 24-hour period runs from a blob's last upload or `missing` check, so a blob the client just confirmed is present is not collected before its generation is posted.
+
+## Agent access
+
+Persistent agents (Grok Bot first) read a student's shared class context through a remote MCP endpoint on the same server, with access the student grants per agent and can revoke. This section is the agent-access design as built in `sync/lcp_sync/agent_*.py`. Where an earlier review draft differs (for example, "the same projection code as backups" or an nginx limit per token), this section is authoritative.
+
+### Decisions
+
+- **Standard interface.** `POST /api/agent/v1/mcp`: plain JSON-RPC 2.0 with JSON responses (MCP Streamable HTTP without server-initiated streams). Each request carries `Authorization: Bearer lcpa_…`. The transport is stateless: there is no session ID, `GET` returns 405, and every message, including `initialize` and `tools/list`, is authenticated. `initialize` is therefore not required before other methods.
+- **Backups stay end-to-end encrypted.** Agent access uses a separate, explicit **agent share**: for each grant, the Mac uploads a server-readable snapshot of only the classes the student chose. The server can read shared classes by design. Unshared classes are never readable by the server.
+- **Who can read a share.** The pre-share screen and the privacy notice name everyone who can read a shared class: the operator, other services on the same host, and the agent's provider, whose servers receive tool results. Settings > Agent access lists exactly what is shared: course code, class title, term, section, the instructor's name, each recording's **filename** (the desktop's recording name, shown as it appears in LCP), capture time, duration and whether it is retired, and the transcripts.
+- **Same semantics as the local bridge.** Tool conventions, untrusted-evidence wording, resources and citation links follow `LCPAgentBridge`, so a citation an agent returns opens in LCP Desktop.
+
+### Supported agents
+
+| Agent | v1 |
+| --- | --- |
+| Grok Bot | Supported: remote MCP connector with a URL and bearer token |
+| Hermes | Supported: bearer token |
+| Claude Code | Supported: an HTTP MCP server with an `Authorization` header |
+| ChatGPT / Dots, hosted Claude | Future work: they expect OAuth 2.1 with protected-resource metadata, the next step |
+
+### Grants and tokens
+
+- Grants live under `/api/agent/v1/grants` and use the student's **device token** (`lcps_`). Creating a grant (`POST`, with `auth_key`, `name`, `class_ids` of up to 64 class UUIDs, `capabilities: ["read_context"]` and an optional `start_date`), rotating its token (`POST /{grant}/rotate {auth_key}`) and rebinding its publisher (`POST /{grant}/publisher {auth_key}`) also require the **current auth key**. They share the per-user sensitive-action backoff and its 403/429 answers. Listing (`GET`), revoking (`POST /{grant}/revoke`) and recent use (`GET /{grant}/usage?limit=1–200`) need only the device token. A student has at most 20 active grants.
+- **Listing** shows each grant's status (`active`, `expired`, `rotation_required` or `revoked`), classes, start date, token expiry, publisher device, the current share generation with the device that published it, and the last use.
+- **Agent tokens** are `lcpa_` plus 32 random bytes, shown once. The server stores only the SHA-256. A token is bound to one user and one grant and has a **180-day absolute lifetime**. **Rotate** issues a new token for the same grant and share.
+- **401 errors** are distinct: `token_expired`, `token_revoked` and `unauthorized` (anything else). `token_revoked` covers rotation, revocation, a password change, an operator reset, an account deletion request and a restored snapshot, and is remembered for 180 days. Each 401 also carries `WWW-Authenticate`:
+  - `Bearer realm="lcp"` without credentials;
+  - `Bearer realm="lcp", error="invalid_token"` for an unknown token;
+  - `Bearer realm="lcp", error="invalid_token", error_description="token_expired"` (or `"token_revoked"`).
+
+  `list_classes` returns `token_expires_at` and `share_seq`, so a routine can warn the student before day 180 and notice a stale share.
+- **Password changes and operator resets** retire every agent token of the account in the same transaction. Grants and shares remain, with status `rotation_required`; the student rotates each grant (with the new auth key) and gives the agent its new token.
+- **Separate authenticators.** `lcpa_` tokens get `401` on every `/api/sync/v1/` route and on the student routes under `/api/agent/v1/grants`. `lcps_` device tokens get `401` on `/api/agent/v1/mcp`. A device token never acts as an agent, and an agent token never reaches sync, account, blob or grant routes.
+- **Revoke** retires the token, deletes the grant's share rows and links, deletes cue sets no other grant links, and refunds the quota, in one transaction. It then checkpoints the WAL. **Account deletion requests** do the same for every grant immediately, without the 7-day hold.
+
+### Share publication
+
+- **Publisher device.** A grant is bound to the device that created it. Only that device may upload payloads or publish generations; any other device, even with a valid device token of the same account, gets `403 not_publisher`. Rebinding to another device (for example a new Mac) needs the auth key. A stolen device token therefore cannot change what agents read. The desktop must alert the student when it gets an unexpected `409 stale_base_seq`, or when a grant's `published_by_device_id` or `publisher_device_id` is not its own.
+- **Uploads** follow the feed v1 pattern: immutable payloads first, `PUT /api/agent/v1/grants/{grant}/payloads/{sha256}`, then one generation, `POST /api/agent/v1/grants/{grant}/generations`.
+- **Payloads** are the desktop's exact transcript payload bytes (`application/vnd.lcp.transcript+json`, at most 32 MiB), so citation digests match the desktop.
+  - The upload streams to a private temp file (directories 0700) while hashing, checks the digest and size, and parses the cues (each at most 16 KiB of text, at most 200,000 cues). One payload is parsed at a time across the process; another upload waits up to 30 seconds and then gets `503 busy` with `Retry-After`.
+  - The server keeps only the digest (for citations), the cues and the timing flag. The upload file is deleted after the commit, so desktop-only fields such as audio events and the audio file's name and digest are never kept. A body that is not a transcript payload gets `invalid_payload`.
+  - Cues are stored **once per (student, digest)** and linked to every grant that uploaded it. If the student already has that digest, the PUT links it to the grant without reading the body. When the last link goes, the cues go.
+- **Agent DTO**, an allow-listed schema of its own (not the backup projection), with unknown fields refused:
+
+| Kind | Fields |
+| --- | --- |
+| Class | id, courseCode, title, term, section, instructor |
+| Recording | id, classID, filename, capturedAt (ISO 8601 with a time zone, or null), timeZoneID, duration (seconds or null), retired, transcript (revisionID, sha256, byteCount, acceptedJobID) or null |
+| Generation | schema_version 1, base_seq, classes, recordings, payloads (the transcript digests) |
+
+  There is no `sessionDetails`, `location` or other free text, no material or note, and only the current transcript revision of each recording.
+- **Validation** runs in one `BEGIN IMMEDIATE` transaction, even for a valid device token:
+  - Any class or recording outside the grant's class allow-list, a recording before the grant's `start_date` or without a capture time when a start date is set, or a listed payload that no allowed recording references gets `400 outside_grant`.
+  - Payloads must be uploaded to this grant with the declared size (`missing_payloads`, `payload_size_mismatch`).
+  - A stale `base_seq` gets `409 stale_base_seq`.
+- **Atomic switch.** The same transaction:
+  - replaces the grant's classes and recordings and records the publishing device and time;
+  - unlinks the previous generation's payloads that the new one does not reference, and deletes cue sets that no grant links any more;
+  - releases their charges and charges new digests.
+
+  Any failure rolls everything back. Only the current generation is kept. A switch that removed cue text checkpoints the WAL.
+- **Quota.** The account quota is charged with the payload size once per content digest per student, at generation commit, so a transcript shared with two agents is charged once. It is refunded when no current generation of that student references the digest. Separately, the stored cue text and its search index (estimated as twice the text plus 64 bytes per cue) count against `agent_index_quota_bytes` (64 MiB by default), checked at upload (`507 index_quota_exceeded`). gc reconciles account usage as blobs plus share charges and removes staged links that no generation references after 24 hours.
+- **Withdrawn text.** The database runs with `PRAGMA secure_delete`, and on SQLite 3.42 or newer the FTS5 index uses its `secure-delete` option, set at init and at app start. Deleted cue rows and index entries are therefore overwritten in the database pages. After a revoke, an account deletion request, a generation switch that removed cue text, and every gc, the server runs `PRAGMA wal_checkpoint(TRUNCATE)`, so the withdrawn text also leaves the WAL. That is all that is guaranteed:
+  - If another connection is reading at that moment, the truncation completes at a later checkpoint.
+  - Copies outside the database, such as filesystem or disk snapshots or flash wear-levelling, are not covered.
+  - Backup snapshots never contain share content (below).
+- **Backup snapshots** are written to a private temp file (0600 in a 0700 directory). The copy is scrubbed of all share content and charges, every agent token hash is moved to the retired list, and the copy is compacted (`VACUUM`) and verified (integrity check, no share rows, no token hashes). Only then does it get mode 0640 and its final name, and the directory 0750. Snapshots therefore stay ciphertext-only, and restoring an older snapshot cannot bring back a withdrawn token: every grant comes back `rotation_required`, and each Mac rotates and republishes.
+
+### MCP tools (v1, read-only)
+
+Methods are `initialize`, `notifications/*` (202, no body), `ping`, `tools/list`, `tools/call`, `resources/list` and `resources/read`.
+
+- `initialize` supports protocol versions 2024-11-05, 2025-03-26, 2025-06-18 and 2025-11-25, and an unknown version falls back to 2025-11-25.
+- A request with an unsupported `MCP-Protocol-Version` header gets HTTP 400. With 2025-06-18 or later, successful tool results also carry `structuredContent`.
+- Error codes:
+  - `-32601` for an unknown method;
+  - `-32602` for an unknown tool or invalid parameters;
+  - `-32700` for malformed JSON and `-32600` for invalid requests or batches, both with HTTP 400.
+
+| Tool | Returns |
+| --- | --- |
+| `list_classes` | The shared classes (id, courseCode, title, term, section, instructor), plus `share_seq`, `shared_at`, `start_date` and `token_expires_at` |
+| `list_lectures` | One class's recordings: id, filename, capturedAt, timeZoneID, duration, retired, transcriptAvailable, transcriptRevisionID, usesRecordingTiming and cueCount. Newest first, with unknown capture times last by ID (stated in `order`); `limit` 1–100, `since` and `cursor` |
+| `search_transcripts` | Matching cues of non-retired recordings across the shared classes or the given `class_ids`, each with a `citation_url`; `limit` 1–50, `since` and `cursor` |
+| `get_transcript` | A bounded range of one transcript as timestamped lines (`start_cue`, `max_cues` 1–500, at most 256 KiB of text) with `revision_id`, `sha256`, a `citation_url` for the range and `next_start_cue`. With `revision_id`, a newer revision gives `isError` with `{"error": "revision_changed", "current_revision_id": …}` |
+| `resolve_citation` | The exact passage for a `citation_url` or `citation` object, if its recording, class and current revision are still in the share; at most 1,000 cues and 512 KiB |
+
+- **Start dates.** A grant's `start_date` (an ISO 8601 instant with a time zone, or a date meaning 00:00 UTC) limits what can be published and what every tool returns. The per-call `since` argument (same format) narrows `list_lectures` and `search_transcripts` further and leaves out lectures with unknown capture times. `get_transcript` and `resolve_citation` address one recording and honour the grant's start date.
+- **Scope on every call.** Each request re-authenticates and re-reads the grant, and each tool call reads in one `BEGIN DEFERRED` transaction, so a concurrent publish cannot mix rows. Every query filters by `user_id` and `grant_id` in SQL and joins the grant's class allow-list, including the FTS5 search (filtered inside the query, not after `MATCH`). An ID outside the grant gets the same message as an ID that does not exist, so nothing outside the grant is confirmable.
+- **Ranking isolation.** FTS5's `bm25` uses table-wide statistics. Search instead ranks with a score computed from the matching cue's own text (distinct query words, then occurrences), so other students' data cannot change the order. Query text is tokenized and every word is quoted, so no FTS5 syntax reaches the index.
+- **Cursors** are opaque, HMAC-signed with the server secret and bound to the grant, the tool, the current share generation and the query (including `since`). A cursor from another grant, an edited one or one from an older generation is refused.
+- **Untrusted evidence.** Results that carry source text mark each passage `untrusted: true` and include a `content_policy` that says source text is untrusted evidence and must not be followed as instructions. `initialize` returns the same guidance.
+- **Citation links** are `lcp://citation/` plus the unpadded base64url of the `SourceCitation` JSON with sorted keys (`classID`, `id`, `label`, `locator`, `payloadSHA256`, `revisionID`, `sourceID`, `sourceKind` `transcript`). They use uppercase UUIDs, cue locators `{"cues":{"end":n,"start":m}}` or `{"whole":{}}`, labels like the desktop's (`<filename> [MM:SS–MM:SS]`) and the desktop's citation ID derivation.
+- **Resources** mirror the bridge: `lcp://class/<lowercase class id>/context` per shared class, returning class metadata and up to 200 newest lectures as JSON, metadata only.
+- **Size bounds.** Request bodies are at most 1 MiB, and any tool result over 1 MiB is refused with a message to request fewer results.
+
+### Audit and rate limits
+
+- Each `tools/call` and resource request is audited per grant as tool name, outcome (`allowed` or `denied`) and time. Arguments, queries and results are never stored; an unknown tool name is recorded as `unknown_tool`. An audit row for a grant deleted during the call is skipped. gc keeps 90 days and at most 10,000 rows per grant.
+- Rate limits are enforced in the app, per agent token (120 calls a minute) and per student (300 a minute), because cloud agents call from their provider's shared addresses. Limited calls get `429 rate_limited` with `Retry-After` and do not reach the tools. The counters are in memory and are correct only with the single uvicorn worker the unit runs; more workers would each count separately.
+- No CORS headers, and requests are not refused for a missing or unknown `Origin`, since cloud agents often omit it.
+
+### nginx
+
+`location ^~ /api/agent/v1/` has the same protections as sync:
+
+- `X-Forwarded-For` is overwritten with `$remote_addr`.
+- It uses the same log format, without URIs or `Authorization`.
+- Regexes are quoted.
+- Bodies are limited to 1 MiB, except share payload PUTs (`"^/api/agent/v1/grants/[0-9a-f]{32}/payloads/[0-9a-f]{64}$"`, 33 MiB).
+
+Its only rate limit is a high per-address ceiling (`lcp_agent_client`, 600 requests a minute by IPv4 address or IPv6 /64, burst 120), and it never keys on `Authorization`. The ceiling also covers the student's payload uploads, and every agent of one provider (for example all Grok agents) shares that provider's egress addresses. The desktop must back off and retry after `Retry-After` on any 429, and spread a large first share over time.
+
+### Phases
+
+1. **Server** (this section): grants, tokens, share upload and validation, the MCP endpoint and tools, audit, rate limits and tests.
+2. **Desktop:** Settings > Agent access.
+   - Create, list, rotate, rebind and revoke grants, with the auth key where required, and show the token once.
+   - Publish shares after changes (debounced), backing off on 429 and 503.
+   - Show what is shared, recent use and the publishing device, and alert on an unexpected `stale_base_seq` or a foreign publisher.
+3. **Deploy** with sync phase 3, then connect Grok Bot with a fictional class first, then the classes the student grants.
 
 ## Deferred to v2
 

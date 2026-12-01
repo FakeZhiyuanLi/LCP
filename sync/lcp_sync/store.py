@@ -6,9 +6,11 @@ happen before a token exists (register, login, reset) and token verification.
 """
 
 import sqlite3
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from . import security
+from .agent_tokens import retire_all_tokens
 from .db import immediate
 
 DAY = 86_400
@@ -236,6 +238,8 @@ def complete_reset(
 ) -> ResetResult:
     """Consume a reset code, replace the login, revoke every token and issue one.
 
+    Every agent token of the user is retired too; grants and shares remain.
+
     Without a new wrapped key the stored one is kept, so the Mac can recover the
     data key with the recovery secret and then install a new wrap through a
     password change. The recovery wrap is never changed here. Every other open
@@ -265,6 +269,7 @@ def complete_reset(
         )
         _void_reset_codes(conn, user_id, now)
         conn.execute("DELETE FROM devices WHERE user_id = ?", (user_id,))
+        retire_all_tokens(conn, user_id, now)
         issued = _issue_token(conn, user_id, "Reset login", now)
         return ResetResult(user_id, issued, kept_wrap, user["recovery_wrapped_key"])
 
@@ -305,7 +310,7 @@ class UserStore:
     def change_credentials(
         self, *, expected_hash: str, salt: bytes, auth_hash: str, wrapped_key: bytes, device_id: str, now: int
     ) -> tuple[IssuedToken, bytes]:
-        """Replace the login, void reset codes, revoke every token and issue one, in one transaction."""
+        """Replace the login, void reset codes, revoke every device and agent token and issue one, in one transaction."""
         with immediate(self.conn):
             name_row = self.conn.execute(
                 "SELECT name FROM devices WHERE user_id = ? AND device_id = ?", (self.user_id, device_id)
@@ -322,14 +327,18 @@ class UserStore:
                 raise Conflict("credentials_changed")
             _void_reset_codes(self.conn, self.user_id, now)
             self.conn.execute("DELETE FROM devices WHERE user_id = ?", (self.user_id,))
+            retire_all_tokens(self.conn, self.user_id, now)
             issued = _issue_token(self.conn, self.user_id, name_row["name"] if name_row else "Mac", now)
             return issued, row["recovery_wrapped_key"]
 
-    def request_deletion(self, now: int) -> int:
+    def request_deletion(self, now: int, also: Callable[[sqlite3.Connection], None] | None = None) -> int:
+        """Hold the account for deletion and revoke its tokens; `also` runs in the same transaction."""
         due = now + DELETE_HOLD_SECONDS
         with immediate(self.conn):
             self.conn.execute("UPDATE users SET delete_due_at = ? WHERE user_id = ?", (due, self.user_id))
             self.conn.execute("DELETE FROM devices WHERE user_id = ?", (self.user_id,))
+            if also is not None:
+                also(self.conn)
         return due
 
     # Libraries
