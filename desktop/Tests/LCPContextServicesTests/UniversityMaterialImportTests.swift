@@ -30,6 +30,38 @@ final class UniversityMaterialImportTests: XCTestCase {
         XCTAssertEqual(repository.state, before)
     }
 
+    /// Canvas calendar events link to `calendar?event_id=…&include_contexts=…`.
+    /// Only that path accepts those keys; other Canvas URLs still reject queries.
+    func testCanvasCalendarEventQueryIsAcceptedOnlyOnTheCalendarPath() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let repository = try ContextRepository(rootURL: root)
+        let enrollment = ClassEnrollment(courseCode: "SYN 46", title: "Synthetic algorithms")
+        try repository.update { $0.classes.append(enrollment) }
+        let service = MaterialService(repository: repository)
+        func document(_ url: String) -> UniversityDocument {
+            UniversityDocument(filename: "Review session.txt", data: Data("Synthetic review session.".utf8), sourceURL: URL(string: url)!)
+        }
+        for accepted in ["https://canvas.eee.uci.edu/calendar?event_id=401&include_contexts=course_46",
+                         "https://canvas.eee.uci.edu/calendar?event_id=401"] {
+            XCTAssertNoThrow(try service.importUniversityDocument(document(accepted), classID: enrollment.id,
+                provider: "uci-canvas", remoteID: "46/calendar_events/401", title: "Review session"), accepted)
+        }
+        let before = repository.state
+        for rejected in ["https://canvas.eee.uci.edu/calendar?event_id=401&access_token=synthetic-secret",
+                         "https://canvas.eee.uci.edu/calendar?include_contexts=course_46",
+                         "https://canvas.eee.uci.edu/calendar?event_id=401&event_id=402",
+                         "https://canvas.eee.uci.edu/calendar?event_id=abc",
+                         "https://canvas.eee.uci.edu/calendar?event_id=401&include_contexts=user_7",
+                         "https://canvas.eee.uci.edu/calendar?event_id=401#view_name=month",
+                         "https://canvas.eee.uci.edu/courses/46/pages/notes?event_id=401",
+                         "https://canvas.eee.uci.edu/courses/46/calendar?event_id=401"] {
+            XCTAssertThrowsError(try service.importUniversityDocument(document(rejected), classID: enrollment.id,
+                provider: "uci-canvas", remoteID: "46/calendar_events/unsafe", title: "Unsafe"), rejected)
+        }
+        XCTAssertEqual(repository.state, before)
+    }
+
     func testRepeatConcurrentReaderRevisionClassScopeAndOfflineRestore() throws {
         let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: base) }

@@ -124,8 +124,11 @@ public struct UciCanvasClient: Sendable {
             }
         case .calendarEvents:
             let calendarPath = "calendar_events"
+            // Without all_events or a date range Canvas returns only today's
+            // events, which would hide upcoming review sessions and exams.
             return try await optionalList(calendarPath, cursor: cursor,
-                                  query: [URLQueryItem(name: "context_codes[]", value: "course_\(courseID)")]) { (event: CalendarEvent) in
+                                  query: [URLQueryItem(name: "context_codes[]", value: "course_\(courseID)"),
+                                          URLQueryItem(name: "all_events", value: "true")]) { (event: CalendarEvent) in
                 guard event.contextCode == "course_\(courseID)" || event.effectiveContextCode == "course_\(courseID)" else { return nil }
                 let detail = [event.startAt.map { "Starts \($0)" }, event.endAt.map { "Ends \($0)" }]
                     .compactMap { $0 }.joined(separator: " · ")
@@ -299,7 +302,12 @@ public struct UciCanvasClient: Sendable {
                 .compactMap { $0 }.joined(separator: " · ")
             let body = [event.description, event.locationName.map { "Location: \($0)" },
                         event.locationAddress.map { "Address: \($0)" }].compactMap { $0 }.joined(separator: "\n")
-            let source = event.htmlURL.flatMap(URL.init(string:)) ?? Self.origin.appendingPathComponent("calendar")
+            // Canvas's html_url has this shape. Build it from the verified IDs
+            // so no other query keys or fragment reach the permanent source.
+            var link = URLComponents(url: Self.origin.appendingPathComponent("calendar"), resolvingAgainstBaseURL: false)
+            link?.queryItems = [URLQueryItem(name: "event_id", value: String(event.id)),
+                                URLQueryItem(name: "include_contexts", value: "course_\(courseID)")]
+            guard let source = link?.url else { throw Self.changed }
             return try textDocument(title: event.title, subtitle: subtitle.isEmpty ? nil : subtitle,
                                     html: body, source: source,
                                     remoteID: "\(courseID)/calendar_events/\(event.id)")

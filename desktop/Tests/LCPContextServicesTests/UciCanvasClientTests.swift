@@ -121,9 +121,12 @@ private final class CanvasFixtureProtocol: URLProtocol {
         case "/api/v1/calendar_events":
             let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
             XCTAssertTrue(query.contains(URLQueryItem(name: "context_codes[]", value: "course_46")))
-            send(#"[{"id":401,"title":"Review session","description":"<p>Bring your questions.</p>","start_at":"2026-11-19T18:00:00Z","end_at":"2026-11-19T19:00:00Z","context_code":"course_46","html_url":"https://canvas.eee.uci.edu/calendar?event_id=401"},{"id":402,"title":"Other course","context_code":"course_88"}]"#)
+            // Without all_events (or a date range) Canvas lists only today's events.
+            XCTAssertTrue(query.contains(URLQueryItem(name: "all_events", value: "true")),
+                          "calendar_events must request upcoming events, not only today's")
+            send(#"[{"id":401,"title":"Review session","description":"<p>Bring your questions.</p>","start_at":"2026-11-19T18:00:00Z","end_at":"2026-11-19T19:00:00Z","context_code":"course_46","html_url":"https://canvas.eee.uci.edu/calendar?event_id=401&include_contexts=course_46"},{"id":402,"title":"Other course","context_code":"course_88"}]"#)
         case "/api/v1/calendar_events/401":
-            send(#"{"id":401,"title":"Review session","description":"<p>Bring your questions.</p>","start_at":"2026-11-19T18:00:00Z","end_at":"2026-11-19T19:00:00Z","context_code":"course_46","location_name":"ICS 46 lab","html_url":"https://canvas.eee.uci.edu/calendar?event_id=401"}"#)
+            send(#"{"id":401,"title":"Review session","description":"<p>Bring your questions.</p>","start_at":"2026-11-19T18:00:00Z","end_at":"2026-11-19T19:00:00Z","context_code":"course_46","location_name":"ICS 46 lab","html_url":"https://canvas.eee.uci.edu/calendar?event_id=401&include_contexts=course_46"}"#)
         case "/api/v1/calendar_events/402":
             send(#"{"id":402,"title":"Other course","context_code":"course_88"}"#)
         default:
@@ -219,6 +222,22 @@ final class UciCanvasClientTests: XCTestCase {
                 XCTFail("Expected invalid, locked, or wrong-course coursework to fail")
             } catch is UniversityServiceError {}
         }
+    }
+
+    @MainActor func testCanvasCalendarEventImportsThroughTheSharedImporter() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("lcp-canvas-event-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let repository = try ContextRepository(rootURL: root.appendingPathComponent("library"))
+        let enrollment = ClassEnrollment(courseCode: "SYN 46", title: "Synthetic algorithms")
+        try repository.update { $0.classes.append(enrollment) }
+        let document = try await canvas.document(courseID: "46", kind: .calendarEvents,
+            item: .init(id: "401", title: "Review session", detail: ""))
+        let material = try MaterialService(repository: repository).importUniversityDocument(document, classID: enrollment.id,
+            provider: "uci-canvas", remoteID: XCTUnwrap(document.remoteID), title: "Review session")
+        let revision = try XCTUnwrap(repository.state.materialRevisions.first { $0.id == material.currentRevisionID })
+        XCTAssertEqual(revision.importedSource?.provider, "UCI Canvas")
+        XCTAssertEqual(revision.importedSource?.url.absoluteString,
+                       "https://canvas.eee.uci.edu/calendar?event_id=401&include_contexts=course_46")
     }
 
     @MainActor func testCanvasApiAssignmentBecomesReviewedOfflineCoursework() async throws {
@@ -323,7 +342,7 @@ final class UciCanvasClientTests: XCTestCase {
         XCTAssertTrue(events.items.first?.detail.contains("2026-11-19") == true)
         let eventDoc = try await canvas.document(courseID: "46", kind: .calendarEvents, item: try XCTUnwrap(events.items.first))
         XCTAssertEqual(eventDoc.remoteID, "46/calendar_events/401")
-        XCTAssertEqual(eventDoc.sourceURL.absoluteString, "https://canvas.eee.uci.edu/calendar?event_id=401")
+        XCTAssertEqual(eventDoc.sourceURL.absoluteString, "https://canvas.eee.uci.edu/calendar?event_id=401&include_contexts=course_46")
         let body = String(decoding: eventDoc.data, as: UTF8.self)
         XCTAssertTrue(body.contains("Bring your questions."))
         XCTAssertTrue(body.contains("Location: ICS 46 lab"))

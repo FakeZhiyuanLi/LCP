@@ -299,6 +299,23 @@ public final class MaterialService {
         switch service {
         case .canvas:
             name = "UCI Canvas"; acceptedHosts = ["canvas.eee.uci.edu"]
+            if parts.path == "/calendar" {
+                // A calendar event's permanent Canvas link is
+                // calendar?event_id=<id>[&include_contexts=course_<id>].
+                // No other Canvas path accepts a query.
+                let items = parts.queryItems ?? []
+                let events = items.filter { $0.name == "event_id" }
+                let contexts = items.filter { $0.name == "include_contexts" }
+                func digits(_ value: String?) -> Bool {
+                    guard let value, !value.isEmpty, value.utf8.count <= 32 else { return false }
+                    return value.utf8.allSatisfy { (48...57).contains($0) }
+                }
+                guard events.count == 1, digits(events[0].value), contexts.count <= 1,
+                      contexts.allSatisfy({ $0.value?.hasPrefix("course_") == true && digits($0.value?.dropFirst(7).description) }) else {
+                    throw invalid
+                }
+                acceptedQueryKeys = ["event_id", "include_contexts"]
+            }
         case .drive:
             name = "Google Drive"; acceptedHosts = ["drive.google.com", "docs.google.com"]
         case .gmail:
