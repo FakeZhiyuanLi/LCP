@@ -326,7 +326,9 @@ def backup(conn: sqlite3.Connection, config: Config, destination: Path, *, now: 
                     os.chmod(link, 0o640)  # same inode as the live blob, which stays behind 0700 blobs/
                     linked += 1
         os.chmod(destination, 0o750)
-        (destination / "COMPLETE").write_text("lcp-sync backup snapshot\n")
+        complete = destination / "COMPLETE"
+        complete.write_text("lcp-sync backup snapshot\n")
+        os.chmod(complete, 0o640)  # not left to the umask (the maintenance unit uses 0077)
     return linked
 
 

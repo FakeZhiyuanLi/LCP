@@ -1,6 +1,7 @@
 """Operator CLI: init, invites, resets, deletion, gc, per-user export and import, stats."""
 
 import io
+import os
 import sqlite3
 import json
 import stat
@@ -250,6 +251,28 @@ def test_backup_writes_database_and_linked_blobs(harness: Harness, tmp_path: Pat
     copied.close()
     linked = sorted(path.name for path in (destination / "blobs").rglob("*") if path.is_file())
     assert linked == sorted(ids)
+
+
+def test_backup_modes_ignore_a_restrictive_umask(harness: Harness, tmp_path: Path) -> None:
+    # The maintenance unit runs with UMask=0077; a pull account in the service group
+    # must still read every snapshot file, COMPLETE included.
+    alice = harness.register("fictional-alice")
+    assert harness.backup(alice, new_library_id())
+    destination = tmp_path / "snapshots" / "umask"
+    previous = os.umask(0o077)
+    try:
+        with harness.connect() as conn:
+            assert ops.backup(conn, harness.config, destination) > 0
+    finally:
+        os.umask(previous)
+    modes = {p: stat.S_IMODE(p.stat().st_mode) for p in [destination, *destination.rglob("*")]}
+    assert destination / "COMPLETE" in modes
+    wrong = {
+        str(p.relative_to(destination)): oct(mode)
+        for p, mode in modes.items()
+        if mode != (0o750 if p.is_dir() else 0o640)
+    }
+    assert wrong == {}
 
 
 def test_backup_refuses_while_the_lock_is_held(harness: Harness, tmp_path: Path) -> None:
