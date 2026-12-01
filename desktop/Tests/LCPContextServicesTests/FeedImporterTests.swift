@@ -195,4 +195,83 @@ final class FeedImporterTests: XCTestCase {
         XCTAssertTrue(try importer.importGeneration(from: directory).isDuplicate)
     }
 
+
+    /// Mirrors the state LocalLectureTranscription.save commits for a student-run
+    /// ElevenLabs transcript, using fictional text.
+    private func applyLocalTranscript(_ repository: ContextRepository, text: String = "A locally transcribed fictional lecture.") throws -> TranscriptRevision {
+        let recording = try XCTUnwrap(repository.state.recordings.first)
+        let job = "local-elevenlabs-\(recording.id.uuidString)-\(String(repeating: "c", count: 64))"
+        let cues = [TranscriptCue(start: 0, end: 2, text: text, speaker: "speaker_0")]
+        let data = try JSONSerialization.data(withJSONObject: ["schema_version": 1, "accepted_job_id": job, "text": text], options: [.sortedKeys])
+        let content = try repository.storePayload(data, mediaType: "application/vnd.lcp.transcript+json")
+        let revision = TranscriptRevision(recordingID: recording.id, acceptedJobID: job, content: content, cues: cues, duration: 2)
+        try repository.update { state in
+            state.transcriptRevisions.append(revision)
+            state.recordings[0].acceptedJobID = job
+            state.recordings[0].currentTranscriptRevisionID = revision.id
+            state.recordings[0].status.processing = "local_transcribed"
+            state.recordings[0].status.quality = "unreviewed"
+            state.recordings[0].status.transcriptAvailable = "available"
+            state.recordings[0].status.drivePublication = "not_published"
+        }
+        return revision
+    }
+
+    func testStatusOnlyGenerationKeepsLocallyTranscribedCurrentRevision() throws {
+        let (repository, directory) = try fixture(); try feed(directory, quality: "blocked", withPayload: false)
+        let importer = FeedImporter(repository: repository); try importer.importGeneration(from: directory)
+        let local = try applyLocalTranscript(repository)
+        try feed(directory, generation: "g2", exported: "2026-11-19T11:00:00Z", quality: "blocked", withPayload: false)
+        try editIndex(directory) { index in
+            var recordings = index["recordings"] as! [[String: Any]]
+            var status = recordings[0]["status"] as! [String: Any]
+            status["external_ingestion"] = "not_applicable"; recordings[0]["status"] = status; index["recordings"] = recordings
+        }
+        try importer.importGeneration(from: directory)
+        let recording = repository.state.recordings[0]
+        XCTAssertEqual(recording.currentTranscriptRevisionID, local.id)
+        XCTAssertEqual(recording.acceptedJobID, local.acceptedJobID)
+        XCTAssertEqual(recording.status.transcriptAvailable, "available")
+        XCTAssertEqual(recording.status.processing, "local_transcribed")
+        XCTAssertEqual(recording.status.quality, "unreviewed")
+        XCTAssertEqual(recording.status.drivePublication, "not_published")
+        // Facts only the server knows still follow the feed.
+        XCTAssertEqual(recording.status.serverReceived, "received")
+        XCTAssertEqual(recording.status.externalIngestion, "not_applicable")
+        XCTAssertEqual(repository.state.transcriptRevisions, [local])
+        let state = repository.state
+        XCTAssertTrue(try importer.importGeneration(from: directory).isDuplicate); XCTAssertEqual(repository.state, state)
+    }
+
+    /// A background feed poll never silently replaces a transcript the student chose
+    /// to produce. The server's accepted transcript is retained as an immutable
+    /// revision of the same recording, and the local revision stays current.
+    func testServerTranscriptIsRetainedWithoutReplacingLocalTranscript() throws {
+        let (repository, directory) = try fixture(); try feed(directory, withPayload: false)
+        let importer = FeedImporter(repository: repository); try importer.importGeneration(from: directory)
+        let local = try applyLocalTranscript(repository)
+        try feed(directory, generation: "g2", exported: "2026-11-19T11:00:00Z", text: "The server transcript.")
+        let result = try importer.importGeneration(from: directory)
+        XCTAssertEqual(result.importedTranscripts, 1)
+        let recording = repository.state.recordings[0]
+        XCTAssertEqual(recording.currentTranscriptRevisionID, local.id)
+        XCTAssertEqual(recording.acceptedJobID, local.acceptedJobID)
+        XCTAssertEqual(recording.status.transcriptAvailable, "available")
+        XCTAssertEqual(recording.status.processing, "local_transcribed")
+        XCTAssertEqual(repository.state.transcriptRevisions.count, 2)
+        XCTAssertEqual(repository.state.transcriptRevisions[0], local)
+        let server = try XCTUnwrap(repository.state.transcriptRevisions.first { $0.acceptedJobID == "opaque-job-v1" })
+        XCTAssertEqual(server.recordingID, recording.id)
+        XCTAssertNotNil(try? repository.payloadData(server.content))
+        // Later polls of the same generation are duplicates and keep the local revision.
+        let state = repository.state
+        XCTAssertTrue(try importer.importGeneration(from: directory).isDuplicate); XCTAssertEqual(repository.state, state)
+        // A later server repair is retained as another immutable revision.
+        try feed(directory, generation: "g3", exported: "2026-11-19T12:00:00Z", text: "A repaired server transcript.")
+        XCTAssertEqual(try importer.importGeneration(from: directory).importedTranscripts, 1)
+        XCTAssertEqual(repository.state.recordings[0].currentTranscriptRevisionID, local.id)
+        XCTAssertEqual(repository.state.transcriptRevisions.count, 3)
+        XCTAssertEqual(Array(repository.state.transcriptRevisions.prefix(2)), Array(state.transcriptRevisions))
+        XCTAssertTrue(try importer.importGeneration(from: directory).isDuplicate)
+    }
 }

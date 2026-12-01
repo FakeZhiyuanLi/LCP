@@ -143,7 +143,13 @@ public final class FeedImporter {
                 guard let recording = state.recordings.first(where: {
                     $0.filename == source.filename && $0.sizeBytes == source.sizeBytes && $0.sha256 == source.sha256
                 }) else { return false }
-                if payload != nil {
+                if payload != nil, Self.localTranscript(of: recording, in: state) != nil {
+                    // A student-produced local transcript stays current; the
+                    // server's revision only needs to be retained beside it.
+                    guard !recording.retired, let revision = state.transcriptRevisions.first(where: {
+                              $0.recordingID == recording.id && $0.content.sha256 == source.transcript?.sha256
+                          }), (try? repository.payloadData(revision.content)) != nil else { return false }
+                } else if payload != nil {
                     guard !recording.retired, recording.status.transcriptAvailable == "available",
                           let revisionID = recording.currentTranscriptRevisionID,
                           let revision = state.transcriptRevisions.first(where: {
@@ -202,28 +208,37 @@ public final class FeedImporter {
                 var recording = existingIndex.map { state.recordings[$0] } ?? LectureRecording(
                     filename: source.filename, sizeBytes: source.sizeBytes, sha256: source.sha256,
                     legacyLocalTimestamp: Self.legacyTimestamp(source.filename))
-                recording.acceptedJobID = source.acceptedJobID
+                // A transcript the student produced locally (Transcribe Locally)
+                // is a local fact, like the audio path. A background poll never
+                // replaces or clears it: the accepted job, current revision and
+                // the status facts describing that transcript stay as saved.
+                // Any server transcript is still retained as its own immutable
+                // revision below, so nothing the feed delivers is lost.
+                let localTranscript = Self.localTranscript(of: recording, in: state)
                 recording.retired = false
                 recording.status.serverReceived = source.status.serverReceived ? "received" : "not_received"
-                recording.status.processing = source.status.processing
-                recording.status.quality = source.status.quality
-                recording.status.drivePublication = source.status.drivePublication
                 recording.status.externalIngestion = source.status.externalIngestion
-                recording.status.transcriptAvailable = payload == nil ? "unavailable" : "available"
                 recording.status.observedAt = exportedAt
+                if localTranscript == nil {
+                    recording.acceptedJobID = source.acceptedJobID
+                    recording.status.processing = source.status.processing
+                    recording.status.quality = source.status.quality
+                    recording.status.drivePublication = source.status.drivePublication
+                    recording.status.transcriptAvailable = payload == nil ? "unavailable" : "available"
+                }
                 // Copying the authoritative existing recording above preserves
                 // all authored association facts, including immutable history
                 // and an explicitly reviewed nil (unassigned) classID. Neither
                 // a repair nor replay may infer a replacement from a filename,
                 // historical ledger, or feed status. New sources start unmapped.
                 // Local audio and capture instants are local facts as well.
-                recording.currentTranscriptRevisionID = nil
+                recording.currentTranscriptRevisionID = localTranscript?.id
                 if let payload,
                    let content = payloadReferences[Self.identityKey(source.filename, source.sizeBytes, source.sha256)] {
                     if let existing = state.transcriptRevisions.first(where: {
                         $0.recordingID == recording.id && $0.content.sha256 == content.sha256
                     }) {
-                        recording.currentTranscriptRevisionID = existing.id
+                        if localTranscript == nil { recording.currentTranscriptRevisionID = existing.id }
                     } else {
                         let cues = payload.cues.map { TranscriptCue(start: $0.start, end: $0.end, text: $0.text, speaker: $0.speaker) }
                         let events = payload.audioEvents.map { TranscriptAudioEvent(start: $0.start, end: $0.end, text: $0.text) }
@@ -231,7 +246,7 @@ public final class FeedImporter {
                         let revision = TranscriptRevision(recordingID: recording.id, acceptedJobID: payload.acceptedJobID,
                             content: content, cues: cues, audioEvents: events, createdAt: exportedAt, duration: duration)
                         state.transcriptRevisions.append(revision)
-                        recording.currentTranscriptRevisionID = revision.id
+                        if localTranscript == nil { recording.currentTranscriptRevisionID = revision.id }
                         newTranscriptCount += 1
                     }
                 }
@@ -261,6 +276,15 @@ public final class FeedImporter {
                                 isStale: importedAt.timeIntervalSince(exportedAt) > Self.staleInterval)
     }
 
+    /// The recording's current revision when the student produced it locally.
+    /// LocalLectureTranscription marks these with a `local-elevenlabs-` job ID.
+    private static func localTranscript(of recording: LectureRecording, in state: ContextState) -> TranscriptRevision? {
+        guard !recording.retired, let revisionID = recording.currentTranscriptRevisionID,
+              recording.acceptedJobID?.hasPrefix("local-elevenlabs-") == true else { return nil }
+        return state.transcriptRevisions.first {
+            $0.id == revisionID && $0.recordingID == recording.id && $0.acceptedJobID == recording.acceptedJobID
+        }
+    }
     private static func digest(_ data: Data) -> String { SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() }
     private static func identityKey(_ filename: String, _ size: UInt64, _ digest: String) -> String { "\(filename)\u{0}\(size)\u{0}\(digest)" }
     private static func validDigest(_ value: String) -> Bool { value.utf8.count == 64 && value.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) } }
