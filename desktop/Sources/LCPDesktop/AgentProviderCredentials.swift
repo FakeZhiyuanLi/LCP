@@ -210,8 +210,9 @@ final class AgentProviderCredentials {
         }
     }
 
-    func importCodexConfiguration() throws -> ImportedCodexProvider {
-        let url = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex/config.toml")
+    func importCodexConfiguration(
+        from url: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex/config.toml")
+    ) throws -> ImportedCodexProvider {
         guard FileManager.default.isReadableFile(atPath: url.path),
               let bytes = try? Data(contentsOf: url, options: [.mappedIfSafe]),
               bytes.count <= 128 * 1_024,
@@ -223,9 +224,10 @@ final class AgentProviderCredentials {
             throw AgentProviderCredentialError.missingConfiguration
         }
         _ = try AgentProviderProfile.validateBaseURL(baseURL)
+        // Without a configured model the user enters one; LCP suggests none.
         let model = values.model?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
             ? values.model!
-            : "gpt-6.2-sol"
+            : ""
         _ = try AgentProviderProfile.validateAPIKey(apiKey)
         return ImportedCodexProvider(baseURL: baseURL, model: model, apiKey: apiKey)
     }

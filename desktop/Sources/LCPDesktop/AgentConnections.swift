@@ -184,9 +184,17 @@ private struct BYOKProviderCard: View {
 struct NewBYOKProviderView: View {
     @ObservedObject var model: WorkspaceModel
     @Environment(\.dismiss) private var dismiss
-    @State private var name = "OpenAI via sub2api"
-    @State private var baseURL = "https://sub2api.ihealth-eng.com/v1"
-    @State private var modelName = "gpt-6.2-sol"
+    // A new provider starts empty: the API key goes only to an endpoint the
+    // user entered or imported. Prompts are neutral examples, never defaults.
+    static let initialName = ""
+    static let initialBaseURL = ""
+    static let initialModel = ""
+    static let namePrompt = "My provider"
+    static let baseURLPrompt = "https://provider.example/v1"
+    static let modelPrompt = "model-name"
+    @State private var name = Self.initialName
+    @State private var baseURL = Self.initialBaseURL
+    @State private var modelName = Self.initialModel
     @State private var apiKey = ""
     @State private var testing = false
     @State private var status: String?
@@ -214,10 +222,10 @@ struct NewBYOKProviderView: View {
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     Form {
-                        TextField("Connection name", text: $name, prompt: Text("OpenAI via sub2api"))
-                        TextField("Base URL", text: $baseURL, prompt: Text("https://provider.example/v1"))
+                        TextField("Connection name", text: $name, prompt: Text(Self.namePrompt))
+                        TextField("Base URL", text: $baseURL, prompt: Text(Self.baseURLPrompt))
                             .textContentType(.URL)
-                        TextField("Model", text: $modelName, prompt: Text("gpt-6.2-sol"))
+                        TextField("Model", text: $modelName, prompt: Text(Self.modelPrompt))
                         SecureField("API key", text: $apiKey)
                             .privacySensitive()
                     }.formStyle(.grouped)
@@ -238,8 +246,13 @@ struct NewBYOKProviderView: View {
             let imported = try credentials.importCodexConfiguration()
             baseURL = imported.baseURL
             modelName = imported.model
+            if name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                name = URL(string: imported.baseURL)?.host ?? "Codex provider"
+            }
             apiKey = imported.apiKey
-            status = "Codex provider settings imported. Test the connection to continue."
+            status = imported.model.isEmpty
+                ? "Codex provider settings imported. Enter a model, then test the connection."
+                : "Codex provider settings imported. Test the connection to continue."
         } catch { status = error.localizedDescription }
     }
 
