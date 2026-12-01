@@ -1,0 +1,16 @@
+# LCP Sync listening socket. setup-vps.sh renders @SOCKET@ and @NGINX_GROUP@.
+# systemd creates the socket owned by lcpsync and nginx's group with mode 0660,
+# so only nginx (and the service) can connect; no TCP port is opened.
+[Unit]
+Description=LCP Sync Unix socket
+
+[Socket]
+ListenStream=@SOCKET@
+SocketUser=lcpsync
+SocketGroup=@NGINX_GROUP@
+SocketMode=0660
+DirectoryMode=0755
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

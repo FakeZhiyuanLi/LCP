@@ -1,0 +1,17 @@
+# LCP Sync configuration. Keep the real file outside the checkout and point
+# LCP_SYNC_CONFIG at it. Paths must be absolute.
+
+data_dir = "/srv/lcp-sync/data"                 # database, blobs, snapshots
+socket_path = "/run/lcp-sync/sync.sock"          # only nginx's group can connect (0660)
+server_secret_file = "/srv/lcp-sync/data/server-secret"  # created by `lcp-sync init`, mode 600
+quota_bytes = 262144000                          # 250 MiB per account
+privacy_notice_url = ""                          # https:// URL; empty refuses all but a bootstrap invite
+
+# Tests and local development only: serve on loopback TCP instead of the socket.
+# host = "127.0.0.1"                             # 127.0.0.1 or ::1, nothing else
+# port = 8188
+
+[argon2]                                          # server-side hash of the received auth key
+time_cost = 3
+memory_cost_kib = 65536
+parallelism = 1

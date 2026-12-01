@@ -1,0 +1,41 @@
+# Nightly maintenance: purge accounts past their hold, collect orphan blobs, write a backup snapshot.
+# setup-vps.sh renders @PREFIX@, @CONFIG@ and @DATA_DIR@.
+[Unit]
+Description=LCP Sync nightly purge, orphan GC and backup snapshot
+After=lcp-sync.service
+
+[Service]
+Type=oneshot
+User=lcpsync
+Group=lcpsync
+Environment=LCP_SYNC_CONFIG=@CONFIG@
+Environment=PYTHONPATH=@PREFIX@/app
+Environment=LCP_SYNC=@PREFIX@/bin/lcp-sync
+ExecStart=@PREFIX@/bin/lcp-sync account purge-due
+ExecStart=@PREFIX@/bin/lcp-sync gc
+ExecStart=@PREFIX@/bin/backup.sh @DATA_DIR@/snapshots
+UMask=0077
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=@DATA_DIR@
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+PrivateUsers=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+MemoryMax=256M
