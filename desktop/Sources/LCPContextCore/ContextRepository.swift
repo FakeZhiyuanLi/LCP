@@ -284,6 +284,46 @@ public final class ContextRepository {
     nonisolated private func prepareRestore(from source: URL, previous: ContextState, stage: ContextRepository) throws -> PreparedRestore {
         let (restored, references, audio) = try Self.readBackup(source)
         try RecordingAudioBackup.stage(audio, from: source, in: stage.rootURL)
+        return try stageVerifiedRestore(restored, references: references, audio: audio, payloadsFrom: source,
+                                        previous: previous, stage: stage)
+    }
+
+    /// Install a state rebuilt outside a portable backup, such as an LCP Sync restore, through the
+    /// same staging, validation (payloads required), writeState and commit path as
+    /// `restoreBackupInBackground`. `source` holds `payloads/<sha256>.blob` for every payload the
+    /// state references. The state carries no grants, local audio or association history. The
+    /// target must be a new, empty library: this never replaces existing work.
+    public func restoreRebuiltStateInBackground(_ rebuilt: ContextState, payloadsFrom source: URL, expectedRevision: UInt64,
+                                                beforeCommit: @MainActor () throws -> Void = {}) async throws {
+        let previous = try withLock(exclusive: false) { try readState() }
+        guard previous.revision == expectedRevision else { throw ContextRepositoryError.libraryChangedDuringRestore }
+        var empty = ContextState()
+        empty.revision = previous.revision
+        guard previous == empty else { throw ContextRepositoryError.invalidState("a rebuilt library installs only into a new, empty library") }
+        let stage = try restoreStagingStore()
+        defer { try? fileManager.removeItem(at: stage.rootURL) }
+        let prepared = try await Self.backgroundIO {
+            guard rebuilt.grants.isEmpty, rebuilt.schemaVersion == ContextState.currentSchemaVersion,
+                  rebuilt.recordings.allSatisfy({ $0.localAudioPath == nil }) else { throw ContextRepositoryError.invalidBackup }
+            return try self.stageVerifiedRestore(rebuilt, references: try Self.allPayloads(rebuilt), audio: [],
+                                                 payloadsFrom: source, previous: previous, stage: stage)
+        }
+        try Task.checkCancellation()
+        try beforeCommit()
+        try commitRestore(prepared, expectedRevision: expectedRevision, stagedIn: stage.rootURL)
+    }
+
+    /// The encoded size `writeState` checks against `maximumStateBytes`.
+    nonisolated public static func encodedStateByteCount(_ state: ContextState) throws -> UInt64 {
+        UInt64(try encode(state).count)
+    }
+
+    /// Verified payload bytes without the main actor, for background readers such as LCP Sync.
+    nonisolated public func verifiedPayloadData(_ reference: PayloadReference) throws -> Data { try readPayload(reference) }
+
+    nonisolated private func stageVerifiedRestore(_ restored: ContextState, references: [PayloadReference], audio: [LectureRecording],
+                                                  payloadsFrom source: URL, previous: ContextState,
+                                                  stage: ContextRepository) throws -> PreparedRestore {
         for reference in references {
             try Task.checkCancellation()
             let bytes = try Self.readBackupPayload(reference, root: source)
@@ -809,26 +849,10 @@ public final class ContextRepository {
             }
         }
         for revision in state.transcriptRevisions {
-            guard recordingIDs.contains(revision.recordingID), !revision.acceptedJobID.isEmpty,
-                  revision.duration.isFinite, revision.duration >= 0 else {
+            guard recordingIDs.contains(revision.recordingID) else {
                 throw ContextRepositoryError.invalidState("transcript identity is invalid")
             }
-            var previousStart: Double = -1
-            for cue in revision.cues {
-                guard cue.start.isFinite, cue.end.isFinite, cue.start >= 0, cue.end > cue.start,
-                      cue.start >= previousStart, revision.duration == 0 || cue.end <= revision.duration,
-                      !cue.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                    throw ContextRepositoryError.invalidState("transcript speech endpoints are invalid")
-                }
-                previousStart = cue.start
-            }
-            for event in revision.audioEvents {
-                guard event.type == "audio_event", event.start.isFinite, event.end.isFinite,
-                      event.start >= 0, event.end > event.start,
-                      revision.duration == 0 || event.end <= revision.duration, !event.text.isEmpty else {
-                    throw ContextRepositoryError.invalidState("transcript event endpoints are invalid")
-                }
-            }
+            try validateTranscriptContent(revision)
         }
         let connectionIDs = Set(state.connections.map(\.id))
         for grant in state.grants {
@@ -1045,6 +1069,34 @@ public final class ContextRepository {
         return try encoder.encode(value)
     }
     nonisolated private static func digest(_ data: Data) -> String { SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() }
+    /// The per-revision transcript rules `validate` applies, so a restore can set aside one bad
+    /// revision instead of failing the whole library.
+    nonisolated public static func transcriptRevisionIsValid(_ revision: TranscriptRevision) -> Bool {
+        (try? validateTranscriptContent(revision)) != nil
+    }
+
+    nonisolated private static func validateTranscriptContent(_ revision: TranscriptRevision) throws {
+        guard !revision.acceptedJobID.isEmpty, revision.duration.isFinite, revision.duration >= 0 else {
+            throw ContextRepositoryError.invalidState("transcript identity is invalid")
+        }
+        var previousStart: Double = -1
+        for cue in revision.cues {
+            guard cue.start.isFinite, cue.end.isFinite, cue.start >= 0, cue.end > cue.start,
+                  cue.start >= previousStart, revision.duration == 0 || cue.end <= revision.duration,
+                  !cue.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                throw ContextRepositoryError.invalidState("transcript speech endpoints are invalid")
+            }
+            previousStart = cue.start
+        }
+        for event in revision.audioEvents {
+            guard event.type == "audio_event", event.start.isFinite, event.end.isFinite,
+                  event.start >= 0, event.end > event.start,
+                  revision.duration == 0 || event.end <= revision.duration, !event.text.isEmpty else {
+                throw ContextRepositoryError.invalidState("transcript event endpoints are invalid")
+            }
+        }
+    }
+
     nonisolated private static func validDigest(_ value: String) -> Bool { value.count == 64 && value.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) } }
     nonisolated private static func ensureDirectory(_ url: URL) throws {
         guard url.isFileURL else { throw ContextRepositoryError.unsafePath }

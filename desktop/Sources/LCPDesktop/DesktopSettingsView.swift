@@ -93,6 +93,24 @@ struct DesktopSettingsView: View {
                 .id(model.rootURL)
                 .tabItem { Label("Transcription", systemImage: "waveform.and.mic") }
                 .tag("transcription")
+            Group {
+                if let sync = model.sync {
+                    SyncSettingsView(sync: sync).id(model.rootURL)
+                } else {
+                    Form { Text("Open a library to use LCP Sync.").foregroundStyle(.secondary) }.formStyle(.grouped)
+                }
+            }
+            .tabItem { Label("Sync", systemImage: "lock.icloud") }
+            .tag("sync")
+            Group {
+                if let sync = model.sync {
+                    AgentAccessSettingsView(agent: sync.agentAccess, sync: sync, classes: model.activeClasses).id(model.rootURL)
+                } else {
+                    Form { Text("Open a library to share classes with an agent.").foregroundStyle(.secondary) }.formStyle(.grouped)
+                }
+            }
+            .tabItem { Label("Agent Access", systemImage: "person.badge.key") }
+            .tag("agent-access")
         }
         .tint(WorkspacePalette.accent)
         .scrollContentBackground(.hidden)

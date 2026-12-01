@@ -100,6 +100,45 @@ granted class chat’s uploads and extracted passages. External filing suggestio
 appear for review in that chat. University conversations stay private to the
 desktop. Revocation also applies to file tools.
 
+## Remote agent access
+
+Settings › Agent access shares chosen classes with a remote agent through LCP Sync.
+It is separate from backups: the server can read a shared class. Before the first
+share, LCP names who can read it: the server operator, other services on the same
+server, and the agent's provider, whose servers receive tool results. The student
+accepts this once per library, and LCP records the acceptance in `sync.sqlite`.
+
+A grant names one agent and its classes, and an optional start date. Creating a
+grant, rotating its token and taking over publishing need the Sync password.
+LCP shows the `lcpa_` token once, with the MCP URL (server URL plus
+`/api/agent/v1/mcp`) and the `Authorization: Bearer` header. LCP never stores the
+token. Tokens expire after 180 days, and the list warns 14 days before. A password
+change or reset makes every grant need a new token; this library stays the
+publisher of its grants (LCP rebinds them with the new auth key). A new sign-in
+changes this Mac's device ID, and LCP then asks to take over publishing, naming
+this Mac rather than another device. Revoking ends access at once,
+and the server deletes the grant's share; the agent's provider may keep what the
+agent already read.
+
+A share is the server's agent DTO, built field by field rather than from the backup
+projection. For each granted class, LCP sends the course code, title, term,
+section and instructor. For each lecture, it sends the filename, capture time,
+time zone, duration and the exact bytes of the current transcript. Retired
+lectures are not shared at all, since retiring is how a lecture is removed.
+With a start date, LCP leaves out earlier lectures and lectures without a capture
+time. LCP never shares other classes, earlier revisions, audio, materials, chats,
+session details or location.
+
+LCP publishes after each backup run and on demand, under the same restore,
+capture and transfer gate as backups. It publishes only to grants this library
+created and recorded in its ledger. It uploads payloads first, then one generation
+with the last sequence number this library published. A share is unchanged when
+it has the same content digest, and then LCP sends nothing. A publish whose reply
+was lost is recognised as this library's own and continued. If another device is
+the publisher, or the share moved on elsewhere (a stale sequence number), LCP
+stops and shows an alert. Taking over with the password makes this Mac the
+publisher. The next publish then replaces the share.
+
 ## Capture
 
 Local class capture uses the academic enrollment UUID and stores audio in the

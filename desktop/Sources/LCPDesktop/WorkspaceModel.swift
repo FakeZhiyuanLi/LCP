@@ -82,10 +82,15 @@ final class WorkspaceModel: ObservableObject {
             if rootURL != oldValue {
                 resetAgentSessions()
                 cancelLocalTranscriptions()
+                configureSync()
             }
         }
     }
     private let usesPersistentProfilePreference: Bool
+    /// The --demo profile holds fictional classes only and never syncs.
+    let isDemoProfile: Bool
+    /// LCP Sync for the open library; replaced when another library opens.
+    @Published var sync: SyncController?
     private var lastImportedFeedIndex: Data?
     private var lastAttemptedFeedIndex: Data?
     private var lastFeedError: String?
@@ -133,6 +138,7 @@ final class WorkspaceModel: ObservableObject {
     init(arguments: [String] = ProcessInfo.processInfo.arguments, agentProviders: AgentProviders = .init()) {
         self.agentProviders = agentProviders
         usesPersistentProfilePreference = !arguments.contains("--profile-root") && !arguments.contains("--demo") && ProcessInfo.processInfo.environment["LCP_DESKTOP_ROOT"] == nil
+        isDemoProfile = arguments.contains("--demo")
         if let index = arguments.firstIndex(of: "--profile-root"), arguments.indices.contains(index + 1) {
             rootURL = URL(fileURLWithPath: arguments[index + 1], isDirectory: true)
         } else if let customRoot = ProcessInfo.processInfo.environment["LCP_DESKTOP_ROOT"], !customRoot.isEmpty {
@@ -162,6 +168,7 @@ final class WorkspaceModel: ObservableObject {
                 : "Canvas coursework refresh is scheduled (\(canvasSyncInterval.label.lowercased()))."
             processPendingDriveFolders()
             refreshCanvasReviewQueue()
+            configureSync()
             if allowsSyntheticDiagnostics, arguments.contains("--render-preview"), arguments.contains("--preview-overview") {
                 selection = .welcome
             }
@@ -572,11 +579,27 @@ final class WorkspaceModel: ObservableObject {
                 try self.verifyRestoreCanCommit()
             }
             let oldRoot = rootURL
-            repository = recovered; rootURL = newRoot; state = recovered.state; missingPayloadCount = recovered.unavailablePayloads.count
-            isReady = true; selection = .welcome; errorMessage = nil
-            lastImportedFeedIndex = nil; lastAttemptedFeedIndex = nil
-            if usesPersistentProfilePreference { UserDefaults.standard.set(newRoot.path, forKey: "LCPDesktopLibraryRoot") }
+            openRecoveredLibrary(recovered)
             notice = "Verified backup opened in a new library. The original remains at \(oldRoot.path). Agent grants require renewed setup."
+        }
+    }
+
+    /// Switches the workspace to a library that a verified restore just created in a new folder.
+    func openRecoveredLibrary(_ recovered: ContextRepository) {
+        let newRoot = recovered.rootURL
+        repository = recovered; rootURL = newRoot; state = recovered.state; missingPayloadCount = recovered.unavailablePayloads.count
+        isReady = true; selection = .welcome; errorMessage = nil
+        lastImportedFeedIndex = nil; lastAttemptedFeedIndex = nil
+        if usesPersistentProfilePreference { UserDefaults.standard.set(newRoot.path, forKey: "LCPDesktopLibraryRoot") }
+    }
+
+    /// An LCP Sync restore into a new library runs as a library restore transfer: capture must be
+    /// idle, and other work pauses until it finishes.
+    func startSyncRestore(_ operation: @escaping @MainActor (_ verifyCanCommit: @escaping @MainActor () throws -> Void) async throws -> Void) throws {
+        guard libraryTransfer == nil else { throw DesktopUIError.message("Wait for the current backup or restore to finish.") }
+        try verifyRestoreCaptureIdle()
+        startTransfer(.restore) { [self] in
+            try await operation { try self.verifyRestoreCanCommit() }
         }
     }
     func restoreBackup() {
@@ -629,6 +652,7 @@ final class WorkspaceModel: ObservableObject {
 
     private func startTransfer(_ transfer: LibraryTransfer, operation: @escaping @MainActor () async throws -> Void) {
         guard libraryTransfer == nil else { return }
+        sync?.cancelAutomaticBackup()
         if transfer == .restore {
             for session in chatSessions.values { session.stop() }
             for session in plannerSessions.values { session.cancel() }

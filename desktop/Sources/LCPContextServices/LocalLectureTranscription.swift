@@ -27,6 +27,11 @@ public struct LocalLectureTranscription: Sendable {
         public let transcript: ElevenLabsTranscriptionResult
         fileprivate let responseHash: String
         fileprivate let pendingHash: String?
+
+        /// Internal so tests can save a parsed fictional response without audio.
+        init(transcript: ElevenLabsTranscriptionResult, responseHash: String, pendingHash: String?) {
+            self.transcript = transcript; self.responseHash = responseHash; self.pendingHash = pendingHash
+        }
     }
 
     public func prepare(source: LectureTranscriptSource,
