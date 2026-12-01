@@ -18,6 +18,7 @@ from lcp_server.adapters import (
     WhisperTranscriber,
 )
 from lcp_server.models import AudioEvent, Segment, Transcript
+from lcp_server.rendering import validate_transcript
 
 
 @pytest.fixture
@@ -1178,6 +1179,144 @@ def test_elevenlabs_keeps_zero_duration_sentence_punctuation_as_boundary(audio):
     transcript = engine.transcribe(audio)
 
     assert [item.text for item in transcript.segments] == ["Hello.", "world"]
+
+
+def elevenlabs_engine_for(payload):
+    response = FakeHTTPResponse(body=json.dumps(payload).encode())
+    connection = FakeHTTPConnection(response)
+    return ElevenLabsTranscriber(
+        api_key="test-key", connection_factory=lambda *args, **kwargs: connection,
+    )
+
+
+def cue_tuples(transcript):
+    return [(item.start, item.end, item.text, item.speaker) for item in transcript.segments]
+
+
+def test_elevenlabs_overlapping_speaker_change_stays_in_one_valid_cue(audio):
+    """Overlapping diarized speech must not start a cue before the previous one ends."""
+    engine = elevenlabs_engine_for({
+        "language_code": "en", "audio_duration_secs": 3.0,
+        "words": [
+            {"text": "Hello", "type": "word", "start": 0.0, "end": 1.0, "speaker_id": "speaker_0"},
+            {"text": "Yes", "type": "word", "start": 0.8, "end": 1.6, "speaker_id": "speaker_1"},
+            {"text": "Okay.", "type": "word", "start": 2.0, "end": 2.4, "speaker_id": "speaker_1"},
+        ],
+    })
+
+    transcript = engine.transcribe(audio)
+
+    # Both provider intervals are kept exactly.  A cue holding two speakers'
+    # words is not attributed to either one; the next non-overlapping word
+    # starts a fresh, correctly attributed cue.
+    assert cue_tuples(transcript) == [
+        (0.0, 1.6, "Hello Yes", None),
+        (2.0, 2.4, "Okay.", "speaker_1"),
+    ]
+    validate_transcript(transcript)
+
+
+def test_elevenlabs_sentence_final_word_overlapped_by_next_word_stays_valid(audio):
+    engine = elevenlabs_engine_for({
+        "language_code": "en", "audio_duration_secs": 3.0,
+        "words": [
+            {"text": "Hello", "type": "word", "start": 0.0, "end": 0.5, "speaker_id": "speaker_0"},
+            {"text": "there.", "type": "word", "start": 0.5, "end": 1.2, "speaker_id": "speaker_0"},
+            {"text": "Next", "type": "word", "start": 1.1, "end": 1.5, "speaker_id": "speaker_0"},
+            {"text": "word.", "type": "word", "start": 1.6, "end": 2.0, "speaker_id": "speaker_0"},
+            {"text": "Then", "type": "word", "start": 2.1, "end": 2.5, "speaker_id": "speaker_0"},
+        ],
+    })
+
+    transcript = engine.transcribe(audio)
+
+    # The sentence boundary is deferred to the next non-overlapping word.
+    assert cue_tuples(transcript) == [
+        (0.0, 2.0, "Hello there. Next word.", "speaker_0"),
+        (2.1, 2.5, "Then", "speaker_0"),
+    ]
+    validate_transcript(transcript)
+
+
+def test_elevenlabs_overlap_at_max_cue_length_keeps_exact_word_times(audio):
+    engine = elevenlabs_engine_for({
+        "language_code": "en", "audio_duration_secs": 32.0,
+        "words": [
+            {"text": "start", "type": "word", "start": 0.0, "end": 29.8},
+            {"text": "crossing", "type": "word", "start": 29.5, "end": 30.5},
+            {"text": "after", "type": "word", "start": 30.6, "end": 31.0},
+        ],
+    })
+
+    transcript = engine.transcribe(audio)
+
+    assert [(item.start, item.end, item.text) for item in transcript.segments] == [
+        (0.0, 30.5, "start crossing"), (30.6, 31.0, "after"),
+    ]
+    validate_transcript(transcript)
+
+
+def test_elevenlabs_non_overlapping_boundaries_are_unchanged(audio):
+    engine = elevenlabs_engine_for({
+        "language_code": "en", "audio_duration_secs": 3.0,
+        "words": [
+            {"text": "Hello", "type": "word", "start": 0.0, "end": 1.0, "speaker_id": "speaker_0"},
+            {"text": "Yes.", "type": "word", "start": 1.0, "end": 1.6, "speaker_id": "speaker_1"},
+            {"text": " ", "type": "spacing", "start": 1.6, "end": 1.6, "speaker_id": "speaker_1"},
+            {"text": "Next", "type": "word", "start": 1.6, "end": 2.0, "speaker_id": "speaker_1"},
+            {"text": "point", "type": "word", "start": 2.1, "end": 2.4, "speaker_id": "speaker_1"},
+        ],
+    })
+
+    transcript = engine.transcribe(audio)
+
+    assert cue_tuples(transcript) == [
+        (0.0, 1.0, "Hello", "speaker_0"),
+        (1.0, 1.6, "Yes.", "speaker_1"),
+        (1.6, 2.4, "Next point", "speaker_1"),
+    ]
+    validate_transcript(transcript)
+
+
+@pytest.mark.parametrize("words", [None, [{"text": "bad", "type": "word", "start": "x", "end": 0.8}]])
+def test_elevenlabs_segment_fallback_merges_overlapping_segments(audio, words):
+    payload = {
+        "language_code": "en", "audio_duration_secs": 9.0,
+        "segments": [
+            {"start": 0.0, "end": 5.0, "text": "a", "speaker_id": "speaker_0"},
+            {"start": 1.0, "end": 6.0, "text": "b", "speaker_id": "speaker_1"},
+            {"start": 6.0, "end": 7.0, "text": "c", "speaker_id": "speaker_1"},
+            {"start": 7.5, "end": 8.0, "text": "d", "speaker_id": "speaker_1"},
+            {"start": 7.6, "end": 7.9, "text": "e", "speaker_id": "speaker_1"},
+        ],
+    }
+    if words is not None:
+        payload["words"] = words
+    engine = elevenlabs_engine_for(payload)
+
+    transcript = engine.transcribe(audio)
+
+    # Overlapping provider segments are combined over their exact union; a
+    # segment that starts when the previous one ends remains separate.
+    assert cue_tuples(transcript) == [
+        (0.0, 6.0, "a b", None),
+        (6.0, 7.0, "c", "speaker_1"),
+        (7.5, 8.0, "d e", "speaker_1"),
+    ]
+    validate_transcript(transcript)
+
+
+def test_elevenlabs_invalid_assembled_transcript_is_a_transcription_error(audio, monkeypatch):
+    engine = elevenlabs_engine_for({
+        "language_code": "en", "audio_duration_secs": 3.0,
+        "words": [{"text": "Hello", "type": "word", "start": 0.0, "end": 1.0}],
+    })
+    monkeypatch.setattr(engine, "_segments_from_words", lambda words, strict_words=False: [
+        Segment(0.0, 1.0, "Hello"), Segment(0.5, 1.5, "overlap"),
+    ])
+
+    with pytest.raises(TranscriptionError, match="invalid transcript"):
+        engine.transcribe(audio)
 
 
 def test_elevenlabs_rejects_non_string_word_text(audio):

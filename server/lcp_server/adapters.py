@@ -692,11 +692,15 @@ class ElevenLabsTranscriber:
         transcript = Transcript(
             duration=duration, segments=tuple(segments), language=language, audio_events=audio_events,
         )
-        if audio_events:
-            try:
-                validate_transcript(transcript)
-            except ValueError as error:
+        # Validate every result here, with the same checks the worker applies
+        # before storing it, so a malformed transcript is classified as a
+        # provider result failure before any job state is written.
+        try:
+            validate_transcript(transcript)
+        except ValueError as error:
+            if audio_events:
                 raise TranscriptionError("Invalid ElevenLabs event-aware transcript.") from error
+            raise TranscriptionError("ElevenLabs returned an invalid transcript.") from error
         return transcript
 
     @staticmethod
@@ -716,7 +720,7 @@ class ElevenLabsTranscriber:
             raise TranscriptionError("Cannot verify ElevenLabs audio event source duration.") from error
 
     def _segments_from_items(self, items: list[Any]) -> list[Segment]:
-        result = []
+        result: list[Segment] = []
         previous_start = 0.0
         for item in items:
             if not isinstance(item, dict):
@@ -734,8 +738,23 @@ class ElevenLabsTranscriber:
             if not isinstance(text, str):
                 raise TranscriptionError("ElevenLabs returned invalid segment text.")
             text = text.strip()
+            speaker = self._speaker(item)
             if text and end > start:
-                result.append(Segment(start=start, end=end, text=text, speaker=self._speaker(item)))
+                if result and start < result[-1].end:
+                    # Overlapping provider segments (for example, overlapping
+                    # speakers) cannot be separate cues.  Combine them over
+                    # the exact union of both provider intervals instead of
+                    # moving either boundary.  A combined cue keeps a speaker
+                    # only when both segments share it.
+                    previous = result[-1]
+                    result[-1] = Segment(
+                        start=previous.start,
+                        end=max(previous.end, end),
+                        text=f"{previous.text} {text}",
+                        speaker=previous.speaker if previous.speaker == speaker else None,
+                    )
+                else:
+                    result.append(Segment(start=start, end=end, text=text, speaker=speaker))
             previous_start = start
         return result
 
@@ -746,9 +765,13 @@ class ElevenLabsTranscriber:
         current_tokens: list[str] = []
         previous_start = 0.0
         malformed_timestamp_count = 0
+        # Set after sentence-final punctuation.  The split is applied before
+        # the next word, once its start time is known, so that a word which
+        # begins before the sentence ends cannot start an overlapping cue.
+        sentence_ended = False
 
         def flush() -> None:
-            nonlocal current_tokens, current_speaker, current_start, current_end
+            nonlocal current_tokens, current_speaker, current_start, current_end, sentence_ended
             if current_tokens:
                 text = self._join_tokens(current_tokens).strip()
                 # Zero-duration cues are not useful in Markdown or SRT and
@@ -760,6 +783,7 @@ class ElevenLabsTranscriber:
             current_tokens = []
             current_speaker = None
             current_start = current_end = 0.0
+            sentence_ended = False
 
         for item in words:
             if not isinstance(item, dict):
@@ -828,12 +852,26 @@ class ElevenLabsTranscriber:
             # explicitly enabled local fallback may recover it.  Capping the
             # interval would alter the provider's timestamp.
             if current_tokens and not is_spacing and (
-                speaker != current_speaker
+                sentence_ended
+                or speaker != current_speaker
                 or start - current_end >= self.PAUSE_SPLIT_SECONDS
                 or start - current_start >= self.MAX_SEGMENT_SECONDS
                 or end - current_start > self.MAX_SEGMENT_SECONDS
             ):
-                flush()
+                if start >= current_end:
+                    flush()
+                else:
+                    # The provider reports this word starting before the
+                    # current cue ends (overlapping speakers, or a word that
+                    # begins before a sentence-final word finishes).  A new
+                    # cue here would overlap the previous one and fail
+                    # transcript validation, so keep the word in this cue and
+                    # split at the next non-overlapping word.  Timestamps are
+                    # never moved.  A cue holding more than one speaker's
+                    # words is not attributed to any one of them.
+                    if speaker != current_speaker:
+                        current_speaker = None
+                    sentence_ended = False
             if not current_tokens:
                 current_speaker = speaker
                 current_start = start
@@ -845,10 +883,10 @@ class ElevenLabsTranscriber:
             current_tokens.append(text)
             previous_start = start
             # Sentence punctuation is a reliable boundary for agent-facing
-            # notes.  Flush after adding the token so punctuation remains in
-            # the preceding cue.  A later word starts a fresh cue.
+            # notes.  Punctuation remains in the preceding cue, and a later
+            # word that starts at or after this cue's end starts a fresh cue.
             if not is_spacing and text.rstrip().endswith((".", "?", "!")):
-                flush()
+                sentence_ended = True
         flush()
         if malformed_timestamp_count:
             LOGGER.warning(
