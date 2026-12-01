@@ -5,6 +5,8 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
+from .agent_limits import DEFAULT_RESULT_BYTES, MAX_RESULT_BYTES, MIN_RESULT_BYTES
+
 ENV_VAR = "LCP_SYNC_CONFIG"
 DEFAULT_QUOTA_BYTES = 250 * 1024 * 1024
 DEFAULT_AGENT_INDEX_QUOTA_BYTES = 64 * 1024 * 1024
@@ -37,6 +39,8 @@ class Config:
     argon2: Argon2Params
     # Agent share cue text and its search index, estimated per payload; separate from quota_bytes.
     agent_index_quota_bytes: int = DEFAULT_AGENT_INDEX_QUOTA_BYTES
+    # The response budget for an agent tool call that does not pass max_bytes.
+    agent_default_max_bytes: int = DEFAULT_RESULT_BYTES
 
     @property
     def database_path(self) -> Path:
@@ -63,7 +67,7 @@ class Config:
 
 TOP_LEVEL_KEYS = {
     "data_dir", "socket_path", "host", "port", "server_secret_file", "quota_bytes", "agent_index_quota_bytes",
-    "privacy_notice_url", "argon2",
+    "agent_default_max_bytes", "privacy_notice_url", "argon2",
 }
 ARGON2_KEYS = {"time_cost", "memory_cost_kib", "parallelism"}
 
@@ -97,6 +101,9 @@ def parse_config(raw: dict) -> Config:
     index_quota = _integer(
         raw.get("agent_index_quota_bytes", DEFAULT_AGENT_INDEX_QUOTA_BYTES), "agent_index_quota_bytes", 1, 2**53
     )
+    default_max_bytes = _integer(
+        raw.get("agent_default_max_bytes", DEFAULT_RESULT_BYTES), "agent_default_max_bytes", MIN_RESULT_BYTES, MAX_RESULT_BYTES
+    )
     privacy = raw.get("privacy_notice_url", "")
     if not isinstance(privacy, str) or (privacy and not privacy.startswith("https://")):
         raise ConfigError("privacy_notice_url must be empty or an https:// URL")
@@ -119,6 +126,7 @@ def parse_config(raw: dict) -> Config:
         privacy_notice_url=privacy,
         argon2=argon2,
         agent_index_quota_bytes=index_quota,
+        agent_default_max_bytes=default_max_bytes,
     )
 
 

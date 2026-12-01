@@ -13,6 +13,11 @@ PER_TOKEN = 120
 PER_USER = 300
 MAX_KEYS = 10_000
 
+# Per-call response budgets (max_bytes): the UTF-8 length of a tool's JSON result text.
+MIN_RESULT_BYTES = 2_000
+MAX_RESULT_BYTES = 1024 * 1024
+DEFAULT_RESULT_BYTES = 6_000  # below Grok's ~8 KB cut, with room for a client's own wrapping
+
 
 class AgentRateLimiter:
     def __init__(self, per_token: int = PER_TOKEN, per_user: int = PER_USER, window: int = WINDOW_SECONDS) -> None:

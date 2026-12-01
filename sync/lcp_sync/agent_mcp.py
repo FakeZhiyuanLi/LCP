@@ -55,7 +55,7 @@ class Session:
         self.conn = conn
         self.who = who
         self.structured = protocol_version in STRUCTURED_VERSIONS
-        self.ctx = agent_tools.Context(conn, who.user_id, who.grant_id, svc.secret)
+        self.ctx = agent_tools.Context(conn, who.user_id, who.grant_id, svc.secret, svc.config.agent_default_max_bytes)
 
     def audit(self, tool: str, outcome: str) -> None:
         agent_grants.record_audit(self.conn, self.who.user_id, self.who.grant_id, tool, outcome, self.svc.now())
@@ -100,7 +100,7 @@ class Session:
         if "read_context" not in self.who.capabilities:
             return _failure(request_id, -32602, "This connection does not have the requested capability.")
         if method == "tools/list":
-            return _success(request_id, {"tools": agent_tools.DEFINITIONS})
+            return _success(request_id, {"tools": agent_tools.definitions(self.ctx.default_max_bytes)})
         if method == "tools/call":
             return self.tools_call(request_id, params)
         if method in AUDITED_METHODS:

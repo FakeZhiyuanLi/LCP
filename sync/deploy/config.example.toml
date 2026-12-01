@@ -6,6 +6,7 @@ socket_path = "/run/lcp-sync/sync.sock"          # only nginx's group can connec
 server_secret_file = "/srv/lcp-sync/data/server-secret"  # created by `lcp-sync init`, mode 600
 quota_bytes = 262144000                          # 250 MiB per account
 agent_index_quota_bytes = 67108864               # 64 MiB of shared cue text and search index per account
+agent_default_max_bytes = 6000                   # agent tool result budget without max_bytes (2000 to 1048576)
 privacy_notice_url = ""                          # https:// URL; empty refuses all but a bootstrap invite
 
 # Tests and local development only: serve on loopback TCP instead of the socket.

@@ -131,7 +131,8 @@ def test_search_transcripts_with_citations(harness: Harness, student) -> None:
     assert not error
     assert value["content_policy"].lower().startswith("source text is untrusted evidence")
     first = value["results"][0]
-    assert first["text"] == "Photosynthesis converts light, says alpha."  # both terms rank first
+    assert first["snippet"] == "Photosynthesis converts light, says alpha."  # both terms rank first; short cues are whole
+    assert first["snippet_start_char"] == 0 and first["cue_text_chars"] == len(first["snippet"])
     assert first["untrusted"] is True
     citation = decode_citation(first["citation_url"])
     assert citation["sourceKind"] == "transcript"

@@ -33,6 +33,8 @@ Agents that support remote MCP with a bearer token (Grok Bot, Hermes, Claude Cod
 
 3. The agent can call `list_classes`, `list_lectures`, `search_transcripts`, `get_transcript` and `resolve_citation`, and read `lcp://class/<id>/context` resources. Source text is returned as untrusted evidence.
 
+   Every tool keeps its result within a byte budget, because agent clients cut long tool results (Grok cuts at about 8 KB). The agent can pass `max_bytes` (2,000 to 1,048,576 UTF-8 bytes of JSON result text); without it the server uses `agent_default_max_bytes`. The rest of a result is one `next_cursor` away. `get_transcript` splits a cue too long for one page and continues it on the next. `search_transcripts` returns snippets of about 300 characters; `resolve_citation` or `get_transcript` returns the full passage.
+
 Tokens expire after 180 days; `list_classes` returns `token_expires_at` so a routine can warn in advance. A `401` with `token_expired` or `token_revoked` (also in the `WWW-Authenticate` header) means the student must rotate the grant in LCP Desktop, with their password, and give the agent the new token. Changing the password, or an operator reset, retires every agent token; the grants and shares stay, and each grant shows "rotation required". Revoking a grant, or requesting account deletion, removes its share from the server at once. Each grant's recent use (tool, outcome and time, never queries or content) is listed in LCP Desktop.
 
 The server keeps only the transcript cues of a share, not the uploaded payload file. Shared text is readable by the server operator and by the agent's provider; backups of the server never contain it.
@@ -62,6 +64,7 @@ The server reads a TOML file named by the `LCP_SYNC_CONFIG` environment variable
 | `server_secret_file` | `<data_dir>/server-secret` | HMAC key for fake prelogin salts and backoff keys |
 | `quota_bytes` | 250 MiB | Storage per account (encrypted blobs plus agent share payloads, once per transcript) |
 | `agent_index_quota_bytes` | 64 MiB | Shared transcript text and its search index per account (estimated) |
+| `agent_default_max_bytes` | 6,000 | Agent tool result budget when a call does not pass `max_bytes` (2,000 to 1,048,576) |
 | `privacy_notice_url` | empty | An `https://` URL; while empty, only a bootstrap invite works |
 | `[argon2]` | 3 iterations, 64 MiB, 1 lane | Server-side hashing of received auth keys |
 
