@@ -109,6 +109,10 @@ private struct WorkspaceSidebar: View {
     @FocusState private var focusedRoute: WorkspaceRoute?
     @State private var hoveredRoute: WorkspaceRoute?
 
+    private static let appVersion = AppVersionInfo(
+        infoDictionary: Bundle.main.infoDictionary,
+        receipt: AppVersionInfo.readReceipt(at: Bundle.main.url(forResource: "BuildReceipt", withExtension: "json")))
+
     private var visibleRoutes: [WorkspaceRoute] {
         [.welcome, .capture, .universityConnections] + model.visibleClassGroups.flatMap { group in
             group.classes.map { .classDetail($0.id) }
@@ -242,7 +246,16 @@ private struct WorkspaceSidebar: View {
                 .toggleStyle(.checkbox)
                 .help("Show archived classes and terms")
             }
-            .padding(.horizontal, 17).padding(.vertical, 12)
+            .padding(.horizontal, 17).padding(.top, 12).padding(.bottom, 6)
+            Text(Self.appVersion.label)
+                .font(.caption2).monospacedDigit()
+                .foregroundStyle(WorkspacePalette.muted)
+                .lineLimit(1).truncationMode(.middle)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 17).padding(.bottom, 10)
+                .help(Self.appVersion.tooltip())
+                .accessibilityLabel(Self.appVersion.accessibilityLabel)
+                .accessibilityIdentifier("workspace-version")
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(WorkspacePalette.surface)
