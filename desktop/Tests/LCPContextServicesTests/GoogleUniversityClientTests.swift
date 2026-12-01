@@ -1,8 +1,17 @@
 import Foundation
 import XCTest
+import LCPContextCore
 @testable import LCPContextServices
 
 private final class UniversityGoogleFixture: URLProtocol {
+    /// Gmail issues a new body.attachmentId on every messages.get call.
+    private static let rotationLock = NSLock()
+    private static var rotation = 0
+    private static func nextRotatingAttachmentID() -> String {
+        rotationLock.lock(); defer { rotationLock.unlock() }
+        rotation += 1
+        return "rot\(rotation)"
+    }
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func stopLoading() {}
@@ -71,6 +80,9 @@ private final class UniversityGoogleFixture: URLProtocol {
             case ("gmail.googleapis.com", "/gmail/v1/users/me/messages/attached/attachments/file9"):
                 let pdf = "%PDF-1.7 fictional attachment"
                 bytes = try json(["data":encoded(pdf), "size":pdf.utf8.count])
+            case ("gmail.googleapis.com", let path) where path.hasPrefix("/gmail/v1/users/me/messages/rotating/attachments/rot"):
+                let pdf = "%PDF-1.7 rotating attachment"
+                bytes = try json(["data":encoded(pdf), "size":pdf.utf8.count])
             case ("gmail.googleapis.com", let path) where path.hasPrefix("/gmail/v1/users/me/messages/"):
                 let id = url.lastPathComponent
                 let headers = [["name":"Subject","value":"Lecture \(id)"], ["name":"From","value":"Course Staff"], ["name":"Date","value":"Fri, 20 Nov 2026"]]
@@ -86,6 +98,9 @@ private final class UniversityGoogleFixture: URLProtocol {
                     case "plain": payload["parts"] = [alternate, skip]
                     case "html": payload["parts"] = [["mimeType":"text/html", "body":["attachmentId":"part7"]], skip]
                     case "attached": payload["parts"] = [["mimeType":"application/pdf", "filename":"slides.pdf", "body":["attachmentId":"file9", "size":29]]]
+                    case "rotating": payload["parts"] = [part("body text", type: "text/plain"),
+                        ["mimeType":"application/pdf", "filename":"week9.pdf",
+                         "body":["attachmentId":Self.nextRotatingAttachmentID(), "size":28]]]
                     case "inline": payload["parts"] = [["mimeType":"application/pdf", "filename":"handout.pdf", "body":["data":encoded("%PDF inline"), "size":11]]]
                     case "bad": payload["parts"] = [["mimeType":"text/plain", "body":["data":"**bad base64**"]]]
                     case "latin":
@@ -199,11 +214,50 @@ final class GoogleUniversityClientTests: XCTestCase {
         let attachments = try await client().gmailAttachments(for: message)
         XCTAssertEqual(attachments.map(\.title), ["slides.pdf"])
         XCTAssertEqual(attachments.first?.metadata["gmailMessageID"], "attached")
-        XCTAssertEqual(attachments.first?.metadata["gmailBodyAttachmentID"], "file9")
+        XCTAssertEqual(attachments.first?.metadata["gmailPartPath"], "0.0")
         let file = try await client().document(kind: .gmail, item: try XCTUnwrap(attachments.first))
         XCTAssertEqual(file.filename, "slides.pdf")
         XCTAssertEqual(file.data, Data("%PDF-1.7 fictional attachment".utf8))
-        XCTAssertEqual(file.remoteID, "student+class@example.invalid/attached/file9")
+        XCTAssertEqual(file.remoteID, "student+class@example.invalid/attached/attachment-0-0")
+        XCTAssertEqual(file.remoteID, attachments.first?.metadata["importID"])
+    }
+
+    /// Gmail regenerates body.attachmentId on each messages.get. The attachment is
+    /// identified by its message and MIME part, so import and re-import still work.
+    func testGmailAttachmentIdentitySurvivesRegeneratedAttachmentID() async throws {
+        let firstListing = try await client().gmailAttachments(for: selected("rotating"))
+        let first = try XCTUnwrap(firstListing.first)
+        let file = try await client().document(kind: .gmail, item: first)
+        XCTAssertEqual(file.filename, "week9.pdf")
+        XCTAssertEqual(file.data, Data("%PDF-1.7 rotating attachment".utf8))
+        let secondListing = try await client().gmailAttachments(for: selected("rotating"))
+        let again = try XCTUnwrap(secondListing.first)
+        XCTAssertEqual(again.id, first.id)
+        XCTAssertEqual(again.metadata["importID"], first.metadata["importID"])
+        XCTAssertEqual(again.metadata["importID"], "student+class@example.invalid/rotating/attachment-0-1")
+        XCTAssertEqual(file.remoteID, first.metadata["importID"])
+        // Re-importing from a fresh listing revises the same material instead of duplicating it.
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("lcp-gmail-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let repository = try await MainActor.run { try ContextRepository(rootURL: root) }
+        let course = ClassEnrollment(courseCode: "FIC 1", title: "Fictional class")
+        try await MainActor.run {
+            try repository.update { $0.classes = [course] }
+            let service = MaterialService(repository: repository)
+            let one = try service.importUniversityDocument(file, classID: course.id, provider: "gmail",
+                                                           remoteID: try XCTUnwrap(first.metadata["importID"]), title: first.title)
+            let two = try service.importUniversityDocument(file, classID: course.id, provider: "gmail",
+                                                           remoteID: try XCTUnwrap(again.metadata["importID"]), title: again.title)
+            XCTAssertEqual(one.id, two.id)
+            XCTAssertEqual(repository.state.materials.count, 1)
+        }
+        // A part whose filename no longer matches the selection is refused.
+        var changed = again.metadata; changed["gmailFilename"] = "other.pdf"
+        do {
+            _ = try await client().document(kind: .gmail, item: UniversityItem(id: again.id, title: again.title,
+                                                                               detail: again.detail, metadata: changed))
+            XCTFail("Imported a different part")
+        } catch { XCTAssertTrue(error is UniversityServiceError) }
     }
 
     func testGmailInlineAttachmentUsesBoundedPartIdentity() async throws {

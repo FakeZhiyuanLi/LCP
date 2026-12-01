@@ -497,11 +497,14 @@ public struct GoogleUniversityClient: Sendable {
         try Self.checkID(messageID)
         try Self.checkID(attachmentID)
         let message = try await message(id: messageID, metadataOnly: false)
+        // Gmail issues a new body.attachmentId on every messages.get, so the
+        // part is identified by its MIME path, with filename and size as a
+        // consistency check. The fresh attachmentId is used only to download.
         guard let path = Self.parsePartPath(partPath),
               let part = Self.findPart(in: message.payload, path: path),
-              (part.body?.attachmentId == item.metadata["gmailBodyAttachmentID"] ||
-               (part.body?.attachmentId == nil && attachmentID.hasPrefix("inline-"))),
-              part.isAttachment else {
+              part.isAttachment, attachmentID == Self.attachmentKey(part, path: path),
+              item.metadata["gmailFilename"] == Self.filename(part.filename ?? "Attachment", fallback: "Attachment"),
+              item.metadata["gmailSize"] == part.body?.size.map(String.init) else {
             throw UniversityServiceError.message("Gmail could not find this attachment. Refresh the message and try again.")
         }
         let filename = Self.filename(part.filename ?? "Attachment", fallback: "Attachment")
@@ -547,8 +550,7 @@ public struct GoogleUniversityClient: Sendable {
         guard depth < 32 else { throw UniversityServiceError.message("This message has too many nested MIME parts.") }
         var result: [UniversityItem] = []
         if part.isAttachment, part.body?.attachmentId != nil || (part.isAttachment && part.body?.data != nil) {
-            let pathKey = path.map(String.init).joined(separator: "-")
-            let attachmentID = part.body?.attachmentId ?? "inline-\(pathKey)"
+            let attachmentID = attachmentKey(part, path: path)
             try checkID(attachmentID)
             let title = filename(part.filename ?? "Attachment", fallback: "Attachment")
             let size = part.body?.size
@@ -556,8 +558,9 @@ public struct GoogleUniversityClient: Sendable {
             var metadata = ["mailbox": mailbox, "gmailMessageID": messageID,
                             "gmailAttachmentID": attachmentID, "gmailThreadID": threadID,
                             "gmailPartPath": path.map(String.init).joined(separator: "."),
+                            "gmailFilename": title,
                             "importID": mailbox + "/" + messageID + "/" + attachmentID]
-            if let bodyAttachmentID = part.body?.attachmentId { metadata["gmailBodyAttachmentID"] = bodyAttachmentID }
+            if let size { metadata["gmailSize"] = String(size) }
             result.append(UniversityItem(id: attachmentID, title: title, detail: detail, metadata: metadata))
         }
         for (index, child) in (part.parts ?? []).enumerated() {
@@ -566,6 +569,13 @@ public struct GoogleUniversityClient: Sendable {
             guard result.count <= 64 else { throw UniversityServiceError.message("This message has too many attachments.") }
         }
         return result
+    }
+
+    /// A stable attachment identity within its message. Gmail's body.attachmentId
+    /// changes between messages.get calls, so it never forms part of this key.
+    /// Inline parts keep the `inline-` key earlier releases already used.
+    private static func attachmentKey(_ part: MailPart, path: [Int]) -> String {
+        (part.body?.attachmentId == nil ? "inline-" : "attachment-") + path.map(String.init).joined(separator: "-")
     }
 
     private static func parsePartPath(_ value: String) -> [Int]? {
