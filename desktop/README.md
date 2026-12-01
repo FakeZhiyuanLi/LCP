@@ -80,9 +80,12 @@ Select **Include linked lecture audio** to take verified local recordings with
 you. After restoring, open the lecture to play its audio. Import the synced feed
 again to bring back available uncited transcripts.
 
-On a Mac configured for automatic local updates, finish any recording and quit
-LCP Desktop when you’re ready. A verified local build replaces the installed
-app while it’s closed. Open LCP Desktop from its usual location.
+On a Mac configured for automatic local updates, the sidebar shows
+**Build N ready** below the version when a newer verified build is queued for
+that copy of LCP. Click **Restart to Update** (or choose **LCP Desktop >
+Restart to Update…**). LCP quits, the new build replaces the installed app and
+LCP reopens. The button is available after a recording finishes. You can also
+quit LCP when you’re ready; the new build installs while it’s closed.
 
 For a disk image update, save open drafts, finish recording and quit LCP Desktop.
 Open the disk image, drag **LCP Desktop.app** to the Applications folder containing
@@ -380,7 +383,15 @@ for subsequent local builds signed with the same identity.
 
 For this workflow, use `desktop/scripts/package-release.sh --dmg` to queue a
 verified local build. Quit LCP Desktop when you're ready, then reopen it after the new build is
-installed. Run `python3 desktop/scripts/local_updates.py status` to check the
+installed, or use **Restart to Update** in the app. The app only reads the
+updater's `config.json` and `queue/pending.json`. It offers the restart when
+`enabled` is true, `app` is the running bundle and the queued build is newer
+than the running one. Before quitting, the app starts a short helper that
+waits for LCP to exit, runs `launchctl kickstart` on
+`gui/<uid>/org.lcp.desktop.local-updates` so the updater skips its throttle
+interval, waits up to two minutes for `queue/pending.json` to clear and reopens
+the installed app. If LCP doesn't quit within a minute, the helper exits
+without reopening. Run `python3 desktop/scripts/local_updates.py status` to check the
 update or `python3 desktop/scripts/local_updates.py disable` to opt out.
 
 The versioned DMG contains the app and its local MCP helper. The release

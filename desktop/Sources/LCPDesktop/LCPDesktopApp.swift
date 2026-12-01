@@ -5,6 +5,7 @@ import AppKit
 struct LCPDesktopApp: App {
     @StateObject private var workspace: WorkspaceModel
     @NSApplicationDelegateAdaptor(DesktopAppDelegate.self) private var appDelegate
+    @ObservedObject private var localUpdates = LocalUpdateMonitor.shared
 
     init() {
         syntheticLifecycle("app-init")
@@ -35,6 +36,10 @@ struct LCPDesktopApp: App {
         }
         .defaultSize(width: 1260, height: 820)
         .commands {
+            CommandGroup(after: .appInfo) {
+                Button("Restart to Update…") { workspace.restartToUpdate() }
+                    .disabled(localUpdates.ready == nil || workspace.captureInProgress)
+            }
             CommandGroup(after: .newItem) {
                 Button("New Class…", systemImage: "plus") { workspace.inWorkspace("New Class") { workspace.presentedEditor = .newClass } }
                     .keyboardShortcut("n", modifiers: [.command, .shift])
@@ -95,6 +100,7 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
         Self.active = self
         workspace = workspace ?? Self.launchWorkspace
         Self.launchWorkspace = nil
+        LocalUpdateMonitor.shared.start()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
             guard let self, let workspace = self.workspace else { return }
             _ = workspace

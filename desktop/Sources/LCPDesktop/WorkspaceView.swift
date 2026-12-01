@@ -247,15 +247,7 @@ private struct WorkspaceSidebar: View {
                 .help("Show archived classes and terms")
             }
             .padding(.horizontal, 17).padding(.top, 12).padding(.bottom, 6)
-            Text(Self.appVersion.label)
-                .font(.caption2).monospacedDigit()
-                .foregroundStyle(WorkspacePalette.muted)
-                .lineLimit(1).truncationMode(.middle)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 17).padding(.bottom, 10)
-                .help(Self.appVersion.tooltip())
-                .accessibilityLabel(Self.appVersion.accessibilityLabel)
-                .accessibilityIdentifier("workspace-version")
+            SidebarVersionFooter(model: model, updates: .shared, appVersion: Self.appVersion)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(WorkspacePalette.surface)
