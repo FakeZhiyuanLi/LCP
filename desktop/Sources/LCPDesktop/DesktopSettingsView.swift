@@ -89,33 +89,59 @@ struct DesktopSettingsView: View {
                     Text("The existing synced catalog and finalized v1 audio markers remain the capture contract. The desktop checks the installed recorder and uses a shared process lease before recording. Capture setup is explicit in a class's Capture tab.").font(.caption).foregroundStyle(.secondary)
                 }
             }.formStyle(.grouped).tabItem { Label("Lectures", systemImage: "waveform") }.tag("lectures")
-            ElevenLabsSettingsView(credentials: .forLibrary(model.rootURL))
-                .id(model.rootURL)
+            TranscriptionSettingsTab(model: model)
                 .tabItem { Label("Transcription", systemImage: "waveform.and.mic") }
                 .tag("transcription")
-            Group {
-                if let sync = model.sync {
-                    SyncSettingsView(sync: sync).id(model.rootURL)
-                } else {
-                    Form { Text("Open a library to use LCP Sync.").foregroundStyle(.secondary) }.formStyle(.grouped)
-                }
-            }
-            .tabItem { Label("Sync", systemImage: "lock.icloud") }
-            .tag("sync")
-            Group {
-                if let sync = model.sync {
-                    AgentAccessSettingsView(agent: sync.agentAccess, sync: sync, classes: model.activeClasses).id(model.rootURL)
-                } else {
-                    Form { Text("Open a library to share classes with an agent.").foregroundStyle(.secondary) }.formStyle(.grouped)
-                }
-            }
-            .tabItem { Label("Agent Access", systemImage: "person.badge.key") }
-            .tag("agent-access")
+            SyncSettingsTab(model: model)
+                .tabItem { Label("Sync", systemImage: "lock.icloud") }
+                .tag("sync")
+            AgentAccessSettingsTab(model: model)
+                .tabItem { Label("Agent Access", systemImage: "person.badge.key") }
+                .tag("agent-access")
         }
         .tint(WorkspacePalette.accent)
         .scrollContentBackground(.hidden)
         .background(WorkspacePalette.canvas)
         .disabled(model.libraryTransfer == .restore)
         .frame(width: 700, height: 600)
+    }
+}
+
+// The toolbar-style Settings TabView labels every tab whose root view carries
+// the same explicit identity with the first such tab's label, so these tabs keep
+// `.id(model.rootURL)` on their content inside a plain container, never on the
+// view that receives `.tabItem`.
+private struct TranscriptionSettingsTab: View {
+    @ObservedObject var model: WorkspaceModel
+    var body: some View {
+        VStack(spacing: 0) {
+            ElevenLabsSettingsView(credentials: .forLibrary(model.rootURL)).id(model.rootURL)
+        }
+    }
+}
+
+private struct SyncSettingsTab: View {
+    @ObservedObject var model: WorkspaceModel
+    var body: some View {
+        VStack(spacing: 0) {
+            if let sync = model.sync {
+                SyncSettingsView(sync: sync).id(model.rootURL)
+            } else {
+                Form { Text("Open a library to use LCP Sync.").foregroundStyle(.secondary) }.formStyle(.grouped)
+            }
+        }
+    }
+}
+
+private struct AgentAccessSettingsTab: View {
+    @ObservedObject var model: WorkspaceModel
+    var body: some View {
+        VStack(spacing: 0) {
+            if let sync = model.sync {
+                AgentAccessSettingsView(agent: sync.agentAccess, sync: sync, classes: model.activeClasses).id(model.rootURL)
+            } else {
+                Form { Text("Open a library to share classes with an agent.").foregroundStyle(.secondary) }.formStyle(.grouped)
+            }
+        }
     }
 }
