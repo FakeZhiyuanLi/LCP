@@ -27,6 +27,8 @@ APP = "LCP Desktop.app"
 ARCHIVE = "LCPDesktop-arm64.zip"
 PENDING = Path("queue/pending.json")
 BRIDGE_ID = "org.lcp.Desktop.AgentBridge"
+LSREGISTER = ("/System/Library/Frameworks/CoreServices.framework/Frameworks/"
+              "LaunchServices.framework/Support/lsregister")
 
 
 def require(condition, message):
@@ -139,6 +141,31 @@ def running(app):
     return False
 
 
+def in_applications(app):
+    return app.parent in (Path("/Applications"), Path.home() / "Applications")
+
+
+def register(app):
+    # A bundle elsewhere, such as a test copy, would add a second LCP Desktop to
+    # LaunchServices and Spotlight.
+    if in_applications(app):
+        subprocess.run([LSREGISTER, "-f", str(app)], check=True, capture_output=True, timeout=60)
+
+
+def refresh(app):
+    """Make Finder, the Dock and the app's own icon notice a newly installed build.
+
+    macOS caches an app's icon by its path and bundle date, and ditto keeps the
+    archive's date, so the bundle gets a new date and is registered again. The
+    install is complete and verified by now, so a failure is only reported.
+    """
+    try:
+        os.utime(app, None)
+        register(app)
+    except (OSError, subprocess.SubprocessError) as error:
+        print(f"LCP Desktop is installed, but refreshing its icon failed: {error}", file=sys.stderr)
+
+
 def exchange(left, right):
     rename = ctypes.CDLL(None, use_errno=True).renamex_np
     rename.argtypes = (ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint)
@@ -224,6 +251,8 @@ def apply(root=ROOT, capture=LEASE):
                 require(installed == meta and signature(dest) == update["cdhash"],
                         "Installed build number matches a different app signature.")
                 verify_development_signer(dest, config)
+                # The previous run may have stopped between the exchange and the refresh.
+                refresh(dest)
             result = "Already installed or superseded."
         elif running(dest):
             return "Waiting for LCP Desktop to quit."
@@ -250,6 +279,7 @@ def apply(root=ROOT, capture=LEASE):
                             raise
             except BlockingIOError:
                 return "Waiting for the lecture recording to finish."
+            refresh(dest)
             result = f"Installed LCP Desktop {meta['version']}."
         write_json(root / "last-update.json", {**meta, "app": str(dest), "result": result})
         pending.unlink()
@@ -259,7 +289,7 @@ def apply(root=ROOT, capture=LEASE):
 
 def enable(app, apple_development=None):
     dest = app.expanduser().absolute()
-    require(dest.name == APP and dest.parent in (Path("/Applications"), Path.home() / "Applications"),
+    require(dest.name == APP and in_applications(dest),
             "Select the existing LCP Desktop.app in Applications.")
     identity(dest)
     signature(dest)

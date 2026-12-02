@@ -1,6 +1,9 @@
 """Exercise release updates against disposable signed Mac app bundles."""
 
+import contextlib
+import io
 import json
+import math
 from pathlib import Path
 import os
 import plistlib
@@ -8,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -15,10 +19,22 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 import local_updates as updates
 
+# Xcode reuses the Release folder, so the archived bundle keeps an old date.
+STALE = 978307200  # 2001-01-01
+
 
 @unittest.skipUnless(sys.platform == "darwin", "Uses macOS code signing and atomic directory exchange")
 class LocalUpdateTests(unittest.TestCase):
     def setUp(self):
+        self.started = math.floor(time.time())
+        # Fictional bundles use the real bundle ID; LaunchServices must never see them.
+        run = subprocess.run
+        def guarded(args, *rest, **options):
+            if any("lsregister" in str(arg) for arg in args):
+                raise AssertionError(f"A test tried to register an app: {args}")
+            return run(args, *rest, **options)
+        self.run = mock.patch.object(updates.subprocess, "run", side_effect=guarded).start()
+        self.addCleanup(mock.patch.stopall)
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.base = Path(self.tmp.name)
@@ -46,6 +62,7 @@ class LocalUpdateTests(unittest.TestCase):
         (bundle / "Contents/Info.plist").write_bytes(plistlib.dumps(info))
         subprocess.run(["/usr/bin/codesign", "--force", "--sign", "-", bundle], check=True,
                        stderr=subprocess.DEVNULL)
+        os.utime(bundle, (STALE, STALE))
         archive = folder / updates.ARCHIVE
         subprocess.run(["/usr/bin/ditto", "-c", "-k", "--keepParent", bundle, archive], check=True)
         updates.write_json(folder / "ReleaseManifest.json", {
@@ -104,6 +121,59 @@ class LocalUpdateTests(unittest.TestCase):
         self.assertTrue((self.root / updates.PENDING).exists())
         self.assertIn("Already installed", self.apply())
         self.assertFalse((self.root / updates.PENDING).exists())
+
+    def test_install_refreshes_the_bundle_date_and_registration(self):
+        self.assertEqual(self.destination.stat().st_mtime, STALE)
+        updates.publish(self.new, self.root)
+        with mock.patch.object(updates, "register") as register:
+            self.assertIn("Installed", self.apply())
+        register.assert_called_once_with(self.destination)
+        self.assertGreaterEqual(self.destination.stat().st_mtime, self.started)
+
+    def test_recovery_refreshes_the_bundle(self):
+        updates.publish(self.new, self.root)
+        with mock.patch.object(updates, "refresh"), \
+                mock.patch.object(updates, "write_json", side_effect=OSError("simulated interruption")):
+            with self.assertRaisesRegex(OSError, "interruption"):
+                self.apply()
+        os.utime(self.destination, (STALE, STALE))
+        with mock.patch.object(updates, "register") as register:
+            self.assertIn("Already installed", self.apply())
+        register.assert_called_once_with(self.destination)
+        self.assertGreaterEqual(self.destination.stat().st_mtime, self.started)
+        self.assertFalse((self.root / updates.PENDING).exists())
+
+    def test_registration_is_limited_to_applications_folders(self):
+        updates.publish(self.new, self.root)
+        with mock.patch.object(updates, "register", wraps=updates.register) as register:
+            self.assertIn("Installed", self.apply())
+        register.assert_called_once_with(self.destination)
+        self.assertFalse([c for c in self.run.call_args_list if "lsregister" in str(c)])
+        # The gate itself, with nothing executed: an Applications install is registered.
+        installed = Path.home() / "Applications" / updates.APP
+        with mock.patch.object(updates.subprocess, "run") as run:
+            updates.register(installed)
+        run.assert_called_once()
+        self.assertEqual(run.call_args.args[0], [updates.LSREGISTER, "-f", str(installed)])
+        self.assertTrue(run.call_args.kwargs["check"])
+        self.assertGreater(run.call_args.kwargs["timeout"], 0)
+
+    def test_refresh_failure_does_not_fail_the_install(self):
+        errors = [OSError("synthetic refresh failure"),
+                  subprocess.CalledProcessError(1, [updates.LSREGISTER]),
+                  subprocess.TimeoutExpired([updates.LSREGISTER], 1)]
+        for build, error in enumerate(errors, start=2):
+            with self.subTest(error=type(error).__name__):
+                updates.publish(self.release(build) if build > 2 else self.new, self.root)
+                stderr = io.StringIO()
+                with mock.patch.object(updates, "register", side_effect=error), \
+                        contextlib.redirect_stderr(stderr):
+                    self.assertIn("Installed", self.apply())
+                self.assertEqual(updates.identity(self.destination)["build"], build)
+                self.assertEqual(updates.read_json(self.root / "last-update.json")["build"], build)
+                self.assertFalse((self.root / updates.PENDING).exists())
+                self.assertIn("LCP Desktop", stderr.getvalue())
+                self.assertEqual(stderr.getvalue().count("\n"), 1)
 
     def test_development_identity_is_scoped_to_the_checkout_and_required_by_the_updater(self):
         config_path = self.root / "config.json"

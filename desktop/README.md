@@ -390,7 +390,9 @@ than the running one. Before quitting, the app starts a short helper that
 waits for LCP to exit, runs `launchctl kickstart` on
 `gui/<uid>/org.lcp.desktop.local-updates` so the updater skips its throttle
 interval, waits up to two minutes for `queue/pending.json` to clear and reopens
-the installed app. If LCP doesn't quit within a minute, the helper exits
+the installed app. After installing a build, the updater refreshes the app's
+date and registers it again with macOS so Finder, the Dock and the app show a
+changed icon. If LCP doesn't quit within a minute, the helper exits
 without reopening. Run `python3 desktop/scripts/local_updates.py status` to check the
 update or `python3 desktop/scripts/local_updates.py disable` to opt out.
 
