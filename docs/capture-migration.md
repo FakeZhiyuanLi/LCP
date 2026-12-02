@@ -77,7 +77,7 @@ Start desktop capture, then attempt capture in the compatible recorder: the
 second host must report that capture is in use. Repeat in reverse order and with
 nearly simultaneous clicks. Stop the owner and attempt another start while it
 shows Saving: exclusion must persist until the encoder closes and its v1 marker
-is written. Verify AAC 16 kHz mono at 32 kbps, marker byte count/SHA256, frozen
+is written. Verify AAC 48 kHz mono at 96 kbps (16 kHz at 32 kbps before build 108), marker byte count/SHA256, frozen
 destination, session UUID, academic association, start instant and timezone.
 Reopen the desktop and verify its persisted finalized association.
 

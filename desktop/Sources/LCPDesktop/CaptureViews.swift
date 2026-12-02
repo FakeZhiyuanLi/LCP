@@ -240,6 +240,7 @@ private struct ClassRecordBarContent: View {
                 Label(issue, systemImage: "exclamationmark.circle")
                     .font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
             }
+            QuietRecordingHint(model: model, capture: capture)
         }
         .padding(.horizontal, 14).padding(.vertical, 10)
         .workspacePanel()
@@ -409,13 +410,14 @@ private struct CaptureControls: View {
             Label(issue, systemImage: "exclamationmark.circle")
                 .font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
         }
+        QuietRecordingHint(model: model, capture: capture)
         if capture.state == .recording {
             Button("Stop and Finalize", systemImage: "stop.fill") { model.stopCapture() }.buttonStyle(.borderedProminent).tint(.red)
         } else if capture.state == .finalizing {
             ProgressView("Saving recording…")
         } else {
             Button("Start Recording", systemImage: "record.circle") { status.start(onStarted: onStarted) }
-                .buttonStyle(.borderedProminent).tint(WorkspacePalette.accent).disabled(!status.canStart)
+                .buttonStyle(.borderedProminent).tint(RecordingColors.startRecording).disabled(!status.canStart)
                 .accessibilityLabel("Start recording for \(enrollment.shortLabel)")
         }
         Divider()
@@ -456,6 +458,7 @@ private struct CaptureMicrophoneOptions: View {
                 .disabled(busy || checkID != nil || capture.isMonitoring)
             }
             AudioLevelMeter(levels: capture.levels)
+                .tint(RecordingColors.levelMeter)
             if !busy {
                 HStack {
                     if checkID != nil {

@@ -575,7 +575,8 @@ public final class ContextRepository {
         next.pinnedPayloads = pins.values.sorted { $0.sha256 < $1.sha256 }
     }
 
-    nonisolated private static func allCitations(_ state: ContextState) -> [SourceCitation] {
+    /// Every citation the library keeps: notes, coursework, pins, proposals, chats and retained history.
+    nonisolated public static func allCitations(_ state: ContextState) -> [SourceCitation] {
         let coursework = state.coursework.flatMap { [$0.sourceCitation].compactMap { $0 } + ($0.relatedCitations ?? []) }
         return coursework + state.pinnedCitations + state.activities.flatMap { $0.citations + ($0.inputContextManifest ?? []) }
             + state.activityRevisions.flatMap { $0.citations + ($0.inputContextManifest ?? []) }

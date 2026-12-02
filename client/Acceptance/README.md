@@ -33,7 +33,7 @@ To check Stop and Finalize, record ten seconds in A while checking that B
 cannot start, then Stop A and wait for its finalized filename/digest. Reverse
 the roles: record in B, verify A cannot start, then Stop B. Both must return to
 idle without an error. Run the verifier below; it must show two passing finalized
-recordings, `aac16kMono: true`, matching ready markers, and exclusion for A and B.
+recordings, `aacMono: true`, matching ready markers, and exclusion for A and B.
 The longer checklist below covers additional release acceptance separately.
 
 Before testing, leave any real recording running until it fully saves. The normal
@@ -81,7 +81,7 @@ python3 client/scripts/verify-capture-acceptance.py --run-id "$run_id"
 ```
 
 It checks actual audio SHA-256/size against the normal marker and finalized
-receipts, AAC/16 kHz/mono format through `afinfo`, session/class identity,
+receipts, AAC/48 kHz/mono format through `afinfo` (16 kHz is accepted for recordings made before build 108), session/class identity,
 cross-host exclusion observed during completed capture intervals, and ordinary
 quit events. Exit 2 means evidence is missing or incomplete; no recordings before
 a manual test is the expected incomplete state. Build/signature checks alone do

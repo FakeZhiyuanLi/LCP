@@ -41,7 +41,7 @@ For hosted transcription, set `ELEVENLABS_API_KEY` privately on the worker and s
 3. In LCP Desktop, select and save the synced destination for a class in **Recording Options** (toolbar **Record → More Recording Options…**, or **View → Recording Options…**). The **On this Mac** destination saves recordings in the library.
 4. To check the transport, generate a disposable recording in a separate test folder. [Transport check](../docs/transport-testing.md)
 
-After finalization the recorder writes `<course>_<date>_<time>.m4a.ready.json`. The version 1 marker contains `filename`, `size_bytes`, and `sha256` for the closed AAC file. The worker reconciles either arrival order and processes only a matching file and marker. Keep both synced inputs intact. Identical input is idempotent and corrected audio has a new content identity.
+After finalization the recorder writes `<course>_<date>_<time>.m4a.ready.json`. The version 1 marker contains `filename`, `size_bytes`, and `sha256` for the closed AAC file. New recordings are 48 kHz mono AAC at 96 kbps; recordings made before LCP Desktop build 108 are 16 kHz at 32 kbps. The worker decodes either (faster-whisper resamples internally), so it needs no change. The worker reconciles either arrival order and processes only a matching file and marker. Keep both synced inputs intact. Identical input is idempotent and corrected audio has a new content identity.
 
 ## Results and quality
 

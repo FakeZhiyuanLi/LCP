@@ -41,7 +41,11 @@ struct CaptureConfirmationContent: Equatable {
             : String(format: "%d:%02d", seconds / 60, seconds % 60)
         var warnings: [String] = []
         if pending.duration < Self.shortRecordingSeconds { warnings.append("This recording is shorter than a minute.") }
-        if let peak = pending.peakLevelDBFS, peak < Self.quietPeakDBFS { warnings.append("Almost no sound was detected.") }
+        if let peak = pending.peakLevelDBFS, peak < Self.quietPeakDBFS {
+            warnings.append("Almost no sound was detected.")
+        } else if pending.isVeryQuiet {
+            warnings.append(QuietRecordingNotice.saveWarning)
+        }
         self.warnings = warnings
     }
 }
@@ -98,8 +102,10 @@ extension WorkspaceModel {
 
     func savePendingCapture() throws {
         guard let capture else { throw CaptureError.noPendingRecording }
+        let pending = capture.pendingDecision
         try capture.savePendingCapture()
         afterCaptureDecision()
+        if let pending { autoTranscribeIfRequested(pending) }
     }
 
     /// Moves the recording to another class's default destination, validated as a start would be.
@@ -109,6 +115,8 @@ extension WorkspaceModel {
             throw DesktopUIError.message("This class is no longer in your library.")
         }
         if course.recordingDestination != nil { capture.reloadDestinations() }
+        let pending = capture.pendingDecision
+        defer { if let pending, capture.pendingDecision == nil { autoTranscribeIfRequested(pending) } }
         if let mapping = course.availableCaptureMapping(in: capture) {
             try capture.savePendingCapture(toDestinationID: mapping.exactCourseCode, academicClassID: course.id,
                                            expectedDriveFolderID: mapping.driveFolderID)
@@ -258,6 +266,7 @@ struct CaptureConfirmationSheet: View {
                 }
                 .font(.callout.weight(.medium))
             }
+            autoTranscribeRow
             if choosingClass {
                 VStack(alignment: .leading, spacing: 8) {
                     Picker("Save to", selection: $targetClassID) {
@@ -312,6 +321,24 @@ struct CaptureConfirmationSheet: View {
         } message: {
             Text("\(content.filename) moves to the macOS Trash and is not saved to \(content.classLabel). You can restore it from the Trash in Finder.")
         }
+    }
+
+    /// "Transcribe with ElevenLabs after saving": off until turned on, remembered per library.
+    private var autoTranscribeRow: some View {
+        let availability = model.autoTranscribeAvailability(for: pending)
+        return VStack(alignment: .leading, spacing: 4) {
+            Toggle("Transcribe with ElevenLabs after saving", isOn: $model.autoTranscribeAfterSave)
+                .toggleStyle(.checkbox)
+                .disabled({ if case .disabled = availability { return true }; return false }())
+            switch availability {
+            case .available:
+                Text("The audio is sent to ElevenLabs once it is saved. Long silence at the end is left out.")
+                    .font(.caption).foregroundStyle(WorkspacePalette.muted)
+            case .disabled(let reason), .ignored(let reason):
+                Text(reason).font(.caption).foregroundStyle(WorkspacePalette.muted)
+            }
+        }
+        .task { await model.refreshElevenLabsConnection() }
     }
 
     private func row(_ label: String, _ value: String) -> some View {

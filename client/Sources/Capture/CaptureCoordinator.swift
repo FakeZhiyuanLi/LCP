@@ -52,13 +52,20 @@ public struct PendingCapture: Identifiable, Equatable, Codable, Sendable {
     public let duration: TimeInterval
     /// The loudest level the recorder measured, when it meters (the live microphone does).
     public let peakLevelDBFS: Float?
+    /// The recording's mean level from the same meter, when at least two minutes were measured.
+    /// Absent in records written by earlier versions.
+    public let averageLevelDBFS: Float?
     public let finalizedAt: Date
 
     public init(session: CaptureSession, filename: String, sizeBytes: UInt64, sha256: String, audioURL: URL,
-                duration: TimeInterval, peakLevelDBFS: Float?, finalizedAt: Date) {
+                duration: TimeInterval, peakLevelDBFS: Float?, averageLevelDBFS: Float? = nil, finalizedAt: Date) {
         self.session = session; self.filename = filename; self.sizeBytes = sizeBytes; self.sha256 = sha256
-        self.audioURL = audioURL; self.duration = duration; self.peakLevelDBFS = peakLevelDBFS; self.finalizedAt = finalizedAt
+        self.audioURL = audioURL; self.duration = duration; self.peakLevelDBFS = peakLevelDBFS
+        self.averageLevelDBFS = averageLevelDBFS; self.finalizedAt = finalizedAt
     }
+
+    /// Quiet enough that transcripts may be less accurate (see `QuietRecordingDetector`).
+    public var isVeryQuiet: Bool { averageLevelDBFS.map { $0 < QuietRecordingDetector.quietDBFS } ?? false }
 }
 
 public struct CaptureConfiguration: Sendable {
@@ -133,6 +140,9 @@ public final class CaptureCoordinator: ObservableObject {
     @Published public private(set) var statusMessage: String?
     @Published public private(set) var duration: TimeInterval = 0
     @Published public private(set) var levels: CaptureLevels?
+    /// While recording: the level has stayed very low for a sustained stretch. A hint only;
+    /// the recording continues.
+    @Published public private(set) var quietWarning = false
     @Published public private(set) var microphoneDevices: [MicrophoneDevice] = []
     @Published public private(set) var selectedMicrophoneID = ""
     @Published public private(set) var defaultMicrophoneName: String?
@@ -152,6 +162,9 @@ public final class CaptureCoordinator: ObservableObject {
     /// Discard moves audio to the Trash; injectable for tests. Never a hard delete.
     var trashItem: (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }
     private var sessionPeakDBFS: Float?
+    private var quietDetector = QuietRecordingDetector()
+    /// Seconds on a monotonic clock for level readings; injectable for tests.
+    var levelClock: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
 
     // Keep the coordinator/lease alive through asynchronous encoder closure,
     // including when a window closes. Hosts must use deferred termination.
@@ -247,6 +260,8 @@ public final class CaptureCoordinator: ObservableObject {
             activeSession = session
             Self.retainedSessions[sessionID] = self
             sessionPeakDBFS = nil
+            quietDetector = QuietRecordingDetector()
+            quietWarning = false
             engine.writesManifestOnFinish = !defersPublication
             engine.courseCode = destination.courseCode
             try engine.startRecording(at: try localOutput?(session))
@@ -271,6 +286,8 @@ public final class CaptureCoordinator: ObservableObject {
         let sample = engine.sampleAudioLevels()
         if state == .recording, activeSession != nil, let sample {
             sessionPeakDBFS = max(sessionPeakDBFS ?? -.infinity, sample.peakDBFS)
+            quietDetector.add(averageDBFS: sample.averageDBFS, at: levelClock())
+            if quietWarning != quietDetector.isQuiet { quietWarning = quietDetector.isQuiet }
         }
         if levels != sample { levels = sample }
     }
@@ -287,6 +304,7 @@ public final class CaptureCoordinator: ObservableObject {
         levelTimer?.invalidate()
         levelTimer = nil
         levels = nil
+        quietWarning = false
     }
 
     public func refreshMicrophones() { engine.refreshMicrophones() }
@@ -392,7 +410,8 @@ public final class CaptureCoordinator: ObservableObject {
                 let identity = try RecordingManifest.identity(of: url)
                 let pending = PendingCapture(session: session, filename: url.lastPathComponent, sizeBytes: identity.sizeBytes,
                                              sha256: identity.sha256, audioURL: url, duration: duration,
-                                             peakLevelDBFS: sessionPeakDBFS, finalizedAt: now())
+                                             peakLevelDBFS: sessionPeakDBFS,
+                                             averageLevelDBFS: quietDetector.recordingAverageDBFS, finalizedAt: now())
                 pendingDecision = pending
                 if monitoringID == nil { stopLevelTimer() }
                 do {
@@ -524,7 +543,8 @@ public final class CaptureCoordinator: ObservableObject {
         guard Self.isIntact(pending) else { throw CaptureError.recordingChanged }
         let moved = PendingCapture(session: session, filename: target.lastPathComponent, sizeBytes: pending.sizeBytes,
                                    sha256: pending.sha256, audioURL: target, duration: pending.duration,
-                                   peakLevelDBFS: pending.peakLevelDBFS, finalizedAt: pending.finalizedAt)
+                                   peakLevelDBFS: pending.peakLevelDBFS, averageLevelDBFS: pending.averageLevelDBFS,
+                                   finalizedAt: pending.finalizedAt)
         if target.standardizedFileURL.path != pending.audioURL.standardizedFileURL.path {
             guard !FileManager.default.fileExists(atPath: target.path),
                   !FileManager.default.fileExists(atPath: RecordingManifest.readyURL(for: target).path) else {

@@ -108,6 +108,11 @@ struct WorkspaceView: View {
             }
         }
         .sheet(item: $model.presentedCitation) { citation in CitationReaderView(model: model, citation: citation) }
+        .sheet(isPresented: Binding(get: { model.transcribeMissingClassID != nil }, set: { if !$0 { model.transcribeMissingClassID = nil } })) {
+            if let classID = model.transcribeMissingClassID {
+                TranscribeMissingSheet(model: model, classID: classID, elevenLabs: .forLibrary(model.rootURL))
+            }
+        }
         .sheet(item: $model.recordingOptions, onDismiss: { model.recordingOptionsDismissed() }) { _ in
             RecordingOptionsSheet(model: model)
         }

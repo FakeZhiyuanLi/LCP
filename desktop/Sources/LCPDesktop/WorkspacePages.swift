@@ -296,6 +296,8 @@ private struct ToolbarRecordPopover: View {
                 Text(state.phase == .finalizing ? "Saving recording…" : "Recording").font(.headline)
                 if let owner { Text(owner.displayLabel).foregroundStyle(WorkspacePalette.muted) }
                 Text(formatDuration(capture.duration)).font(.title.monospacedDigit())
+                QuietRecordingHint(model: model, capture: capture, compact: true)
+                    .frame(maxWidth: 260, alignment: .leading)
                 Button("Stop and Finalize", systemImage: "stop.fill") {
                     model.stopCapture()
                     dismiss()

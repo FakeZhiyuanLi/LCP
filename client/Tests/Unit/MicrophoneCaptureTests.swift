@@ -16,12 +16,12 @@ final class MicrophoneCaptureTests: XCTestCase {
         }, stopSession: { XCTFail("Accepted encoding must leave the session running") })
         XCTAssertTrue(prepared)
         let actual = try XCTUnwrap(output.audioSettings)
-        XCTAssertEqual(actual[AVSampleRateKey] as? Double, 16_000)
-        XCTAssertEqual(actual[AVEncoderBitRateKey] as? Int, 32_000)
+        XCTAssertEqual(actual[AVSampleRateKey] as? Double, 48_000)
+        XCTAssertEqual(actual[AVEncoderBitRateKey] as? Int, 96_000)
         let url = try temporaryRoot().appendingPathComponent("post-negotiation.m4a")
         try writeSyntheticAAC(to: url, settings: actual)
         XCTAssertNil(CaptureFileFinalization.problem(at: url, stopRequested: true, error: nil))
-        try assertEncodedBitRate(url, expected: 32_000)
+        try assertEncodedBitRate(url, expected: 96_000)
     }
 
     func testUnattachedNativeOutputDiscardsSettingsAndCannotBeCertified() throws {
@@ -131,14 +131,42 @@ final class MicrophoneCaptureTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.ready.path))
     }
 
+    func testFinalizationAcceptsNewAndOlderFormatsAndRejectsOthers() throws {
+        let root = try temporaryRoot()
+        func file(_ name: String, _ settings: [String: Any]) throws -> URL {
+            let url = root.appendingPathComponent(name)
+            try writeSyntheticAAC(to: url, settings: settings)
+            return url
+        }
+        func aac(_ rate: Double, channels: Int = 1, bitRate: Int) -> [String: Any] {
+            [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: rate, AVNumberOfChannelsKey: channels,
+             AVEncoderBitRateKey: bitRate]
+        }
+        // New recordings (48 kHz, 96 kbps) and older or recovered ones (16 kHz, 32 kbps) validate.
+        XCTAssertNil(CaptureFileFinalization.problem(at: try file("new.m4a", AudioConfig().recorderSettings), stopRequested: true, error: nil))
+        XCTAssertNil(CaptureFileFinalization.problem(at: try file("old.m4a", aac(16_000, bitRate: 32_000)), stopRequested: true, error: nil))
+        // Anything else stays without a marker.
+        let rejected = [
+            try file("cd-rate.m4a", aac(44_100, bitRate: 96_000)),
+            try file("stereo.m4a", aac(48_000, channels: 2, bitRate: 128_000)),
+            try file("pcm.caf", [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 48_000.0, AVNumberOfChannelsKey: 1,
+                                 AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false]),
+        ]
+        for url in rejected {
+            let problem = CaptureFileFinalization.problem(at: url, stopRequested: true, error: nil)
+            XCTAssertTrue(problem?.contains("unexpected format") == true, url.lastPathComponent)
+            XCTAssertTrue(problem?.contains("48,000 Hz or 16,000 Hz") == true, url.lastPathComponent)
+        }
+    }
+
     @MainActor
-    func testObserved48kHzAACMismatchIsPreservedAndExplainedWithoutMarker() async throws {
-        let fixture = try captureFixture(sampleRate: 48_000, bitRate: 128_000)
+    func testObserved44kHzAACMismatchIsPreservedAndExplainedWithoutMarker() async throws {
+        let fixture = try captureFixture(sampleRate: 44_100, bitRate: 128_000)
         let original = try Data(contentsOf: fixture.audio)
         fixture.engine.stopRecording()
         let problem = CaptureFileFinalization.problem(at: fixture.audio, stopRequested: true, error: nil)
         XCTAssertTrue(problem?.contains("unexpected format") == true)
-        XCTAssertTrue(problem?.contains("48,000") == true || problem?.contains("48000") == true)
+        XCTAssertTrue(problem?.contains("44,100") == true || problem?.contains("44100") == true)
         finish(fixture, problem: problem)
         XCTAssertEqual(fixture.engine.errorMessage, problem)
         XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.ready.path))
@@ -227,7 +255,7 @@ final class MicrophoneCaptureTests: XCTestCase {
         var size = UInt32(MemoryLayout<UInt32>.size)
         XCTAssertEqual(AudioFileGetProperty(opened, kAudioFilePropertyBitRate, &size, &bitRate), noErr)
         // AAC silence compresses far below its configured target. The exact
-        // 32 kbps request is checked above; this also rejects the observed
+        // 96 kbps request is checked above; this also rejects the observed
         // native default (~125 kbps) without inventing a fixed silent bitrate.
         XCTAssertGreaterThan(bitRate, 0)
         XCTAssertLessThanOrEqual(bitRate, expected * 2)

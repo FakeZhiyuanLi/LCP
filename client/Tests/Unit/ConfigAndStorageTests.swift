@@ -6,13 +6,18 @@ final class AudioConfigTests: XCTestCase {
     func testRecorderSettingsMatchLectureFormat() {
         let settings = AudioConfig().recorderSettings
         XCTAssertEqual(settings[AVFormatIDKey] as? UInt32, kAudioFormatMPEG4AAC)
-        XCTAssertEqual(settings[AVSampleRateKey] as? Double, 16_000)
+        XCTAssertEqual(settings[AVSampleRateKey] as? Double, 48_000)
         XCTAssertEqual(settings[AVNumberOfChannelsKey] as? Int, 1)
-        XCTAssertEqual(settings[AVEncoderBitRateKey] as? Int, 32_000)
-        XCTAssertEqual(settings[AVEncoderAudioQualityKey] as? Int, AVAudioQuality.medium.rawValue)
+        XCTAssertEqual(settings[AVEncoderBitRateKey] as? Int, 96_000)
+        XCTAssertEqual(settings[AVEncoderAudioQualityKey] as? Int, AVAudioQuality.high.rawValue)
     }
 
-    func testNativeAACEncoderWritesReadable16kHzMonoM4AWithoutMicrophone() throws {
+    func testOlder16kHzRecordingsStayAcceptedButNewOnesUse48kHz() {
+        XCTAssertEqual(AudioConfig.acceptedSampleRates, [16_000, 48_000])
+        XCTAssertEqual(AudioConfig().sampleRate, 48_000)
+    }
+
+    func testNativeAACEncoderWritesReadable48kHzMonoM4AWithoutMicrophone() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -21,7 +26,7 @@ final class AudioConfigTests: XCTestCase {
 
         let reader = try AVAudioFile(forReading: output)
         XCTAssertEqual(reader.fileFormat.streamDescription.pointee.mFormatID, kAudioFormatMPEG4AAC)
-        XCTAssertEqual(reader.fileFormat.sampleRate, 16_000)
+        XCTAssertEqual(reader.fileFormat.sampleRate, 48_000)
         XCTAssertEqual(reader.fileFormat.channelCount, 1)
         XCTAssertGreaterThan(reader.length, 0)
         XCTAssertEqual(Double(reader.length) / reader.processingFormat.sampleRate, 1, accuracy: 0.1)
@@ -32,8 +37,9 @@ final class AudioConfigTests: XCTestCase {
     private func writeOneSecondOfSilence(to output: URL) throws {
         // Scope the writer separately so its AAC container is finalized before reading.
         let writer = try AVAudioFile(forWriting: output, settings: AudioConfig().recorderSettings)
-        let pcm = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: writer.processingFormat, frameCapacity: 16_000))
-        pcm.frameLength = 16_000
+        let frames = AVAudioFrameCount(writer.processingFormat.sampleRate)
+        let pcm = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: writer.processingFormat, frameCapacity: frames))
+        pcm.frameLength = frames
         for buffer in UnsafeMutableAudioBufferListPointer(pcm.mutableAudioBufferList) {
             buffer.mData?.initializeMemory(as: UInt8.self, repeating: 0, count: Int(buffer.mDataByteSize))
         }

@@ -1,7 +1,10 @@
 import SwiftUI
 import LCPClient
 import LCPContextCore
+import LCPContextServices
 import AppKit
+import CryptoKit
+import AVFoundation
 import ScreenCaptureKit
 
 @main
@@ -210,7 +213,9 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
             // Synthetic previews only: capture this app's own workspace window through the window
             // server, so system materials such as toolbar glass appear as on screen. Uses the
             // current-process content, which needs no screen-recording permission.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
+            // `--preview-wait N` gives slow synthetic content (such as measuring audio) time to finish.
+            let wait = arguments.firstIndex(of: "--preview-wait").flatMap { arguments.indices.contains($0 + 1) ? Double(arguments[$0 + 1]) : nil } ?? 0
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5 + min(max(wait, 0), 30)) {
                 Task { @MainActor in
                     do {
                         let content = try await SCShareableContent.currentProcess
@@ -242,7 +247,7 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
                         }
                         try FileManager.default.createDirectory(at: output.deletingLastPathComponent(), withIntermediateDirectories: true)
                         try png.write(to: output, options: .atomic)
-                        FileHandle.standardOutput.write(Data("LCP synthetic compositor preview: \(output.path)\n".utf8))
+                        FileHandle.standardOutput.write(Data("LCP synthetic compositor preview: \(output.path) (windows: \(ours.count))\n".utf8))
                     } catch {
                         FileHandle.standardError.write(Data("LCP compositor preview failed: \(error.localizedDescription)\n".utf8))
                     }
@@ -317,6 +322,15 @@ extension WorkspaceModel {
                                                     catalogClasses: classes.map(\.shortLabel), elapsed: 754)
         }
         if arguments.contains("--preview-synthetic-capture") { initializeCapture(makeCoordinator: syntheticCapture) }
+        // `--preview-quiet-recording`: a fictional recording whose level stays very low.
+        if arguments.contains("--preview-quiet-recording") { previewQuietRecording = true }
+        if arguments.contains("--preview-quiet-recording"), !arguments.contains("--preview-recording-options"),
+           let course = classes.first {
+            initializeCapture(makeCoordinator: syntheticCapture)
+            showClassSection(.lectures, for: course.id)
+            Task { @MainActor in try? await startLectureCapture(for: course.id, route: .local) }
+            return
+        }
         if let optionsIndex = arguments.firstIndex(of: "--preview-recording-options"), arguments.indices.contains(optionsIndex + 1),
            let course = classes.first {
             initializeCapture(makeCoordinator: syntheticCapture)
@@ -348,6 +362,46 @@ extension WorkspaceModel {
         switch arguments[index + 1] {
         case "home":
             showHome()
+        case "lectures":
+            guard let course = classes.first else { break }
+            if arguments.contains("--preview-elevenlabs-connected") { previewElevenLabsConnected = true; elevenLabsConnected = true }
+            let seeded = (try? seedSyntheticLectures(for: course)) ?? []
+            showClassSection(.lectures, for: course.id)
+            // `--preview-long-recording`: the newest lecture stands in for a recorder left running
+            // 5 h 9 min whose sound runs right to the end, in a class with no meeting time
+            // (add `--preview-class-schedule` for one that meets "TuTh 3:30–4:50 PM").
+            if arguments.contains("--preview-long-recording"), let long = seeded.first {
+                if arguments.contains("--preview-class-schedule"),
+                   let index = state.classes.firstIndex(where: { $0.id == course.id }), state.classes[index].sessionDetails == nil {
+                    mutate { $0.classes[index].sessionDetails = "TuTh 3:30–4:50 PM" }
+                }
+                transcriptionPlans[long] = TrailingSilenceAnalysis(duration: 18_540, soundEnd: 18_538, backgroundDBFS: -55,
+                                                                   thresholdDBFS: -38, soundLevelDBFS: -24)
+            }
+            // `--preview-failed-row`: a fake ElevenLabs that times out on the second lecture.
+            if arguments.contains("--preview-failed-row"), seeded.count > 1 {
+                let failing = seeded[1]
+                lectureTranscriber = { id, _ in
+                    try await Task.sleep(for: .milliseconds(300))
+                    if id == failing { throw ElevenLabsTranscriptionError.timedOut }
+                }
+                let ids = lecturesMissingTranscripts(classID: course.id).map(\.id)
+                Task { @MainActor in
+                    try? await Task.sleep(for: .seconds(1))
+                    startTranscribeMissing(ids)
+                }
+            }
+            if arguments.contains("--preview-transcribe-missing") { transcribeMissingClassID = course.id }
+            if arguments.contains("--preview-remove-recording"), let target = seeded.dropFirst().first { previewRemoveRecordingID = target }
+            // `--preview-remove-inbox-recording`: a 12-second clip in a synthetic inbox folder inside
+            // this temporary profile (never the real ~/Lectures/Incoming).
+            if arguments.contains("--preview-remove-inbox-recording") {
+                let synthetic = rootURL.appendingPathComponent("Synthetic Lectures", isDirectory: true)
+                captureConfiguration = CaptureConfiguration(stagingDirectory: synthetic.appendingPathComponent("Incoming", isDirectory: true),
+                    catalogURL: synthetic.appendingPathComponent("classes.json"), leaseURL: synthetic.appendingPathComponent("capture.lock"),
+                    legacyBundleURLs: [])
+                if let clip = try? seedSyntheticInboxClip(for: course) { previewRemoveRecordingID = clip }
+            }
         case "chat":
             if (state.chatThreads ?? []).isEmpty {
                 let now = Date()
@@ -383,13 +437,97 @@ extension WorkspaceModel {
         }
     }
 
+    /// Synthetic previews only: fictional lectures with synthetic audio (tones and near-silence,
+    /// never a microphone) in this temporary library. Returns their IDs, newest first.
+    func seedSyntheticLectures(for course: ClassEnrollment) throws -> [UUID] {
+        guard allowsSyntheticDiagnostics, state.recordings.filter({ $0.classID == course.id }).isEmpty else { return [] }
+        let folder = rootURL.appendingPathComponent("Recordings/\(course.id.uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let calendar = Calendar(identifier: .gregorian)
+        let now = Date()
+        // (days ago, hour, minute, minutes of sound, minutes of trailing silence, transcribed)
+        let plan: [(Int, Int, Int, Double, Double, Bool)] = [(1, 15, 39, 6, 34, false), (3, 10, 5, 12, 1, false), (6, 15, 40, 3, 0, true)]
+        var ids: [UUID] = []
+        for (daysAgo, hour, minute, sound, silence, transcribed) in plan {
+            let day = calendar.date(byAdding: .day, value: -daysAgo, to: now) ?? now
+            let start = calendar.date(bySettingHour: hour, minute: minute, second: 0, of: day) ?? day
+            let name = "\(course.shortLabel.replacingOccurrences(of: " ", with: "-"))_\(Self.previewStamp(start))_\(UUID().uuidString).caf"
+            let url = folder.appendingPathComponent(name)
+            try Self.writeSyntheticLecture(to: url, soundMinutes: sound, silenceMinutes: silence)
+            let data = try Data(contentsOf: url, options: .mappedIfSafe)
+            let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+            var status = LectureStatusFacts(finalizedLocally: "yes")
+            if transcribed { status.transcriptAvailable = "available" }
+            let recording = LectureRecording(classID: course.id, filename: name, sizeBytes: UInt64(data.count), sha256: digest,
+                                             capturedAt: start, timeZoneID: TimeZone.current.identifier, status: status,
+                                             localAudioPath: url.path)
+            if transcribed { lectureDurations[recording.id] = 75 * 60 }
+            mutate { $0.recordings.append(recording) }
+            ids.append(recording.id)
+        }
+        return ids
+    }
+
+    /// Synthetic previews only: a short fictional clip with its ready marker in the (synthetic) inbox folder.
+    func seedSyntheticInboxClip(for course: ClassEnrollment) throws -> UUID {
+        let folder = captureConfiguration.stagingDirectory
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let start = Calendar(identifier: .gregorian).date(byAdding: .day, value: -60, to: Date()) ?? Date()
+        let name = "\(course.shortLabel.replacingOccurrences(of: " ", with: "-"))_\(Self.previewStamp(start)).caf"
+        let url = folder.appendingPathComponent(name)
+        try Self.writeSyntheticLecture(to: url, soundMinutes: 0.2, silenceMinutes: 0)
+        try Data("{}".utf8).write(to: url.appendingPathExtension("ready.json"))
+        let data = try Data(contentsOf: url)
+        let recording = LectureRecording(classID: course.id, filename: name, sizeBytes: UInt64(data.count),
+                                         sha256: SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined(),
+                                         capturedAt: start, timeZoneID: TimeZone.current.identifier,
+                                         status: LectureStatusFacts(finalizedLocally: "yes"), localAudioPath: url.path)
+        mutate { $0.recordings.append(recording) }
+        return recording.id
+    }
+
+    private static func previewStamp(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd_HHmm"
+        return formatter.string(from: date)
+    }
+
+    private static func writeSyntheticLecture(to url: URL, soundMinutes: Double, silenceMinutes: Double) throws {
+        let rate = 8_000.0
+        let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: rate, channels: 1, interleaved: false)!
+        let settings: [String: Any] = [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: rate, AVNumberOfChannelsKey: 1,
+                                       AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false]
+        let file = try AVAudioFile(forWriting: url, settings: settings, commonFormat: .pcmFormatFloat32, interleaved: false)
+        var time = 0.0
+        for (minutes, sound) in [(soundMinutes, true), (silenceMinutes, false)] {
+            var remaining = Int(minutes * 60 * rate)
+            while remaining > 0 {
+                let count = min(remaining, Int(rate) * 10)
+                let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(count))!
+                buffer.frameLength = AVAudioFrameCount(count)
+                let samples = buffer.floatChannelData![0]
+                for index in 0..<count {
+                    let t = time + Double(index) / rate
+                    let on = sound && t.truncatingRemainder(dividingBy: 0.37) < 0.25
+                    samples[index] = (on ? 0.3 * Float(sin(2 * .pi * 220 * t)) : 0) + Float.random(in: -1...1) * (sound ? 0.01 : 0.0005)
+                }
+                try file.write(from: buffer)
+                time += Double(count) / rate
+                remaining -= count
+            }
+        }
+    }
+
     /// Synthetic previews only: shows the stop confirmation for a fictional recording with
-    /// no audio file, coordinator or lease (`--preview-pending-capture normal|short`).
+    /// no audio file, coordinator or lease (`--preview-pending-capture normal|short|quiet`).
     func presentSyntheticCaptureConfirmationIfRequested() {
         let arguments = ProcessInfo.processInfo.arguments
         guard allowsSyntheticDiagnostics, let index = arguments.firstIndex(of: "--preview-pending-capture"),
               arguments.indices.contains(index + 1), let course = activeClasses.first else { return }
+        if arguments.contains("--preview-elevenlabs-connected") { previewElevenLabsConnected = true; elevenLabsConnected = true }
         let short = arguments[index + 1] == "short"
+        let quiet = arguments[index + 1] == "quiet"
         let session = CaptureSession(id: UUID(), academicClassID: course.id,
                                      destination: CaptureDestination(name: course.shortLabel, courseCode: course.shortLabel, driveFolderID: nil),
                                      startedAt: Date().addingTimeInterval(short ? -40 : -4_000), timeZoneIdentifier: TimeZone.current.identifier)
@@ -397,7 +535,8 @@ extension WorkspaceModel {
         selectedClassSection = .lectures
         captureConfirmation = PendingCapture(session: session, filename: "\(course.shortLabel)_fictional.m4a", sizeBytes: 1,
             sha256: String(repeating: "0", count: 64), audioURL: rootURL.appendingPathComponent("Recordings/fictional.m4a"),
-            duration: short ? 23 : 3_172, peakLevelDBFS: short ? -61 : -8, finalizedAt: Date())
+            duration: short ? 23 : 3_172, peakLevelDBFS: short ? -61 : quiet ? -24 : -8,
+            averageLevelDBFS: quiet ? -44 : short ? nil : -27, finalizedAt: Date())
     }
 }
 

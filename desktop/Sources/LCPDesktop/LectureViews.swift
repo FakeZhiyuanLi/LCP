@@ -8,30 +8,34 @@ struct LectureLibraryView: View {
     let classID: UUID
     @Binding var selectedRecordingID: UUID?
     @Binding var showUnassigned: Bool
-    var recordings: [LectureRecording] { model.state.recordings.filter { $0.classID == classID || (showUnassigned && $0.classID == nil) }.sorted { $0.filename.localizedStandardCompare($1.filename) == .orderedDescending } }
+    @State private var removing: UUID?
+    var recordings: [LectureRecording] { model.classLectures(classID: classID, includingUnassigned: showUnassigned) }
     var body: some View {
+        let missing = model.lecturesMissingTranscripts(classID: classID)
         VStack(alignment: .leading, spacing: 12) {
             PendingCaptureBanner(model: model)
             // Record for this class (formerly the class Capture tab).
             if let enrollment = model.state.classes.first(where: { $0.id == classID }) {
                 ClassRecordBar(model: model, enrollment: enrollment)
             }
-            HStack {
-                if let generation = model.state.feedGeneration {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("Feed exported \(generation.exportedAt.formatted(date: .abbreviated, time: .shortened))").font(.caption)
-                        Text(Date.now.timeIntervalSince(generation.exportedAt) > 86400 ? "Cached feed is stale. Current server activity is unknown." : "Last verified complete generation").font(.caption2).foregroundStyle(.secondary)
-                    }
-                } else { Text("No server generation imported. Local recordings still appear here.").font(.caption).foregroundStyle(.secondary) }
+            HStack(spacing: 12) {
+                if let feedLine = model.lectureFeedLine {
+                    Text(feedLine).font(.caption).foregroundStyle(.secondary)
+                }
                 Spacer()
+                if !missing.isEmpty {
+                    Button("Transcribe Missing…", systemImage: "waveform.and.mic") { model.transcribeMissingClassID = classID }
+                        .help("Transcribe \(missing.count) lecture\(missing.count == 1 ? "" : "s") that have audio and no transcript")
+                }
                 Toggle("Unassigned", isOn: $showUnassigned).toggleStyle(.checkbox)
                 Menu("Import Feed") {
                     Button("Import Latest Synced Generation") { importFeed(model.rootURL.appendingPathComponent("Feed", isDirectory: true)) }
                     Button("Choose Feed Folder…") { chooseFeed() }
                 }
+                .fixedSize()
             }
             if recordings.isEmpty {
-                ContentUnavailableView("Lecture Context Appears Here", systemImage: "waveform", description: Text("Recordings and verified synced transcripts keep separate processing, quality, and publication facts. Import a complete feed to read transcript content offline."))
+                ContentUnavailableView("No Lectures Yet", systemImage: "waveform", description: Text("Choose Record to record a lecture. Recordings and their transcripts appear here."))
             } else {
                 recordingPanes
             }
@@ -39,16 +43,35 @@ struct LectureLibraryView: View {
         .onChange(of: recordings.map(\.id)) { _, visibleIDs in
             if let selectedRecordingID, !visibleIDs.contains(selectedRecordingID) { self.selectedRecordingID = nil }
         }
+        .task(id: recordings.map(\.id)) { await model.loadLectureDurations(recordings) }
+        .onAppear { if let id = model.previewRemoveRecordingID { selectedRecordingID = id; removing = id } }
+        .modifier(RemoveRecordingConfirmation(model: model, recordingID: $removing))
     }
 
     private var recordingPanes: some View {
         HSplitView {
             List(recordings, selection: $selectedRecordingID) { recording in
-                VStack(alignment: .leading, spacing: 7) {
-                    Text(recording.filename).font(.headline).lineLimit(2)
-                    Text(recording.classID == nil ? "Unassigned · review class association" : recording.status.processing).font(.caption).foregroundStyle(recording.classID == nil ? Color.orange : Color.secondary)
-                    Text(recording.status.transcriptAvailable == "available" || recording.status.transcriptAvailable == "yes" ? "Transcript available" : "Content: \(recording.status.transcriptAvailable)").font(.caption2).foregroundStyle(.secondary)
-                }.padding(.vertical, 8).tag(recording.id)
+                let row = model.lectureRow(recording)
+                HStack(alignment: .top, spacing: 6) {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(row.title).font(.headline).lineLimit(1)
+                        if recording.classID == nil {
+                            Text("Unassigned · review class association").font(.caption).foregroundStyle(.orange)
+                        }
+                        if !row.details.isEmpty {
+                            Text(row.details.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    Spacer(minLength: 4)
+                    MoreActionsMenu(title: "Actions for \(row.title)") {
+                        LectureActions(model: model, recording: recording, remove: { removing = recording.id })
+                    }
+                }
+                .padding(.vertical, 6)
+                .help(row.tooltip)
+                .accessibilityElement(children: .combine)
+                .tag(recording.id)
+                .contextMenu { LectureActions(model: model, recording: recording, remove: { removing = recording.id }) }
             }
             .scrollContentBackground(.hidden)
             .frame(minWidth: 210, idealWidth: 280, maxWidth: 380, minHeight: 0, maxHeight: .infinity)
@@ -56,7 +79,7 @@ struct LectureLibraryView: View {
             VStack {
                 if let selected = recordings.first(where: { $0.id == selectedRecordingID }) {
                     LectureDetailView(model: model, recording: selected, viewingClassID: classID,
-                                      elevenLabs: .forLibrary(model.rootURL)).id(selected.id)
+                                      elevenLabs: .forLibrary(model.rootURL), remove: { removing = selected.id }).id(selected.id)
                 } else { ContentUnavailableView("Choose a Lecture", systemImage: "text.page") }
             }
             .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
@@ -71,11 +94,56 @@ struct LectureLibraryView: View {
     }
 }
 
+/// A lecture's ⋯ and context menu actions.
+private struct LectureActions: View {
+    @ObservedObject var model: WorkspaceModel
+    let recording: LectureRecording
+    let remove: () -> Void
+
+    var body: some View {
+        Button("Copy Filename") {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(recording.filename, forType: .string)
+        }
+        Divider()
+        switch model.recordingRemoval(recording.id) {
+        case .allowed:
+            Button("Remove Recording…", role: .destructive, action: remove)
+        case .refused(let reason):
+            Button("Remove Recording…", role: .destructive, action: remove).disabled(true)
+            Text(reason)
+        }
+    }
+}
+
+/// "Remove Recording…": names the lecture and class, and says the files go to the Trash.
+private struct RemoveRecordingConfirmation: ViewModifier {
+    @ObservedObject var model: WorkspaceModel
+    @Binding var recordingID: UUID?
+
+    func body(content: Content) -> some View {
+        let confirmation = recordingID.map(model.recordingRemovalConfirmation)
+        content.confirmationDialog(confirmation?.title ?? "Remove Recording?",
+                                   isPresented: Binding(get: { recordingID != nil }, set: { if !$0 { recordingID = nil } }),
+                                   titleVisibility: .visible) {
+            Button("Move to Trash and Remove", role: .destructive) {
+                guard let id = recordingID else { return }
+                recordingID = nil
+                do { try model.removeRecording(id) } catch { model.errorMessage = "Nothing was removed. \(error.localizedDescription)" }
+            }
+            Button("Keep Recording", role: .cancel) { recordingID = nil }
+        } message: {
+            Text(confirmation?.message ?? "")
+        }
+    }
+}
+
 private struct LectureDetailView: View {
     @ObservedObject var model: WorkspaceModel
     let recording: LectureRecording
     let viewingClassID: UUID
     @ObservedObject var elevenLabs: ElevenLabsCredentials
+    var remove: () -> Void = {}
     @StateObject private var playback = AudioPlaybackService()
     @State private var revisionID: UUID?
     @State private var audioLoadTask: Task<Void, Never>?
@@ -116,9 +184,21 @@ private struct LectureDetailView: View {
     private var detailContents: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Text(recording.filename).font(.headline).textSelection(.enabled)
+                Text(LectureRowPresentation.title(for: recording)).font(.title3.weight(.semibold)).textSelection(.enabled)
+                    .help(recording.filename)
                 Spacer()
                 if recording.retired { Label("Retired at Server", systemImage: "archivebox").font(.caption).foregroundStyle(.secondary) }
+                Menu {
+                    Button("Copy Filename") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(recording.filename, forType: .string)
+                    }
+                } label: { Image(systemName: "ellipsis") }
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                    .accessibilityLabel("Lecture actions")
+            }
+            if let details = Optional(model.lectureRow(recording).details), !details.isEmpty {
+                Text(details.joined(separator: " · ")).font(.callout).foregroundStyle(.secondary)
             }
             if recording.classID == nil {
                 HStack {
@@ -148,12 +228,14 @@ private struct LectureDetailView: View {
                 RecordingAssociationHistoryView(model: model, history: history)
             }
             if let capturedAt = recording.capturedAt {
-                Text("Captured \(capturedAt.formatted()) · \(recording.timeZoneID ?? "timezone unknown")").font(.caption).foregroundStyle(.secondary)
-            } else if let legacyTime = recording.legacyLocalTimestamp {
-                Text("Legacy filename time: \(legacyTime) · exact timezone unknown").font(.caption).foregroundStyle(.secondary)
+                Text(["Captured \(capturedAt.formatted())", recording.timeZoneID].compactMap { $0 }.joined(separator: " · "))
+                    .font(.caption).foregroundStyle(.secondary)
+            } else if recording.legacyLocalTimestamp != nil {
+                Text("Time taken from the filename").font(.caption).foregroundStyle(.secondary)
             }
-            DisclosureGroup("Processing and Publication Facts") {
+            DisclosureGroup("Recording Facts") {
                 Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 7) {
+                    fact("Filename", recording.filename)
                     fact("Finalized locally", recording.status.finalizedLocally)
                     fact("Server received", recording.status.serverReceived)
                     fact("Processing", recording.status.processing)
@@ -166,6 +248,7 @@ private struct LectureDetailView: View {
             Divider()
             audioControls
             transcriptionControls
+            removeControls
             if !revisions.isEmpty {
                 Picker("Transcript Revision", selection: $revisionID) {
                     Text(recording.currentTranscriptRevisionID == nil ? "No current accepted content" : "Current accepted revision").tag(nil as UUID?)
@@ -176,6 +259,15 @@ private struct LectureDetailView: View {
                 if revisionID != nil { Text("Viewing an explicitly selected historical revision. Current processing facts may differ.").font(.caption).foregroundStyle(.orange) }
             }
             if let revision {
+                if let coverage = LectureCoverage.text(for: revision) {
+                    Label(coverage, systemImage: "scissors")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
+                if revision.volumeNormalized == true {
+                    Label("The recording was quiet, so its volume was raised for transcription. The original audio is unchanged.",
+                          systemImage: "speaker.wave.2")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
                 if revision.usesRecordingTiming == true {
                     Label("Whole-recording transcript · Word timing unavailable", systemImage: "text.alignleft")
                         .font(.callout).foregroundStyle(.secondary)
@@ -238,6 +330,17 @@ private struct LectureDetailView: View {
         }
     }
 
+    private var removeControls: some View {
+        let removal = model.recordingRemoval(recording.id)
+        return HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Button("Remove Recording…", systemImage: "trash", role: .destructive, action: remove)
+                .disabled(removal != .allowed)
+            if case .refused(let reason) = removal {
+                Text(reason).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
     private var transcriptionControls: some View {
         let pending = LocalLectureTranscription(library: model.rootURL, recording: recording).hasSavedResponse
         return VStack(alignment: .leading, spacing: 8) {
@@ -250,6 +353,20 @@ private struct LectureDetailView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.trailing)
+                }
+            }
+            // A recorder left running past the class: choose how much Transcribe Locally sends.
+            VStack(alignment: .leading, spacing: 4) {
+                if !pending, model.transcriptionPlans[recording.id] != nil {
+                    if model.sendLimit(recording.id) != nil || model.longRecordingOffer(recording.id) != nil {
+                        Text(model.sendPlanText(recording.id) ?? "").font(.callout).foregroundStyle(.secondary)
+                    }
+                    SendLimitPicker(model: model, recordingID: recording.id, disabled: model.isTranscribing(recording.id))
+                }
+            }
+            .task(id: recording.id) {
+                if recording.currentTranscriptRevisionID == nil, recording.localAudioPath != nil {
+                    await model.measureTranscriptionPlan(recording)
                 }
             }
             HStack(spacing: 10) {
@@ -288,7 +405,12 @@ private struct LectureDetailView: View {
         .padding(12)
         .background(.quaternary.opacity(0.25), in: RoundedRectangle(cornerRadius: 8))
     }
-    @ViewBuilder private func fact(_ label: String, _ value: String) -> some View { GridRow { Text(label).foregroundStyle(.secondary); Text(value.replacingOccurrences(of: "_", with: " ")).textSelection(.enabled) } }
+    /// A known fact; unknown values are left out.
+    @ViewBuilder private func fact(_ label: String, _ value: String) -> some View {
+        if !value.isEmpty, value != "unknown" {
+            GridRow { Text(label).foregroundStyle(.secondary); Text(value.replacingOccurrences(of: "_", with: " ")).textSelection(.enabled) }
+        }
+    }
     private func citation(_ revision: TranscriptRevision, cueIndex: Int) -> SourceCitation {
         SourceCitation(classID: recording.classID ?? viewingClassID, sourceKind: "transcript", sourceID: recording.id, revisionID: revision.id, payloadSHA256: revision.content.sha256, locator: .cues(start: cueIndex, end: cueIndex), label: "\(recording.filename) [\(RetrievalService.timingLabel(revision.cues[cueIndex], in: revision))]")
     }

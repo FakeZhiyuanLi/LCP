@@ -37,7 +37,8 @@ public struct AudioLevelMeter: View {
                     RoundedRectangle(cornerRadius: 4)
                         .fill(.quaternary)
                     RoundedRectangle(cornerRadius: 4)
-                        .fill(nearClip ? Color.red : Color.accentColor)
+                        // The host's tint (the system accent unless the host sets one).
+                        .fill(nearClip ? AnyShapeStyle(Color.red) : AnyShapeStyle(.tint))
                         .frame(width: geometry.size.width * fraction(average))
                     if peak != nil {
                         Rectangle()

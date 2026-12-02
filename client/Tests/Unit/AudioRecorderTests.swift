@@ -155,7 +155,7 @@ final class AudioRecorderTests: XCTestCase {
         XCTAssertEqual(fixture.factoryCalls, 1)
         XCTAssertTrue(try XCTUnwrap(fake.outputURL).lastPathComponent.hasPrefix("CS182_"))
         XCTAssertTrue(fake.delegate === engine)
-        XCTAssertEqual(fixture.lastSettings?[AVSampleRateKey] as? Double, 16_000)
+        XCTAssertEqual(fixture.lastSettings?[AVSampleRateKey] as? Double, 48_000)
         fake.time = 12.75
         engine.stopRecording()
         engine.stopRecording()

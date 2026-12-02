@@ -25,16 +25,27 @@ public struct LocalLectureTranscription: Sendable {
 
     public struct Prepared: Sendable {
         public let transcript: ElevenLabsTranscriptionResult
+        /// Seconds from the start that were sent when trailing silence was left out; nil = all.
+        public let coveredDuration: Double?
+        /// True when a quiet recording was sent as a volume-normalized copy.
+        public let volumeNormalized: Bool
+        /// Why only `coveredDuration` was sent.
+        public let coverageReason: TranscriptCoverageReason?
         fileprivate let responseHash: String
         fileprivate let pendingHash: String?
 
         /// Internal so tests can save a parsed fictional response without audio.
-        init(transcript: ElevenLabsTranscriptionResult, responseHash: String, pendingHash: String?) {
+        init(transcript: ElevenLabsTranscriptionResult, responseHash: String, pendingHash: String?, coveredDuration: Double? = nil,
+             volumeNormalized: Bool = false, coverageReason: TranscriptCoverageReason? = nil) {
             self.transcript = transcript; self.responseHash = responseHash; self.pendingHash = pendingHash
+            self.coveredDuration = coveredDuration; self.volumeNormalized = volumeNormalized
+            self.coverageReason = coveredDuration == nil ? nil : coverageReason ?? .trailingSilence
         }
     }
 
-    public func prepare(source: LectureTranscriptSource,
+    /// `sendLimit`: send at most this many seconds from the start (a recorder left running with no
+    /// clear end of sound). The trailing-silence trim still applies when it is shorter.
+    public func prepare(source: LectureTranscriptSource, sendLimit: TimeInterval? = nil,
                         client: () async throws -> ElevenLabsTranscriptionClient) async throws -> Prepared {
         guard let path = recording.localAudioPath, path.hasPrefix("/") else { throw ElevenLabsTranscriptionError.invalidAudio }
         let audio = URL(fileURLWithPath: path)
@@ -46,16 +57,48 @@ public struct LocalLectureTranscription: Sendable {
         try Task.checkCancellation()
         let response: Data
         let supplied: Bool
+        var covered: Double?
+        var normalized = false
+        var reason: TranscriptCoverageReason?
         switch source {
         case .recording where hasSavedResponse:
             supplied = false
             response = try Self.read(responseURL)
+            (covered, normalized, reason) = readCoverage()
         case .recording, .newSubmission:
             supplied = false
-            response = try await client().upload(audioURL: audio, expectedSize: recording.sizeBytes,
-                                                 expectedSHA256: recording.sha256)
+            // Leave out long trailing silence (0 to the end of sound plus a margin), and raise the
+            // volume of a quiet recording. Either way a temporary copy is sent; the original is
+            // never modified, so cue times stay aligned.
+            let analysis = try? TrailingSilenceDetector.analyze(url: audio)
+            var end = analysis?.trimEnd
+            reason = end == nil ? nil : .trailingSilence
+            if let sendLimit, sendLimit > 0, sendLimit < (end ?? duration) - 1 {
+                end = sendLimit
+                reason = .sendLimit
+            }
+            var copy: URL?
+            if analysis?.needsNormalization == true {
+                copy = try VolumeNormalizer.makeNormalizedCopy(of: audio, until: end)
+                normalized = true
+            } else if let end {
+                copy = try await TrailingSilenceDetector.makeTrimmedCopy(of: audio, until: end)
+            }
+            defer { if let copy { try? FileManager.default.removeItem(at: copy.deletingLastPathComponent()) } }
+            if let copy {
+                if let end {
+                    let sent = try await AVURLAsset(url: copy).load(.duration).seconds
+                    covered = sent.isFinite && sent > 0 ? min(sent, duration) : end
+                }
+                try Task.checkCancellation()
+                response = try await client().upload(audioURL: copy, expectedSize: nil, expectedSHA256: nil)
+            } else {
+                response = try await client().upload(audioURL: audio, expectedSize: recording.sizeBytes,
+                                                     expectedSHA256: recording.sha256)
+            }
             // Keep a successful paid response even if parsing, saving, or the app fails next.
             try saveResponse(response)
+            try saveCoverage(covered, normalized: normalized, reason: reason)
         case .transcriptionID(let id):
             supplied = true
             response = try await client().retrieveTranscript(id: id)
@@ -69,7 +112,8 @@ public struct LocalLectureTranscription: Sendable {
         let transcript = try ElevenLabsTranscriptionClient.parse(response, sourceDuration: duration)
         let responseHash = Self.hash(response)
         let pendingHash = supplied ? (try? Self.read(responseURL)).map(Self.hash) : responseHash
-        return Prepared(transcript: transcript, responseHash: responseHash, pendingHash: pendingHash)
+        return Prepared(transcript: transcript, responseHash: responseHash, pendingHash: pendingHash, coveredDuration: covered,
+                        volumeNormalized: normalized, coverageReason: reason)
     }
 
     /// The saved response remains available until the exact revision has committed.
@@ -79,7 +123,31 @@ public struct LocalLectureTranscription: Sendable {
         defer { close(lease) }
         if let bytes = try? Self.read(responseURL), Self.hash(bytes) == pendingHash {
             try? FileManager.default.removeItem(at: responseURL)
+            try? FileManager.default.removeItem(at: coverageURL)
         }
+    }
+
+    /// How much of the recording the saved response covers, kept beside it for recovery.
+    private var coverageURL: URL { responseURL.deletingPathExtension().appendingPathExtension("coverage.json") }
+
+    private struct Coverage: Codable {
+        var covered_seconds: Double?
+        var volume_normalized: Bool?
+        var coverage_reason: String?
+    }
+
+    private func saveCoverage(_ seconds: Double?, normalized: Bool, reason: TranscriptCoverageReason?) throws {
+        guard seconds != nil || normalized else { try? FileManager.default.removeItem(at: coverageURL); return }
+        try JSONEncoder().encode(Coverage(covered_seconds: seconds, volume_normalized: normalized ? true : nil,
+                                          coverage_reason: seconds == nil ? nil : reason?.rawValue))
+            .write(to: coverageURL, options: .atomic)
+    }
+
+    private func readCoverage() -> (covered: Double?, normalized: Bool, reason: TranscriptCoverageReason?) {
+        guard let data = try? Data(contentsOf: coverageURL),
+              let coverage = try? JSONDecoder().decode(Coverage.self, from: data) else { return (nil, false, nil) }
+        let covered = coverage.covered_seconds.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
+        return (covered, coverage.volume_normalized == true, coverage.coverage_reason.flatMap(TranscriptCoverageReason.init))
     }
 
     private func lock() throws -> Int32 {
@@ -170,7 +238,10 @@ public struct LocalLectureTranscription: Sendable {
             }) { revision = existing } else {
                 revision = TranscriptRevision(recordingID: recording.id, acceptedJobID: job, content: content,
                                               cues: transcript.cues, audioEvents: transcript.audioEvents,
-                                              duration: transcript.duration, usesRecordingTiming: transcript.usesRecordingTiming)
+                                              duration: transcript.duration, usesRecordingTiming: transcript.usesRecordingTiming,
+                                              coveredDuration: result.coveredDuration,
+                                              volumeNormalized: result.volumeNormalized,
+                                              coverageReason: result.coverageReason?.rawValue)
                 state.transcriptRevisions.append(revision)
             }
             state.recordings[index].acceptedJobID = job

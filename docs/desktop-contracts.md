@@ -153,7 +153,24 @@ or discard. If the process exits first, the operating system releases the lock a
 recording stays unpublished; a pending record written beside the lock, only after the
 audio is closed and hashed, lets LCP offer it again at the next launch. LCP never
 claims an audio file without that record. The standalone recorder publishes on stop
-as before. Incompatible installed
+as before.
+
+New recordings, from LCP Desktop and the standalone recorder, are AAC-LC in M4A at
+48 kHz, mono, 96 kbps, high encoder quality (about 43 MB per hour). Recordings made
+before build 108 are 16 kHz, mono, 32 kbps (about 14 MB per hour). Finalization
+accepts AAC mono at either rate, so recovered pending recordings and older audio stay
+valid; any other format is preserved without a ready marker. While recording, a
+sustained very low level (a mean below −40 dBFS over two minutes, from the level meter)
+shows a hint and never stops the recording; the pending record keeps the mean level
+so the save sheet can warn about a very quiet recording.
+
+Before a transcription upload, LCP sends a temporary copy instead of the original when
+the recording has more than 10 minutes of trailing silence (0 to two minutes after the
+sound ends) or when its sound averages below −32 dBFS (a volume-normalized copy: an
+80 Hz high-pass and a dynamic normalizer like ffmpeg's dynaudnorm). The copy is made
+outside the library and deleted afterwards; the original is never changed, moved or
+re-hashed. The transcript revision records the covered duration and whether the
+volume was normalized. Incompatible installed
 or running recorder versions block desktop capture. Build a compatible recorder,
 keep original inactive for cold rollback; never interrupt a live recording.
 

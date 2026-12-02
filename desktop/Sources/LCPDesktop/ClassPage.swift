@@ -62,7 +62,7 @@ extension WorkspaceModel {
         return [
             count(state.materials.filter { $0.classID == classID }.count, "material", "materials"),
             count(state.activities.filter { $0.classID == classID }.count, "note", "notes"),
-            count(state.recordings.filter { $0.classID == classID }.count, "lecture", "lectures")
+            count(state.recordings.filter { $0.classID == classID && !$0.isRemovedByUser }.count, "lecture", "lectures")
         ]
     }
 }

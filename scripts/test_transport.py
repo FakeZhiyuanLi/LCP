@@ -410,10 +410,10 @@ def main() -> int:
         name = f"LCPTESTSYNC{uuid.uuid4().hex[:6].upper()}_{datetime.now():%Y-%m-%d_%H%M}.m4a"
         with tempfile.TemporaryDirectory(prefix="lcp-transport-") as scratch:
             source = Path(scratch) / name
-            run(["say", "-o", str(source), "--file-format=m4af", "--data-format=aac@16000", "--channels=1", "--bit-rate=32000", phrase])
+            run(["say", "-o", str(source), "--file-format=m4af", "--data-format=aac@48000", "--channels=1", "--bit-rate=96000", phrase])
             audio_info = json.loads(run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_name,sample_rate,channels,bit_rate:format=duration", "-of", "json", str(source)]))
             stream = audio_info["streams"][0]
-            if stream.get("codec_name") != "aac" or stream.get("sample_rate") != "16000" or stream.get("channels") != 1:
+            if stream.get("codec_name") != "aac" or stream.get("sample_rate") != "48000" or stream.get("channels") != 1:
                 raise ValueError(f"Synthesized fixture has the wrong audio format: {stream}")
             digest = hashlib.sha256(source.read_bytes()).hexdigest()
             manifest = {"version": 1, "filename": name, "size_bytes": source.stat().st_size, "sha256": digest}

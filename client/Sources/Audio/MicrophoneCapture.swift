@@ -253,9 +253,11 @@ enum CaptureFileFinalization {
             return "The finalized audio could not be read. The file was preserved without a completion marker."
         }
         let format = audio.fileFormat
+        // New recordings are 48 kHz; 16 kHz files from earlier versions (including recovered
+        // pending recordings) remain valid.
         guard format.streamDescription.pointee.mFormatID == kAudioFormatMPEG4AAC,
-              format.sampleRate == 16_000, format.channelCount == 1 else {
-            return "The recording has an unexpected format (\(format.sampleRate.formatted()) Hz, \(format.channelCount) channels, codec \(format.streamDescription.pointee.mFormatID)); expected AAC, 16,000 Hz, mono. The audio was preserved without a completion marker."
+              AudioConfig.acceptedSampleRates.contains(format.sampleRate), format.channelCount == 1 else {
+            return "The recording has an unexpected format (\(format.sampleRate.formatted()) Hz, \(format.channelCount) channels, codec \(format.streamDescription.pointee.mFormatID)); expected AAC, 48,000 Hz or 16,000 Hz, mono. The audio was preserved without a completion marker."
         }
         guard audio.length > 0 else {
             return "The recording contains no audio frames. The file was preserved without a completion marker."

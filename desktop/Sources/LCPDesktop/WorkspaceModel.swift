@@ -110,6 +110,8 @@ final class WorkspaceModel: ObservableObject {
                 resetAgentSessions()
                 cancelLocalTranscriptions()
                 configureSync()
+                autoTranscribeAfterSave = UserDefaults.standard.bool(forKey: Self.autoTranscribeKey(for: rootURL))
+                lectureDurations = [:]
             }
         }
     }
@@ -183,6 +185,7 @@ final class WorkspaceModel: ObservableObject {
             canvasSyncInterval = saved
         }
         canvasSyncLastRun = UserDefaults.standard.object(forKey: Self.canvasSyncLastRunKey(for: rootURL)) as? Date
+        autoTranscribeAfterSave = UserDefaults.standard.bool(forKey: Self.autoTranscribeKey(for: rootURL))
         do {
             repository = try ContextRepository(rootURL: rootURL)
             refresh()
@@ -740,6 +743,46 @@ final class WorkspaceModel: ObservableObject {
     private var chatSessions: [UUID?: ChatSession] = [:]
     private var plannerSessions: [UUID?: PlannerSession] = [:]
     @Published private(set) var transcriptionStatuses: [UUID: String] = [:]
+    /// Lectures being transcribed by Transcribe Missing (single ones use transcriptionTasks).
+    @Published var transcribingIDs: Set<UUID> = []
+    @Published var transcriptionFailures: Set<UUID> = []
+    /// Lecture lengths, read from transcripts or local audio.
+    @Published var lectureDurations: [UUID: TimeInterval] = [:]
+    /// Moves a file to the macOS Trash; injectable for tests. Returns where it went.
+    var trashItem: (URL) throws -> URL = { url in
+        var result: NSURL?
+        try FileManager.default.trashItem(at: url, resultingItemURL: &result)
+        return (result as URL?) ?? url
+    }
+    /// Transcribes one lecture and saves its transcript. Tests replace it with a fake service.
+    var lectureTranscriber: (@MainActor (UUID, LectureTranscriptSource) async throws -> Void)?
+    var makeTranscriptionClient: @MainActor (URL) async throws -> ElevenLabsTranscriptionClient = { root in
+        let key = try await ElevenLabsCredentials.forLibrary(root).apiKeyAsync()
+        return try ElevenLabsTranscriptionClient(apiKey: key)
+    }
+    /// Recordings a capture owns in previews and tests (otherwise the coordinator's session).
+    var previewCaptureOwnerIDs: Set<UUID> = []
+    /// "Transcribe with ElevenLabs after saving", remembered per library.
+    @Published var autoTranscribeAfterSave = false {
+        didSet { UserDefaults.standard.set(autoTranscribeAfterSave, forKey: Self.autoTranscribeKey(for: rootURL)) }
+    }
+    @Published var elevenLabsConnected = false
+    /// Synthetic previews only: treat ElevenLabs as connected, and open a Remove confirmation.
+    var previewElevenLabsConnected = false
+    /// Synthetic previews only: show the "Very quiet" hint while recording.
+    var previewQuietRecording = false
+    @Published var previewRemoveRecordingID: UUID?
+    var autoTranscribeOverride: AutoTranscribeAvailability?
+    /// The Transcribe Missing sheet for a class, and its run (which outlives the sheet).
+    @Published var transcribeMissingClassID: UUID?
+    @Published var transcribeMissingRun: TranscribeMissingRun?
+    /// How much of each lecture would be sent (trailing silence left out), measured once.
+    @Published var transcriptionPlans: [UUID: TrailingSilenceAnalysis] = [:]
+    /// For long recordings with no clear end: what the user chose to send (else the default).
+    @Published var sendChoices: [UUID: SendLimitChoice] = [:]
+    static func autoTranscribeKey(for root: URL) -> String {
+        "LCPDesktop.autoTranscribeAfterSave.\(root.standardizedFileURL.path)"
+    }
     @Published private var transcriptionTasks: [UUID: (id: UUID, task: Task<Void, Never>)] = [:]
 
     func plannerSession(for classID: UUID?) -> PlannerSession {
@@ -769,10 +812,12 @@ final class WorkspaceModel: ObservableObject {
         transcriptionStatuses[recordingID]
     }
 
-    func isTranscribing(_ recordingID: UUID) -> Bool { transcriptionTasks[recordingID] != nil }
+    func isTranscribing(_ recordingID: UUID) -> Bool {
+        transcriptionTasks[recordingID] != nil || transcribingIDs.contains(recordingID)
+    }
 
     func transcribeLectureLocally(_ recordingID: UUID, source: LectureTranscriptSource = .recording) {
-        guard transcriptionTasks[recordingID] == nil, let repository,
+        guard transcriptionTasks[recordingID] == nil, !transcribingIDs.contains(recordingID),
               let recording = state.recordings.first(where: { $0.id == recordingID }) else { return }
         guard recording.localAudioPath != nil else {
             errorMessage = "Link the finalized lecture audio before transcribing it."
@@ -787,38 +832,68 @@ final class WorkspaceModel: ObservableObject {
         default:
             transcriptionStatuses[recordingID] = "Transcribing with ElevenLabs…"
         }
+        transcriptionFailures.remove(recordingID)
         let task = Task { @MainActor [weak self] in
             guard let self else { return }
             defer {
                 if transcriptionTasks[recordingID]?.id == attempt { transcriptionTasks[recordingID] = nil }
             }
             do {
-                let result = try await work.prepare(source: source) {
-                    let key = try await ElevenLabsCredentials.forLibrary(root).apiKeyAsync()
-                    return try ElevenLabsTranscriptionClient(apiKey: key)
-                }
-                try Task.checkCancellation()
-                guard rootURL == root else { return }
-                try work.save(result, in: repository)
-                await Task.detached(priority: .utility) { work.finish(result) }.value
+                try await runLectureTranscriber(recordingID, source)
                 guard rootURL == root, transcriptionTasks[recordingID]?.id == attempt else { return }
-                refresh()
                 transcriptionStatuses[recordingID] = "Transcript saved locally."
             } catch {
                 guard rootURL == root, transcriptionTasks[recordingID]?.id == attempt else { return }
-                if Task.isCancelled {
+                if Task.isCancelled || error is CancellationError {
                     transcriptionStatuses[recordingID] = "Transcription cancelled."
                 } else {
                     var message = error.localizedDescription
                     if work.hasSavedResponse {
                         message += " Use Recover Saved Response to retry without uploading audio."
                     }
+                    transcriptionFailures.insert(recordingID)
                     transcriptionStatuses[recordingID] = message
                     errorMessage = message
                 }
             }
         }
         transcriptionTasks[recordingID] = (attempt, task)
+    }
+
+    /// The one transcription path: Transcribe Locally, Transcribe Missing and auto-transcribe.
+    func runLectureTranscriber(_ recordingID: UUID, _ source: LectureTranscriptSource) async throws {
+        if let lectureTranscriber {
+            try await lectureTranscriber(recordingID, source)
+        } else {
+            try await performLocalTranscription(recordingID, source)
+        }
+    }
+
+    /// Uploads (trimming long trailing silence) and saves the transcript in this library.
+    private func performLocalTranscription(_ recordingID: UUID, _ source: LectureTranscriptSource) async throws {
+        guard let repository, let recording = state.recordings.first(where: { $0.id == recordingID }),
+              recording.localAudioPath != nil else {
+            throw DesktopUIError.message("Link the finalized lecture audio before transcribing it.")
+        }
+        let root = rootURL
+        let work = LocalLectureTranscription(library: root, recording: recording)
+        let makeClient = makeTranscriptionClient
+        var limit: TimeInterval?
+        switch source {
+        case .recording where !work.hasSavedResponse, .newSubmission:
+            // A recorder left running gets the class-end (or chosen) limit, even when it was
+            // started without opening the lecture (Transcribe Missing, auto-transcribe).
+            await measureTranscriptionPlan(recording)
+            limit = sendLimit(recordingID)
+        default: break
+        }
+        let result = try await work.prepare(source: source, sendLimit: limit) { try await makeClient(root) }
+        try Task.checkCancellation()
+        guard rootURL == root else { throw CancellationError() }
+        try work.save(result, in: repository)
+        await Task.detached(priority: .utility) { work.finish(result) }.value
+        guard rootURL == root else { return }
+        refresh()
     }
 
     func cancelLocalTranscription(_ recordingID: UUID) {

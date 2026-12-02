@@ -22,11 +22,12 @@ private final class ToneRecorder: AudioRecording {
 
     init(url: URL, settings: [String: Any]) throws {
         let file = try AVAudioFile(forWriting: url, settings: settings)
-        guard let pcm = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 16_000),
+        let rate = file.processingFormat.sampleRate
+        guard let pcm = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(rate)),
               let samples = pcm.floatChannelData?[0] else { throw CheckFailure("PCM allocation failed") }
         pcm.frameLength = pcm.frameCapacity
         for index in 0..<Int(pcm.frameLength) {
-            samples[index] = Float(0.1 * sin(2 * .pi * 440 * Double(index) / 16_000))
+            samples[index] = Float(0.1 * sin(2 * .pi * 440 * Double(index) / rate))
         }
         try file.write(from: pcm)
         writer = file
@@ -146,11 +147,11 @@ private struct SavingPeerCheck {
         }
         let reader = try AVAudioFile(forReading: result.audioURL)
         let format = reader.fileFormat
-        try require(format.streamDescription.pointee.mFormatID == kAudioFormatMPEG4AAC && format.sampleRate == 16_000
+        try require(format.streamDescription.pointee.mFormatID == kAudioFormatMPEG4AAC && format.sampleRate == 48_000
                     && format.channelCount == 1 && reader.length > 0, "Finalized audio format failed validation")
         try signal(host + "-finalized.json", ["sessionID": session.id.uuidString, "filename": result.filename,
                                              "sizeBytes": result.sizeBytes, "sha256": result.sha256,
-                                             "aac16kMono": true, "frames": reader.length])
+                                             "aacMono": true, "frames": reader.length])
         // Keep A alive until B reuses the lease, so process exit cannot explain release.
         if host == "A" { try await wait("B-finalized.json") }
     }

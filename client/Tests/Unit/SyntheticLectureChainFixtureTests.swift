@@ -50,7 +50,7 @@ final class SyntheticLectureChainFixtureTests: XCTestCase {
         XCTAssertEqual(marker.filename, finalized.filename)
         let reader = try AVAudioFile(forReading: finalized.audioURL)
         XCTAssertEqual(reader.fileFormat.streamDescription.pointee.mFormatID, kAudioFormatMPEG4AAC)
-        XCTAssertEqual(reader.fileFormat.sampleRate, 16_000); XCTAssertEqual(reader.fileFormat.channelCount, 1)
+        XCTAssertEqual(reader.fileFormat.sampleRate, 48_000); XCTAssertEqual(reader.fileFormat.channelCount, 1)
         let duration = Double(reader.length) / reader.processingFormat.sampleRate
         XCTAssertEqual(duration, 8, accuracy: 0.1)
         try encoder.encode(finalized).write(to: root.appendingPathComponent("finalized-capture.json"), options: .atomic)
@@ -63,7 +63,7 @@ final class SyntheticLectureChainFixtureTests: XCTestCase {
             "filename": finalized.filename, "size_bytes": bytes.count, "sha256": sha,
             "academic_class_id": academicID.uuidString, "capture_session_id": session.id.uuidString,
             "audio_path": finalized.audioURL.path, "ready_path": finalized.readyURL.path,
-            "codec": "AAC", "sample_rate": 16_000, "channels": 1, "bitrate_setting": 32_000,
+            "codec": "AAC", "sample_rate": 48_000, "channels": 1, "bitrate_setting": 96_000,
             "duration_seconds": duration, "fictional_transcript_text": expectedWords,
             "expected_cues": [["start": 0.5, "end": 3.5, "text": expectedWords, "speaker": "speaker_0"]],
             "question": "What does this fictional lecture say the purple comet invariant equals? Cite its exact lecture cue."]
@@ -83,11 +83,13 @@ private final class GeneratedAACSource: AudioRecording {
     init(outputURL: URL, settings: [String: Any]) throws {
         self.outputURL = outputURL
         let writer = try AVAudioFile(forWriting: outputURL, settings: settings)
-        guard let pcm = AVAudioPCMBuffer(pcmFormat: writer.processingFormat, frameCapacity: 128_000),
+        let rate = writer.processingFormat.sampleRate
+        let frames = AVAudioFrameCount(rate * 8)
+        guard let pcm = AVAudioPCMBuffer(pcmFormat: writer.processingFormat, frameCapacity: frames),
               let channel = pcm.floatChannelData?[0] else { throw FixtureError.allocation }
-        pcm.frameLength = 128_000
-        for index in 0..<128_000 {
-            let t = Double(index) / 16_000
+        pcm.frameLength = frames
+        for index in 0..<Int(frames) {
+            let t = Double(index) / rate
             let envelope = min(1, t * 10) * min(1, (8 - t) * 10)
             channel[index] = Float((sin(2 * .pi * 440 * t) + sin(2 * .pi * 660 * t)) * 0.05 * envelope)
         }

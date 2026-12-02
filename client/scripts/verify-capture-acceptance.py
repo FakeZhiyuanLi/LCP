@@ -91,10 +91,11 @@ def audit(run_id: str) -> dict:
             # Read only fixed format fields; do not copy the file path or arbitrary metadata.
             format_line = next((line.strip() for line in info.stdout.splitlines() if line.strip().startswith("Data format:")), "")
             format_valid = (info.returncode == 0 and re.search(r"\b1\s+ch\b", format_line) is not None
-                            and re.search(r"\b16000\s+Hz\b", format_line) is not None
+                            # 48 kHz for new recordings; 16 kHz for recordings made before build 108.
+                            and re.search(r"\b(48000|16000)\s+Hz\b", format_line) is not None
                             and "aac" in format_line.lower())
             result = {"host": event["host"], "sessionID": session, "filename": name, "sizeBytes": after.st_size,
-                      "sha256": actual, "markerMatchesActualBytes": marker_valid, "aac16kMono": format_valid,
+                      "sha256": actual, "markerMatchesActualBytes": marker_valid, "aacMono": format_valid,
                       "formatDescription": format_line, "passed": marker_valid and format_valid}
             results.append(result)
             if not result["passed"]:

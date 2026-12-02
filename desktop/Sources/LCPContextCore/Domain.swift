@@ -415,13 +415,34 @@ public struct TranscriptRevision: Codable, Equatable, Identifiable, Sendable {
     public var duration: Double
     /// When true every text passage refers to the full recording.
     public var usesRecordingTiming: Bool?
+    /// Seconds from the start that were transcribed when trailing silence was left out
+    /// (0 to this time); nil means the whole recording.
+    public var coveredDuration: Double?
+    /// True when a quiet recording was sent as a volume-normalized copy; nil in revisions made
+    /// before this was recorded, or by other paths.
+    public var volumeNormalized: Bool?
+    /// Why only `coveredDuration` was sent: `TranscriptCoverageReason` raw values. Nil in earlier
+    /// revisions, which were cut only for trailing silence.
+    public var coverageReason: String?
     public init(id: UUID = UUID(), recordingID: UUID, acceptedJobID: String, content: PayloadReference,
                 cues: [TranscriptCue], audioEvents: [TranscriptAudioEvent] = [], createdAt: Date = Date(), duration: Double = 0,
-                usesRecordingTiming: Bool? = nil) {
+                usesRecordingTiming: Bool? = nil, coveredDuration: Double? = nil, volumeNormalized: Bool? = nil,
+                coverageReason: String? = nil) {
         self.usesRecordingTiming = usesRecordingTiming
+        self.coveredDuration = coveredDuration
+        self.volumeNormalized = volumeNormalized
+        self.coverageReason = coverageReason
         self.id = id; self.recordingID = recordingID; self.acceptedJobID = acceptedJobID; self.content = content
         self.cues = cues; self.audioEvents = audioEvents; self.createdAt = createdAt; self.duration = duration
     }
+}
+
+/// Why a transcript covers only the start of its recording.
+public enum TranscriptCoverageReason: String, Codable, Sendable {
+    /// Long near-silence after the end of sound was left out.
+    case trailingSilence = "trailing_silence"
+    /// The user chose to send only up to the class's end time or a number of minutes.
+    case sendLimit = "send_limit"
 }
 
 public struct FeedGeneration: Codable, Equatable, Sendable {

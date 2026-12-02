@@ -35,6 +35,8 @@ public enum ElevenLabsTranscriptionError: LocalizedError, Equatable, Sendable {
     case emptyTranscript
     case http(Int)
     case network(Int)
+    /// ElevenLabs accepted the connection but sent nothing back in time (twice).
+    case timedOut
 
     public var errorDescription: String? {
         switch self {
@@ -62,6 +64,8 @@ public enum ElevenLabsTranscriptionError: LocalizedError, Equatable, Sendable {
             return "ElevenLabs returned HTTP \(status). Try again later."
         case .network:
             return "LCP could not reach ElevenLabs. Check the network and try again."
+        case .timedOut:
+            return "ElevenLabs took too long to answer. Long lectures can take several minutes; try again."
         }
     }
 }
@@ -76,12 +80,23 @@ public struct ElevenLabsTranscriptionClient: Sendable {
     public static let maximumAudioBytes: UInt64 = 512 * 1_024 * 1_024
     public static let maximumResponseBytes = 64 * 1_024 * 1_024
 
+    /// Short requests (key checks, transcript retrieval): idle and total limits.
+    public static let requestIdleTimeout: TimeInterval = 60
+    public static let requestResourceTimeout: TimeInterval = 900
+    /// A transcription upload: after the audio is sent, ElevenLabs sends nothing until the
+    /// transcript is ready, so the idle limit must cover its processing time.
+    public static let transcriptionIdleTimeout: TimeInterval = 600
+    /// Upload plus processing. A 2-hour lecture at 96 kbps is about 86 MB.
+    public static let transcriptionResourceTimeout: TimeInterval = 10_800
+
     private let apiKey: String
     private let endpoint: URL
     private let configuration: URLSessionConfiguration
+    private let uploadConfiguration: URLSessionConfiguration
+    private let retryDelay: Duration
 
     public init(apiKey: String, endpoint: URL = Self.defaultEndpoint,
-                configuration: URLSessionConfiguration = .ephemeral) throws {
+                configuration: URLSessionConfiguration = .ephemeral, retryDelay: Duration = .seconds(5)) throws {
         self.apiKey = try Self.validateAPIKey(apiKey)
         guard Self.isSupportedEndpoint(endpoint) else {
             throw ElevenLabsTranscriptionError.invalidResponse
@@ -94,9 +109,20 @@ public struct ElevenLabsTranscriptionClient: Sendable {
         copy.urlCache = nil
         copy.httpAdditionalHeaders = nil
         copy.requestCachePolicy = .reloadIgnoringLocalCacheData
-        copy.timeoutIntervalForRequest = 60
-        copy.timeoutIntervalForResource = 900
+        copy.timeoutIntervalForRequest = Self.requestIdleTimeout
+        copy.timeoutIntervalForResource = Self.requestResourceTimeout
         self.configuration = copy
+        let upload = copy.copy() as! URLSessionConfiguration
+        upload.timeoutIntervalForRequest = Self.transcriptionIdleTimeout
+        upload.timeoutIntervalForResource = Self.transcriptionResourceTimeout
+        uploadConfiguration = upload
+        self.retryDelay = retryDelay
+    }
+
+    /// One automatic retry, after a short pause, for a timeout or a dropped connection only.
+    /// HTTP responses (any status) are never retried: ElevenLabs answered.
+    static func isRetryable(_ code: URLError.Code) -> Bool {
+        [.timedOut, .networkConnectionLost].contains(code)
     }
 
     public static func validateAPIKey(_ value: String) throws -> String {
@@ -175,25 +201,38 @@ public struct ElevenLabsTranscriptionClient: Sendable {
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("\(try FileManager.default.attributesOfItem(atPath: multipart.path)[.size] as? NSNumber ?? 0)",
                          forHTTPHeaderField: "Content-Length")
+        request.timeoutInterval = Self.transcriptionIdleTimeout
 
-        let body: Data
-        let response: HTTPURLResponse
-        do {
-            let session = URLSession(configuration: configuration, delegate: RejectHTTPRedirects(), delegateQueue: nil)
-            defer { session.invalidateAndCancel() }
-            let result = try await session.upload(for: request, fromFile: multipart)
-            guard let http = result.1 as? HTTPURLResponse else {
-                throw ElevenLabsTranscriptionError.invalidResponse
+        var body = Data()
+        var response: HTTPURLResponse?
+        for attempt in 1...2 {
+            do {
+                let session = URLSession(configuration: uploadConfiguration, delegate: RejectHTTPRedirects(), delegateQueue: nil)
+                defer { session.invalidateAndCancel() }
+                let result = try await session.upload(for: request, fromFile: multipart)
+                guard let http = result.1 as? HTTPURLResponse else {
+                    throw ElevenLabsTranscriptionError.invalidResponse
+                }
+                body = result.0
+                response = http
+                break
+            } catch let error as ElevenLabsTranscriptionError {
+                throw error
+            } catch let error as URLError {
+                if error.code == .cancelled || Task.isCancelled { throw CancellationError() }
+                if attempt == 1, Self.isRetryable(error.code) {
+                    try await Task.sleep(for: retryDelay)
+                    continue
+                }
+                throw error.code == .timedOut ? ElevenLabsTranscriptionError.timedOut
+                    : ElevenLabsTranscriptionError.network(error.errorCode)
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                throw ElevenLabsTranscriptionError.network((error as NSError).code)
             }
-            body = result.0
-            response = http
-        } catch let error as ElevenLabsTranscriptionError {
-            throw error
-        } catch let error as URLError {
-            throw ElevenLabsTranscriptionError.network(error.errorCode)
-        } catch {
-            throw ElevenLabsTranscriptionError.network((error as NSError).code)
         }
+        guard let response else { throw ElevenLabsTranscriptionError.invalidResponse }
         if try Self.audioSize(audioURL) != size ||
             (expectedSHA256 != nil && (try Self.digest(audioURL, size: size)) != expectedSHA256) {
             throw ElevenLabsTranscriptionError.invalidAudio
@@ -214,7 +253,8 @@ public struct ElevenLabsTranscriptionClient: Sendable {
         } catch let error as ElevenLabsTranscriptionError {
             throw error
         } catch let error as URLError {
-            throw ElevenLabsTranscriptionError.network(error.errorCode)
+            throw error.code == .timedOut ? ElevenLabsTranscriptionError.timedOut
+                : ElevenLabsTranscriptionError.network(error.errorCode)
         } catch {
             throw ElevenLabsTranscriptionError.network((error as NSError).code)
         }
