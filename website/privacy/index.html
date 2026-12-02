@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Privacy notice — LCP Sync at lcp.betanine.dev</title>
+  <meta name="description" content="What the LCP Sync server at lcp.betanine.dev stores, who can read it, how long it is kept and how to delete it.">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#f6f2e9" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#191713" media="(prefers-color-scheme: dark)">
+  <link rel="canonical" href="https://lcp.betanine.dev/privacy/">
+  <link rel="icon" href="/assets/lcp-icon.png" type="image/png">
+  <link rel="apple-touch-icon" href="/assets/lcp-icon.png">
+  <link rel="stylesheet" href="/site.css?v=20261201">
+</head>
+<body>
+  <a class="skip-link" href="#content">Skip to content</a>
+
+  <header class="masthead">
+    <div class="page masthead-inner">
+      <a class="brand" href="/"><img src="/assets/lcp-mark.png" alt="" width="28" height="28"><span>LCP</span></a>
+      <nav aria-label="Main">
+        <ul role="list">
+          <li class="nav-wide"><a href="/#collect">How it works</a></li>
+          <li><a href="/#install">Install</a></li>
+          <li><a href="/privacy/" aria-current="page">Privacy</a></li>
+          <li><a href="https://github.com/FakeZhiyuanLi/LCP">GitHub</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <main id="content">
+    <section class="doc-title page sheet" aria-labelledby="title">
+      <p class="eyebrow">LCP Sync <span aria-hidden="true">·</span> lcp.betanine.dev</p>
+      <h1 id="title">Privacy notice</h1>
+      <p class="doc-meta">Last updated 1 December 2026</p>
+      <div class="summary">
+        <h2>In short</h2>
+        <ul>
+          <li>LCP Sync on this server is invite-only. One person, the operator, runs it and creates every invite.</li>
+          <li>Backups are encrypted on your Mac before they’re uploaded. The server, its operator and the server’s own snapshots can’t read them.</li>
+          <li>Sharing a class with an agent is optional. <strong>A shared class is readable by the operator, by other services on the same server, and by the agent’s provider.</strong></li>
+          <li>This website sets no cookies, runs no analytics and loads nothing from other sites.</li>
+        </ul>
+      </div>
+      <nav class="doc-toc" aria-labelledby="toc-title">
+        <h2 id="toc-title">On this page</h2>
+        <ol>
+          <li><a href="#scope">What this notice covers</a></li>
+          <li><a href="#backups">Encrypted backups</a></li>
+          <li><a href="#account">Your account</a></li>
+          <li><a href="#agents">Sharing classes with an agent</a></li>
+          <li><a href="#logs">Logs and rate limits</a></li>
+          <li><a href="#retention">How long data is kept</a></li>
+          <li><a href="#deletion">Deleting your data</a></li>
+          <li><a href="#contact">Questions and changes</a></li>
+        </ol>
+      </nav>
+    </section>
+
+    <section id="scope" class="doc-section page sheet" aria-labelledby="scope-title">
+      <span class="chapter-num" aria-hidden="true">1</span>
+      <h2 id="scope-title">What this notice covers</h2>
+      <p>This notice covers the LCP Sync server at lcp.betanine.dev: encrypted backups under <code>/api/sync/v1/</code>, sharing classes with agents under <code>/api/agent/v1/</code>, and this website.</p>
+      <p>LCP Desktop keeps your class library on your Mac. Nothing from it reaches this server unless you sign in to LCP Sync in the app. Services you connect in LCP yourself, such as Canvas, Google, ElevenLabs or a model provider, exchange data with your Mac directly under their own terms. That data doesn’t pass through this server.</p>
+    </section>
+
+    <section id="backups" class="doc-section page sheet" aria-labelledby="backups-title">
+      <span class="chapter-num" aria-hidden="true">2</span>
+      <h2 id="backups-title">Encrypted backups</h2>
+      <p>Once you sign in, LCP backs up each library’s transcripts and class information automatically: terms, courses, classes, recording details and transcript revisions. Your Mac encrypts all of it before upload, with a key protected by your password. The server stores the encrypted files and never decrypts them.</p>
+      <p>Audio, source materials such as readings and handouts, chat history, coursework, connections and credentials are not backed up.</p>
+      <h3>What the server can see</h3>
+      <ul>
+        <li>How many encrypted files each library has, their sizes, and their identifiers, which are SHA-256 digests of the encrypted bytes.</li>
+        <li>When each backup was made, and which files belong to it.</li>
+        <li>How much storage your account uses.</li>
+      </ul>
+      <h3>Who can decrypt it</h3>
+      <p>Only someone with your password or your recovery secret. The operator can’t, and neither can anyone who copies the server’s database or its snapshots. If you lose both your password and your recovery secret, nobody can recover your backups. If the operator resets your sign-in, you need your recovery secret to read your backups again.</p>
+    </section>
+
+    <section id="account" class="doc-section page sheet" aria-labelledby="account-title">
+      <span class="chapter-num" aria-hidden="true">3</span>
+      <h2 id="account-title">Your account</h2>
+      <p>For your account, the server stores:</p>
+      <ul>
+        <li>your username;</li>
+        <li>a salt and an Argon2id hash of a key your Mac derives from your password. Your password itself is never sent;</li>
+        <li>two encrypted copies of your data key, one opened by your password and one by your recovery secret;</li>
+        <li>for each Mac you sign in on, its computer name (for example “Alex’s MacBook Air”), when it signed in and when it was last used. Sign-in tokens are stored only as digests;</li>
+        <li>when the account was created, its storage use and its quota;</li>
+        <li>if the operator resets your sign-in, a note of how they checked that it was you.</li>
+      </ul>
+    </section>
+
+    <section id="agents" class="doc-section page sheet" aria-labelledby="agents-title">
+      <span class="chapter-num" aria-hidden="true">4</span>
+      <h2 id="agents-title">Sharing classes with an agent</h2>
+      <p>Agent access is off until you create a grant for a particular agent in LCP Desktop and choose its classes. Your Mac then uploads a readable copy of those classes, and only those:</p>
+      <ul>
+        <li>course code, class title, term, section and the instructor’s name;</li>
+        <li>for each recording, its filename as shown in LCP, when it was captured, its duration and whether it’s retired;</li>
+        <li>the transcripts.</li>
+      </ul>
+      <div class="callout">
+        <p><strong>A shared class is not end-to-end encrypted.</strong> It is readable by the operator, by other services that run on the same server, and by the agent’s provider, whose servers receive everything the agent reads. Classes you don’t share are never readable by the server.</p>
+      </div>
+      <p>The server keeps the transcript text of a share, not the file your Mac uploaded, and leaves shared text out of its snapshots. For each grant it records recent use: which tool was called, the outcome and the time, never queries or content. LCP Desktop shows you these records.</p>
+      <p>Agent tokens expire after 180 days. Revoking a grant, or asking to delete your account, removes its shared classes from the server at once.</p>
+    </section>
+
+    <section id="logs" class="doc-section page sheet" aria-labelledby="logs-title">
+      <span class="chapter-num" aria-hidden="true">5</span>
+      <h2 id="logs-title">Logs and rate limits</h2>
+      <ul>
+        <li><strong>API requests.</strong> The web server logs your IP address, the time, the request method, and the response status, size and duration. It doesn’t log the URL, headers or tokens.</li>
+        <li><strong>Website pages.</strong> The web server keeps a standard access log: IP address, time, the page requested, status, size, the referring page and your browser’s user agent.</li>
+        <li><strong>The LCP Sync service.</strong> It logs one line per request: the route pattern, your account ID, the status and the sizes. It never logs tokens, invite or reset codes, keys or backup identifiers.</li>
+        <li><strong>Rate limits.</strong> To slow down password guessing, the LCP Sync service keeps short-lived counters under keyed hashes of your username and network address prefix, not the raw values. The web server also limits request rates per network address, in memory only.</li>
+      </ul>
+    </section>
+
+    <section id="retention" class="doc-section page sheet" aria-labelledby="retention-title">
+      <span class="chapter-num" aria-hidden="true">6</span>
+      <h2 id="retention-title">How long data is kept</h2>
+      <ul>
+        <li><strong>Your account and backups:</strong> until you delete them.</li>
+        <li><strong>Agent usage records:</strong> 90 days.</li>
+        <li><strong>Web server logs:</strong> 14 days.</li>
+        <li><strong>LCP Sync service log lines:</strong> in the server’s system journal, which discards the oldest entries when it reaches its size limit.</li>
+        <li><strong>Rate-limit counters:</strong> cleared within about a day.</li>
+        <li><strong>Snapshots:</strong> each night the server writes a snapshot of its database and the encrypted backup files, leaving out shared class text and the server’s secret key. The server keeps its 3 newest snapshots, and a second machine the operator controls copies each one and keeps the 30 newest. Deleted data can therefore remain in snapshots for about a month.</li>
+      </ul>
+    </section>
+
+    <section id="deletion" class="doc-section page sheet" aria-labelledby="deletion-title">
+      <span class="chapter-num" aria-hidden="true">7</span>
+      <h2 id="deletion-title">Deleting your data</h2>
+      <p><strong>Your account.</strong> In LCP Desktop, open Settings → Sync, enter your username and password, and choose Delete Account…. Sign-ins stop and agent shares are removed at once. The account and its backups are deleted after a 7-day hold, during which you can ask the operator to cancel.</p>
+      <p><strong>An agent share.</strong> Revoke the grant in Settings → Agent Access. Its shared classes are removed at once.</p>
+      <p><strong>A single transcript.</strong> If you delete a transcript on your Mac, earlier backups of that library still contain it until those backups are expired or the library’s backups are deleted. The server supports both with your password, but LCP Desktop doesn’t offer them yet. Deleting your account removes everything.</p>
+    </section>
+
+    <section id="contact" class="doc-section page sheet" aria-labelledby="contact-title">
+      <span class="chapter-num" aria-hidden="true">8</span>
+      <h2 id="contact-title">Questions and changes</h2>
+      <p>Contact the operator the same way you received your invite. The operator can give you a copy of your account as stored, which stays encrypted, cancel a pending deletion, or reset your sign-in after checking that it’s you.</p>
+      <p>If this notice changes, the date at the top changes too. The source code of LCP Sync is public in the <a href="https://github.com/FakeZhiyuanLi/LCP/tree/main/sync">LCP repository</a>.</p>
+    </section>
+  </main>
+
+  <footer class="colophon">
+    <div class="page colophon-inner">
+      <a class="brand" href="/"><img src="/assets/lcp-mark.png" alt="" width="24" height="24"><span>LCP</span></a>
+      <nav aria-label="Project">
+        <ul role="list">
+          <li><a href="https://github.com/FakeZhiyuanLi/LCP">Source code</a></li>
+          <li><a href="https://github.com/FakeZhiyuanLi/LCP/releases">Releases</a></li>
+          <li><a href="/privacy/" aria-current="page">Privacy notice</a></li>
+          <li><a href="https://github.com/FakeZhiyuanLi/LCP/blob/main/LICENSE">MIT License</a></li>
+        </ul>
+      </nav>
+      <p class="colophon-note">Set in your Mac’s own typefaces. This site sets no cookies and loads nothing from other sites.</p>
+    </div>
+  </footer>
+</body>
+</html>
