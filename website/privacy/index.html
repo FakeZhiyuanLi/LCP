@@ -5,34 +5,34 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Privacy notice — LCP Sync at lcp.betanine.dev</title>
   <meta name="description" content="What the LCP Sync server at lcp.betanine.dev stores, who can read it, how long it is kept and how to delete it.">
-  <meta name="color-scheme" content="light dark">
-  <meta name="theme-color" content="#f6f2e9" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#191713" media="(prefers-color-scheme: dark)">
+  <meta name="color-scheme" content="light">
   <link rel="canonical" href="https://lcp.betanine.dev/privacy/">
   <link rel="icon" href="/assets/lcp-icon.png" type="image/png">
   <link rel="apple-touch-icon" href="/assets/lcp-icon.png">
-  <link rel="stylesheet" href="/site.css?v=20261201">
+  <link rel="stylesheet" href="/site.css?v=20261201-2">
 </head>
 <body>
   <a class="skip-link" href="#content">Skip to content</a>
 
-  <header class="masthead">
-    <div class="page masthead-inner">
-      <a class="brand" href="/"><img src="/assets/lcp-mark.png" alt="" width="28" height="28"><span>LCP</span></a>
+  <header class="page-top">
+    <div class="wrap topbar-inner">
+      <a class="brand brand-dark" href="/"><img src="/assets/lcp-mark.png" alt="" width="28" height="28"><span>LCP</span></a>
       <nav aria-label="Main">
         <ul role="list">
-          <li class="nav-wide"><a href="/#collect">How it works</a></li>
-          <li><a href="/#install">Install</a></li>
+          <li class="hide-sm"><a href="/#how">How it works</a></li>
+          <li><a href="/#faq">FAQ</a></li>
           <li><a href="/privacy/" aria-current="page">Privacy</a></li>
           <li><a href="https://github.com/FakeZhiyuanLi/LCP">GitHub</a></li>
         </ul>
       </nav>
+      <a class="pill pill-blue" href="/download">Download</a>
     </div>
   </header>
 
   <main id="content">
-    <section class="doc-title page sheet" aria-labelledby="title">
-      <p class="eyebrow">LCP Sync <span aria-hidden="true">·</span> lcp.betanine.dev</p>
+    <div class="doc wrap wrap-narrow">
+    <section aria-labelledby="title">
+      <p class="doc-eyebrow">LCP Sync <span aria-hidden="true">·</span> lcp.betanine.dev</p>
       <h1 id="title">Privacy notice</h1>
       <p class="doc-meta">Last updated 1 December 2026</p>
       <div class="summary">
@@ -44,7 +44,7 @@
           <li>This website sets no cookies, runs no analytics and loads nothing from other sites.</li>
         </ul>
       </div>
-      <nav class="doc-toc" aria-labelledby="toc-title">
+      <nav class="toc" aria-labelledby="toc-title">
         <h2 id="toc-title">On this page</h2>
         <ol>
           <li><a href="#scope">What this notice covers</a></li>
@@ -59,16 +59,14 @@
       </nav>
     </section>
 
-    <section id="scope" class="doc-section page sheet" aria-labelledby="scope-title">
-      <span class="chapter-num" aria-hidden="true">1</span>
-      <h2 id="scope-title">What this notice covers</h2>
+    <section id="scope" class="doc-section" aria-labelledby="scope-title">
+      <h2 id="scope-title"><span class="num">1.</span>What this notice covers</h2>
       <p>This notice covers the LCP Sync server at lcp.betanine.dev: encrypted backups under <code>/api/sync/v1/</code>, sharing classes with agents under <code>/api/agent/v1/</code>, and this website.</p>
       <p>LCP Desktop keeps your class library on your Mac. Nothing from it reaches this server unless you sign in to LCP Sync in the app. Services you connect in LCP yourself, such as Canvas, Google, ElevenLabs or a model provider, exchange data with your Mac directly under their own terms. That data doesn’t pass through this server.</p>
     </section>
 
-    <section id="backups" class="doc-section page sheet" aria-labelledby="backups-title">
-      <span class="chapter-num" aria-hidden="true">2</span>
-      <h2 id="backups-title">Encrypted backups</h2>
+    <section id="backups" class="doc-section" aria-labelledby="backups-title">
+      <h2 id="backups-title"><span class="num">2.</span>Encrypted backups</h2>
       <p>Once you sign in, LCP backs up each library’s transcripts and class information automatically: terms, courses, classes, recording details and transcript revisions. Your Mac encrypts all of it before upload, with a key protected by your password. The server stores the encrypted files and never decrypts them.</p>
       <p>Audio, source materials such as readings and handouts, chat history, coursework, connections and credentials are not backed up.</p>
       <h3>What the server can see</h3>
@@ -81,9 +79,8 @@
       <p>Only someone with your password or your recovery secret. The operator can’t, and neither can anyone who copies the server’s database or its snapshots. If you lose both your password and your recovery secret, nobody can recover your backups. If the operator resets your sign-in, you need your recovery secret to read your backups again.</p>
     </section>
 
-    <section id="account" class="doc-section page sheet" aria-labelledby="account-title">
-      <span class="chapter-num" aria-hidden="true">3</span>
-      <h2 id="account-title">Your account</h2>
+    <section id="account" class="doc-section" aria-labelledby="account-title">
+      <h2 id="account-title"><span class="num">3.</span>Your account</h2>
       <p>For your account, the server stores:</p>
       <ul>
         <li>your username;</li>
@@ -95,9 +92,8 @@
       </ul>
     </section>
 
-    <section id="agents" class="doc-section page sheet" aria-labelledby="agents-title">
-      <span class="chapter-num" aria-hidden="true">4</span>
-      <h2 id="agents-title">Sharing classes with an agent</h2>
+    <section id="agents" class="doc-section" aria-labelledby="agents-title">
+      <h2 id="agents-title"><span class="num">4.</span>Sharing classes with an agent</h2>
       <p>Agent access is off until you create a grant for a particular agent in LCP Desktop and choose its classes. Your Mac then uploads a readable copy of those classes, and only those:</p>
       <ul>
         <li>course code, class title, term, section and the instructor’s name;</li>
@@ -111,9 +107,8 @@
       <p>Agent tokens expire after 180 days. Revoking a grant, or asking to delete your account, removes its shared classes from the server at once.</p>
     </section>
 
-    <section id="logs" class="doc-section page sheet" aria-labelledby="logs-title">
-      <span class="chapter-num" aria-hidden="true">5</span>
-      <h2 id="logs-title">Logs and rate limits</h2>
+    <section id="logs" class="doc-section" aria-labelledby="logs-title">
+      <h2 id="logs-title"><span class="num">5.</span>Logs and rate limits</h2>
       <ul>
         <li><strong>API requests.</strong> The web server logs your IP address, the time, the request method, and the response status, size and duration. It doesn’t log the URL, headers or tokens.</li>
         <li><strong>Website pages.</strong> The web server keeps a standard access log: IP address, time, the page requested, status, size, the referring page and your browser’s user agent.</li>
@@ -122,9 +117,8 @@
       </ul>
     </section>
 
-    <section id="retention" class="doc-section page sheet" aria-labelledby="retention-title">
-      <span class="chapter-num" aria-hidden="true">6</span>
-      <h2 id="retention-title">How long data is kept</h2>
+    <section id="retention" class="doc-section" aria-labelledby="retention-title">
+      <h2 id="retention-title"><span class="num">6.</span>How long data is kept</h2>
       <ul>
         <li><strong>Your account and backups:</strong> until you delete them.</li>
         <li><strong>Agent usage records:</strong> 90 days.</li>
@@ -135,34 +129,33 @@
       </ul>
     </section>
 
-    <section id="deletion" class="doc-section page sheet" aria-labelledby="deletion-title">
-      <span class="chapter-num" aria-hidden="true">7</span>
-      <h2 id="deletion-title">Deleting your data</h2>
+    <section id="deletion" class="doc-section" aria-labelledby="deletion-title">
+      <h2 id="deletion-title"><span class="num">7.</span>Deleting your data</h2>
       <p><strong>Your account.</strong> In LCP Desktop, open Settings → Sync, enter your username and password, and choose Delete Account…. Sign-ins stop and agent shares are removed at once. The account and its backups are deleted after a 7-day hold, during which you can ask the operator to cancel.</p>
       <p><strong>An agent share.</strong> Revoke the grant in Settings → Agent Access. Its shared classes are removed at once.</p>
       <p><strong>A single transcript.</strong> If you delete a transcript on your Mac, earlier backups of that library still contain it until those backups are expired or the library’s backups are deleted. The server supports both with your password, but LCP Desktop doesn’t offer them yet. Deleting your account removes everything.</p>
     </section>
 
-    <section id="contact" class="doc-section page sheet" aria-labelledby="contact-title">
-      <span class="chapter-num" aria-hidden="true">8</span>
-      <h2 id="contact-title">Questions and changes</h2>
+    <section id="contact" class="doc-section" aria-labelledby="contact-title">
+      <h2 id="contact-title"><span class="num">8.</span>Questions and changes</h2>
       <p>Contact the operator the same way you received your invite. The operator can give you a copy of your account as stored, which stays encrypted, cancel a pending deletion, or reset your sign-in after checking that it’s you.</p>
       <p>If this notice changes, the date at the top changes too. The source code of LCP Sync is public in the <a href="https://github.com/FakeZhiyuanLi/LCP/tree/main/sync">LCP repository</a>.</p>
     </section>
+    </div>
   </main>
 
-  <footer class="colophon">
-    <div class="page colophon-inner">
-      <a class="brand" href="/"><img src="/assets/lcp-mark.png" alt="" width="24" height="24"><span>LCP</span></a>
+  <footer class="footer">
+    <div class="wrap footer-inner">
+      <a class="brand brand-dark" href="/"><img src="/assets/lcp-mark.png" alt="" width="24" height="24"><span>LCP</span></a>
       <nav aria-label="Project">
         <ul role="list">
-          <li><a href="https://github.com/FakeZhiyuanLi/LCP">Source code</a></li>
+          <li><a href="https://github.com/FakeZhiyuanLi/LCP">GitHub</a></li>
           <li><a href="https://github.com/FakeZhiyuanLi/LCP/releases">Releases</a></li>
           <li><a href="/privacy/" aria-current="page">Privacy notice</a></li>
           <li><a href="https://github.com/FakeZhiyuanLi/LCP/blob/main/LICENSE">MIT License</a></li>
         </ul>
       </nav>
-      <p class="colophon-note">Set in your Mac’s own typefaces. This site sets no cookies and loads nothing from other sites.</p>
+      <p class="footer-note">No cookies, analytics or third-party requests on this site.</p>
     </div>
   </footer>
 </body>
