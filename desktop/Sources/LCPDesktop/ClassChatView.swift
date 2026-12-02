@@ -14,6 +14,10 @@ struct ClassChatView: View {
     @State private var contextTask: Task<Void, Never>?
     @State private var showingContext = false
     @State private var transcriptLayout: TranscriptLayout?
+    /// Whether the transcript follows the newest text. The reader's intent, kept across layout
+    /// updates: a lazily re-measured transcript can briefly report a short height that looks like
+    /// "at the end" and must not pull a reader who scrolled up back down.
+    @State private var followsLatest = true
     @State private var alignedReplyID: UUID?
     @FocusState private var composerFocused: Bool
 
@@ -110,6 +114,7 @@ struct ClassChatView: View {
             if let generation = session.generation { generationStatus(generation).help(generation.phase.detail) }
             if transcriptLayout?.nearLatest == false, let latestReplyID {
                 Button("Jump to latest", systemImage: "arrow.down.to.line") {
+                    followsLatest = true
                     proxy.scrollTo(latestReplyID, anchor: .bottom)
                 }
                 .labelStyle(.iconOnly)
@@ -286,7 +291,10 @@ struct ClassChatView: View {
 
     private func messageList(_ proxy: ScrollViewProxy) -> some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 12) {
+            // Laid out eagerly: a lazy stack's estimated heights made ScrollViewProxy scrolls re-resolve
+            // after the reader had scrolled away, and briefly reported a short transcript that looked
+            // like "at the end". Threads are bounded (2,000 messages) and render as one column.
+            VStack(alignment: .leading, spacing: 12) {
                 if messages.isEmpty && !sending && unsavedReply == nil {
                     VStack(alignment: .leading, spacing: 9) {
                         Label(globalScope ? "Start your university conversation" : "Start your class conversation", systemImage: "sparkles")
@@ -328,15 +336,15 @@ struct ClassChatView: View {
             .modifier(ChatColumn())
             .onGeometryChange(for: TranscriptLayout.self) { geometry in
                 let height = geometry.size.height
-                let visibleEnd = geometry.bounds(of: .scrollView(axis: .vertical))?.maxY ?? height
-                return TranscriptLayout(height: height, visibleEnd: visibleEnd)
+                let visible = geometry.bounds(of: .scrollView(axis: .vertical))
+                return TranscriptLayout(height: height, visibleEnd: visible?.maxY ?? height, viewport: visible?.height ?? height)
             } action: { layout in
                 let previous = transcriptLayout
-                guard layout.height != previous?.height || layout.nearLatest != previous?.nearLatest else { return }
+                guard layout != previous else { return }
                 transcriptLayout = layout
-                // Follow the rendered reply while the reader is at the end, including large Markdown updates.
-                if let generation = session.generation, let previous, previous.nearLatest, layout.height > previous.height,
-                   layout.visibleEnd >= previous.height - TranscriptLayout.followDistance {
+                followsLatest = TranscriptLayout.followsLatest(after: previous, now: layout, following: followsLatest)
+                // Follow the rendered reply while the reader follows, including large Markdown updates.
+                if let generation = session.generation, followsLatest, let previous, layout.height > previous.height {
                     proxy.scrollTo(generation.id, anchor: .bottom)
                 }
             }
@@ -344,6 +352,7 @@ struct ClassChatView: View {
         .clipped()
         .task(id: latestReplyID) {
             guard let latestReplyID else { return }
+            followsLatest = true // a new reply starts followed
             if let generation = session.generation, (generation.update?.text ?? "").isEmpty {
                 alignedReplyID = latestReplyID
             }
@@ -642,11 +651,24 @@ private struct ChatDroppedFile: Transferable {
     }
 }
 
-private struct TranscriptLayout: Equatable {
+struct TranscriptLayout: Equatable {
     static let followDistance: CGFloat = 24
     let height: CGFloat
     let visibleEnd: CGFloat
+    var viewport: CGFloat = 0
     var nearLatest: Bool { height - visibleEnd <= Self.followDistance }
+    /// The transcript is taller than its view, so the reader's position means something.
+    var scrollable: Bool { height > viewport + Self.followDistance }
+
+    /// Following stops only when the reader moves up through scrollable content, and resumes
+    /// when the reader is back at the end. Height changes alone (a reply growing, or lazy
+    /// re-measuring that briefly reports a short transcript) never change it.
+    static func followsLatest(after previous: TranscriptLayout?, now: TranscriptLayout, following: Bool) -> Bool {
+        guard now.scrollable else { return following }
+        if now.nearLatest { return true }
+        if let previous, now.visibleEnd < previous.visibleEnd - 1 { return false }
+        return following
+    }
 }
 
 private struct ChatColumn: ViewModifier {
