@@ -177,3 +177,13 @@ def test_setup_enforces_the_agent_share_directory() -> None:
     assert create in text and enforce in text
     # Enforced on every run, after init could have created it.
     assert text.rindex(enforce) > text.index('lcp-sync" init')
+
+
+def test_setup_searches_nginx_through_symlinked_sites() -> None:
+    # Debian and Ubuntu enable sites with symlinks, and `grep -r` skips symlinks it
+    # meets while recursing; `grep -R` follows them.
+    text = (DEPLOY / "setup-vps.sh").read_text()
+    searches = [line for line in text.splitlines() if re.search(r"\bgrep\s+-\w*[rR]", line) and "/etc/nginx" in line]
+    assert searches, "setup-vps.sh no longer searches /etc/nginx"
+    for line in searches:
+        assert re.search(r"\bgrep\s+-\w*R", line), line

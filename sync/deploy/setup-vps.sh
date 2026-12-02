@@ -199,9 +199,9 @@ fi
 rm -rf "${BACKUP_DIR}"
 systemctl reload nginx
 DOMAIN_PATTERN="server_name[^;]*[[:space:]]${DOMAIN//./\\.}[[:space:];]"
-if ! grep -rqsE "${DOMAIN_PATTERN}" /etc/nginx/; then
+if ! grep -RqsE "${DOMAIN_PATTERN}" /etc/nginx/; then
     echo "   warning: no nginx server block names ${DOMAIN}"
-elif ! grep -rqs "include[[:space:]]*snippets/lcp-sync.conf" /etc/nginx/; then
+elif ! grep -Rqs "include[[:space:]]*snippets/lcp-sync.conf" /etc/nginx/; then
     echo "   add this line inside the HTTPS server block for ${DOMAIN}, then rerun this script:"
     echo "       include snippets/lcp-sync.conf;"
 fi
