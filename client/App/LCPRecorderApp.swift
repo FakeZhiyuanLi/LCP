@@ -30,10 +30,59 @@ struct LCPRecorderApp: App {
 
 @MainActor
 private final class RecorderApplicationDelegate: NSObject, NSApplicationDelegate {
-    let model = RecorderAppModel()
+    /// `--preview-confirmation <png>`: render the confirmation window from fictional data and exit.
+    /// It never creates the live capture coordinator, lease or staging folder.
+    static let previewOutput: String? = {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let index = arguments.firstIndex(of: "--preview-confirmation"), arguments.indices.contains(index + 1) else { return nil }
+        return arguments[index + 1]
+    }()
+
+    let model = RecorderAppModel(preview: RecorderApplicationDelegate.previewOutput != nil)
+    private let confirmation = RecorderConfirmationWindow()
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        if let output = Self.previewOutput {
+            confirmation.renderPreview(to: URL(fileURLWithPath: output),
+                                       dark: ProcessInfo.processInfo.arguments.contains("--preview-dark"))
+            return
+        }
+        model.onPendingChanged = { [weak self] pending in self?.showConfirmation(pending) }
+        model.recoverPendingRecordings()
+    }
+
+    func showConfirmation(_ pending: PendingCapture?) {
+        guard let pending, let capture = model.capture else { confirmation.close(); return }
+        confirmation.show(RecorderConfirmationView(
+            summary: PendingCaptureSummary(pending: pending, destinations: capture.destinations),
+            error: model.decisionError,
+            save: { [weak self] in self?.model.decide(.save) },
+            saveTo: { [weak self] destination in self?.model.decide(.saveTo(destination)) },
+            discard: { [weak self] in self?.model.decide(.discard) },
+            decideLater: { [weak self] in self?.confirmation.close() }))
+    }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        model.capture?.deferApplicationTermination() == true ? .terminateLater : .terminateNow
+        if model.capture?.needsDecisionBeforeQuit == true {
+            // Never quit silently with a recording unconfirmed; deciding later keeps it for next launch.
+            let alert = NSAlert()
+            alert.messageText = "A recording is waiting for you to save or discard it."
+            alert.informativeText = "If you quit now, LCP Recorder offers it again the next time it opens. Nothing is saved or discarded until you choose."
+            alert.addButton(withTitle: "Review Recording…")
+            alert.addButton(withTitle: "Quit and Decide Later")
+            alert.addButton(withTitle: "Cancel")
+            NSApp.activate(ignoringOtherApps: true)
+            switch alert.runModal() {
+            case .alertFirstButtonReturn:
+                showConfirmation(model.capture?.pendingDecision)
+                return .terminateCancel
+            case .alertSecondButtonReturn:
+                return .terminateNow
+            default:
+                return .terminateCancel
+            }
+        }
+        return model.capture?.deferApplicationTermination() == true ? .terminateLater : .terminateNow
     }
 }
 
@@ -65,8 +114,20 @@ private final class RecorderAppModel: ObservableObject {
         return availableClasses.contains { $0.courseCode == selectedCourse }
     }
 
-    init(classManifestStore: ClassManifestStore = ClassManifestStore()) {
+    enum Decision { case save, saveTo(CaptureDestination), discard }
+    /// The host shows or closes the confirmation window when a recording starts or stops waiting.
+    var onPendingChanged: ((PendingCapture?) -> Void)?
+    @Published private(set) var decisionError: String?
+    private var recovered: [PendingCapture] = []
+
+    init(classManifestStore: ClassManifestStore = ClassManifestStore(), preview: Bool = false) {
         availableClasses = []
+        guard !preview else {
+            capture = nil
+            recorder = nil
+            initializationError = "Preview"
+            return
+        }
 
         do {
             let live = CaptureConfiguration.live
@@ -74,6 +135,9 @@ private final class RecorderAppModel: ObservableObject {
                 stagingDirectory: live.stagingDirectory, catalogURL: classManifestStore.manifestURL,
                 leaseURL: live.leaseURL, legacyBundleURLs: live.legacyBundleURLs
             ))
+            // Stop closes the audio; the ready marker waits for Save, as in LCP Desktop.
+            capture.defersPublication = true
+            capture.pendingOwner = CaptureCoordinator.recorderOwner
             self.capture = capture
             self.recorder = capture.engine
             initializationError = nil
@@ -86,6 +150,44 @@ private final class RecorderAppModel: ObservableObject {
         refreshClasses()
         capture?.$statusMessage.sink { [weak self] in self?.manifestError = $0 }.store(in: &subscriptions)
         capture?.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &subscriptions)
+        capture?.$pendingDecision.removeDuplicates().dropFirst().sink { [weak self] pending in
+            guard let self else { return }
+            self.decisionError = nil
+            self.onPendingChanged?(pending)
+            if pending == nil { self.offerNextRecovered() }
+        }.store(in: &subscriptions)
+    }
+
+    /// Recordings this app stopped but never saved or discarded (it quit or crashed). Only the
+    /// recorder's own pending records: LCP Desktop offers its own.
+    func recoverPendingRecordings() {
+        guard let capture else { return }
+        recovered = capture.recoverablePendingCaptures()
+        offerNextRecovered()
+    }
+
+    private func offerNextRecovered() {
+        guard let capture, capture.pendingDecision == nil, capture.activeSession == nil, !recovered.isEmpty else { return }
+        let next = recovered.removeFirst()
+        do { try capture.resumePendingCapture(next) } catch { manifestError = error.localizedDescription }
+    }
+
+    func reviewPending() { onPendingChanged?(capture?.pendingDecision) }
+
+    func decide(_ decision: Decision) {
+        guard let capture else { return }
+        do {
+            switch decision {
+            case .save: try capture.savePendingCapture()
+            case .saveTo(let destination):
+                try capture.savePendingCapture(toDestinationID: destination.courseCode, academicClassID: nil,
+                                               expectedDriveFolderID: destination.driveFolderID)
+            case .discard: _ = try capture.discardPendingCapture()
+            }
+        } catch {
+            decisionError = error.localizedDescription
+            onPendingChanged?(capture.pendingDecision)
+        }
     }
 
     func start() {
@@ -273,6 +375,15 @@ private struct RecorderControls: View {
                 .disabled(!recorder.isRecording || recorder.isFinishing)
             }
 
+            if model.capture?.pendingDecision != nil {
+                HStack {
+                    Label("A recording is waiting to be saved", systemImage: "exclamationmark.bubble.fill")
+                        .font(.callout).foregroundStyle(.orange)
+                    Spacer(minLength: 4)
+                    Button("Review…", action: model.reviewPending)
+                }
+            }
+
             if let error = recorder.errorMessage ?? (panel == .recorder ? model.manifestError : nil) {
                 Text(error)
                     .font(.callout)
@@ -455,4 +566,124 @@ private struct QuitButton: View {
 private func elapsedTime(_ duration: TimeInterval) -> String {
     let seconds = Int(max(0, duration))
     return String(format: "%02d:%02d", seconds / 60, seconds % 60)
+}
+
+/// The stop confirmation, matching LCP Desktop's sheet as far as a menu bar app can.
+@MainActor
+private struct RecorderConfirmationView: View {
+    let summary: PendingCaptureSummary
+    let error: String?
+    let save: () -> Void
+    let saveTo: (CaptureDestination) -> Void
+    let discard: () -> Void
+    let decideLater: () -> Void
+    @State private var confirmDiscard = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 12) {
+                Image(systemName: "waveform.circle.fill").font(.system(size: 34)).foregroundStyle(.tint)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Save this recording?").font(.title3.weight(.semibold))
+                    Text("Check where it goes. Nothing is published until you choose.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
+            }
+            Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 7) {
+                GridRow { Text("Class").foregroundStyle(.secondary); Text(summary.destination).fontWeight(.medium) }
+                GridRow { Text("Started").foregroundStyle(.secondary); Text(summary.startedAt.formatted(date: .abbreviated, time: .shortened)) }
+                GridRow { Text("Length").foregroundStyle(.secondary); Text(summary.lengthLabel).monospacedDigit() }
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 8))
+            if !summary.warnings.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(summary.warnings, id: \.self) { warning in
+                        Label(warning, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                    }
+                    Text("If it was started by accident, discard it.").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            if let error {
+                Label(error, systemImage: "exclamationmark.circle").foregroundStyle(.red).font(.callout)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Divider()
+            HStack(spacing: 8) {
+                Menu("Save to Another Destination…") {
+                    ForEach(summary.otherDestinations) { destination in
+                        Button(destination.name) { saveTo(destination) }
+                    }
+                }
+                .disabled(summary.otherDestinations.isEmpty)
+                .fixedSize()
+                Spacer(minLength: 8)
+                Button("Save to \(summary.destination)", action: save)
+                    .keyboardShortcut(.defaultAction)
+                    .buttonStyle(.borderedProminent)
+                    .fixedSize()
+            }
+            HStack(spacing: 8) {
+                Button("Discard Recording…", role: .destructive) { confirmDiscard = true }.fixedSize()
+                Spacer(minLength: 8)
+                Button("Decide Later", action: decideLater).keyboardShortcut(.cancelAction).fixedSize()
+            }
+        }
+        .padding(20)
+        .frame(width: 560)
+        .confirmationDialog("Discard this recording?", isPresented: $confirmDiscard) {
+            Button("Move to Trash", role: .destructive, action: discard)
+            Button("Keep Recording", role: .cancel) {}
+        } message: {
+            Text("\(summary.filename) moves to the macOS Trash and is not published.")
+        }
+    }
+}
+
+/// The confirmation's own small window (the recorder has no Dock icon or main window).
+@MainActor
+private final class RecorderConfirmationWindow {
+    private var window: NSWindow?
+
+    func show(_ view: RecorderConfirmationView) {
+        let controller = NSHostingController(rootView: view)
+        if let window {
+            window.contentViewController = controller
+        } else {
+            let window = NSWindow(contentViewController: controller)
+            window.title = "LCP Recorder"
+            window.styleMask = [.titled, .closable]
+            window.isReleasedWhenClosed = false
+            window.level = .floating
+            window.center()
+            self.window = window
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        window?.makeKeyAndOrderFront(nil)
+    }
+
+    func close() { window?.orderOut(nil) }
+
+    /// Fictional data only: a 52-minute recording that was very quiet, for review screenshots.
+    func renderPreview(to output: URL, dark: Bool) {
+        NSApp.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        let session = CaptureSession(id: UUID(), academicClassID: nil,
+                                     destination: CaptureDestination(name: "FICT 46", courseCode: "FICT 46", driveFolderID: "fictional-folder"),
+                                     startedAt: Date().addingTimeInterval(-3_400), timeZoneIdentifier: TimeZone.current.identifier)
+        let pending = PendingCapture(session: session, filename: "FICT-46_fictional.m4a", sizeBytes: 1, sha256: String(repeating: "0", count: 64),
+                                     audioURL: URL(fileURLWithPath: "/dev/null"), duration: 3_172, peakLevelDBFS: -22,
+                                     averageLevelDBFS: -44, finalizedAt: Date())
+        let destinations = ["FICT 46", "FICT 52", "FICT 61"].map { CaptureDestination(name: $0, courseCode: $0, driveFolderID: "fictional") }
+        show(RecorderConfirmationView(summary: PendingCaptureSummary(pending: pending, destinations: destinations), error: nil,
+                                      save: {}, saveTo: { _ in }, discard: {}, decideLater: {}))
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+            defer { NSApp.terminate(nil) }
+            guard let view = self?.window?.contentView?.superview ?? self?.window?.contentView,
+                  let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+            view.cacheDisplay(in: view.bounds, to: bitmap)
+            try? bitmap.representation(using: .png, properties: [:])?.write(to: output, options: .atomic)
+            FileHandle.standardOutput.write(Data("LCP Recorder confirmation preview: \(output.path)\n".utf8))
+        }
+    }
 }

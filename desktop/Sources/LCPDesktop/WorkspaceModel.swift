@@ -78,6 +78,10 @@ final class WorkspaceModel: ObservableObject {
     var captureDiscardArmedFor: UUID?
     /// Deferred recordings found at launch, waiting their turn for the sheet.
     @Published var recoveredCaptures: [PendingCapture] = []
+    /// Whether the class search field has keyboard focus (⌘F sets it; Escape clears it).
+    @Published var classSearchFocused = false
+    /// The Refine Transcript Sections sheet over the workspace (from a lecture's ⋯ menu).
+    @Published var transcriptRefineScope: TranscriptRefineScope?
     /// Quit was requested with a recording unconfirmed; quit continues after the decision.
     @Published var quitAfterCaptureDecision = false
     var quitConfirmedWithPendingCapture = false
@@ -772,6 +776,9 @@ final class WorkspaceModel: ObservableObject {
     /// Synthetic previews only: show the "Very quiet" hint while recording.
     var previewQuietRecording = false
     @Published var previewRemoveRecordingID: UUID?
+    /// Synthetic previews only: the lecture to open in the Lectures tab.
+    var previewSelectedRecordingID: UUID?
+    var previewScrollToTranscript = false
     var autoTranscribeOverride: AutoTranscribeAvailability?
     /// The Transcribe Missing sheet for a class, and its run (which outlives the sheet).
     @Published var transcribeMissingClassID: UUID?

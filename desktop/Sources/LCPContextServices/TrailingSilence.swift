@@ -52,6 +52,12 @@ public enum TrailingSilenceDetector {
 
     /// Reads the audio once, computing one RMS level per second. Never modifies the file.
     public static func analyze(url: URL) throws -> TrailingSilenceAnalysis {
+        let (levels, duration) = try levels(url: url)
+        return analyze(levels: levels, duration: duration)
+    }
+
+    /// One RMS level (dBFS) per second of channel 0, and the file's duration. Never modifies the file.
+    static func levels(url: URL) throws -> (levels: [Float], duration: TimeInterval) {
         let file = try AVAudioFile(forReading: url)
         let format = file.processingFormat
         let framesPerWindow = AVAudioFrameCount(max(1, (format.sampleRate * window).rounded()))
@@ -76,7 +82,7 @@ public enum TrailingSilenceDetector {
             }
         }
         let duration = Double(file.length) / file.fileFormat.sampleRate
-        return analyze(levels: levels, duration: duration)
+        return (levels, duration)
     }
 
     /// The decision on per-second levels, calibrated to this recording rather than a fixed dBFS.

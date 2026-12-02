@@ -30,14 +30,14 @@ enum SettingsTab: String, CaseIterable, Hashable {
 
 enum SettingsSection: String, CaseIterable, Hashable {
     case library, backupAndRecovery, updates
-    case terms, canvasRefresh, lectureFeed
+    case terms, canvasRefresh, lectureFeed, transcriptSections
     case lcpSync, transcription
     case agentSharing
 
     var tab: SettingsTab {
         switch self {
         case .library, .backupAndRecovery, .updates: .general
-        case .terms, .canvasRefresh, .lectureFeed: .classes
+        case .terms, .canvasRefresh, .lectureFeed, .transcriptSections: .classes
         case .lcpSync, .transcription: .accounts
         case .agentSharing: .agents
         }
@@ -51,6 +51,7 @@ enum SettingsSection: String, CaseIterable, Hashable {
         case .terms: "Terms"
         case .canvasRefresh: "Canvas refresh"
         case .lectureFeed: "Lecture feed"
+        case .transcriptSections: "Transcript sections"
         case .lcpSync: "LCP Sync"
         case .transcription: "Transcription"
         case .agentSharing: "Share with a remote agent"
@@ -73,6 +74,7 @@ enum SettingsSection: String, CaseIterable, Hashable {
                               "Refresh Canvas Now", "Review Next Item", "How it works"]
         case .lectureFeed: ["Local Folder", "Producer", "Environment", "Exported", "Imported",
                             "Import Latest Synced Feed", "Clear Unpinned Transcript Cache…"]
+        case .transcriptSections: ["Refine Transcript Sections…"]
         case .lcpSync: ["Server", "Sign In", "Sign Up", "Reset Password", "Account", "Storage used", "Last backup",
                         "Back Up Now", "Back Up Anyway…", "Restore into a New Library…", "Sign Out", "Devices",
                         "Revoke…", "Change Password", "Delete Account…", "University accounts on Connections"]

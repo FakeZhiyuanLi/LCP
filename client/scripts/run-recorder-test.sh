@@ -59,15 +59,15 @@ cat > "$app_directory/Contents/Info.plist" <<'PLIST'
 </plist>
 PLIST
 
+# Every capture-library source, so a new file can't be left out of the harness.
+library_sources=()
+while IFS= read -r source; do library_sources+=("$source"); done < <(/usr/bin/find "$client_directory/Sources" -name '*.swift' | /usr/bin/sort)
+
 xcrun swiftc \
     -swift-version 5 \
     -target "${architecture}-apple-macosx14.0" \
     -parse-as-library \
-    "$client_directory/Sources/Audio/AudioConfig.swift" \
-    "$client_directory/Sources/Storage/IngestManager.swift" \
-    "$client_directory/Sources/Storage/RecordingManifest.swift" \
-    "$client_directory/Sources/Audio/AudioRecorder.swift" \
-    "$client_directory/Sources/Audio/MicrophoneCapture.swift" \
+    "${library_sources[@]}" \
     "$client_directory/Tests/Manual/RecorderTestApp.swift" \
     -o "$executable_directory/LCPRecorderTest"
 

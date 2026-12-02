@@ -211,10 +211,17 @@ public struct LocalLectureTranscription: Sendable {
             let cues: [TranscriptCue]
             let audio_events: [TranscriptAudioEvent]
             let uses_recording_timing: Bool
+            /// Build 112: where section times come from, the word timings (so sections can be
+            /// rebuilt without asking ElevenLabs again) and ElevenLabs' transcription ID.
+            let timing_source: String
+            let words: TranscriptWordList.Stored?
+            let transcription_id: String?
         }
         let payload = Payload(filename: recording.filename, size_bytes: recording.sizeBytes, sha256: recording.sha256,
                               accepted_job_id: job, cues: transcript.cues, audio_events: transcript.audioEvents,
-                              uses_recording_timing: transcript.usesRecordingTiming)
+                              uses_recording_timing: transcript.usesRecordingTiming, timing_source: transcript.timingSource,
+                              words: transcript.words.isEmpty ? nil : TranscriptWordList(transcript.words).stored,
+                              transcription_id: transcript.transcriptionID)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         let data = try encoder.encode(payload)
@@ -241,7 +248,8 @@ public struct LocalLectureTranscription: Sendable {
                                               duration: transcript.duration, usesRecordingTiming: transcript.usesRecordingTiming,
                                               coveredDuration: result.coveredDuration,
                                               volumeNormalized: result.volumeNormalized,
-                                              coverageReason: result.coverageReason?.rawValue)
+                                              coverageReason: result.coverageReason?.rawValue,
+                                              timingSource: transcript.timingSource)
                 state.transcriptRevisions.append(revision)
             }
             state.recordings[index].acceptedJobID = job

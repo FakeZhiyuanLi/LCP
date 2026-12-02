@@ -44,7 +44,10 @@ struct LectureLibraryView: View {
             if let selectedRecordingID, !visibleIDs.contains(selectedRecordingID) { self.selectedRecordingID = nil }
         }
         .task(id: recordings.map(\.id)) { await model.loadLectureDurations(recordings) }
-        .onAppear { if let id = model.previewRemoveRecordingID { selectedRecordingID = id; removing = id } }
+        .onAppear {
+            if let id = model.previewRemoveRecordingID { selectedRecordingID = id; removing = id }
+            else if let id = model.previewSelectedRecordingID { selectedRecordingID = id }
+        }
         .modifier(RemoveRecordingConfirmation(model: model, recordingID: $removing))
     }
 
@@ -105,6 +108,8 @@ private struct LectureActions: View {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(recording.filename, forType: .string)
         }
+        Button("Refine Transcript Sections…") { model.transcriptRefineScope = .lecture(recording.id) }
+            .disabled(!model.canRefineSections(recording.id))
         Divider()
         switch model.recordingRemoval(recording.id) {
         case .allowed:
@@ -158,8 +163,18 @@ private struct LectureDetailView: View {
         return revisions.first { $0.id == currentID }
     }
     var body: some View {
-        ScrollView {
-            detailContents.padding(16).frame(maxWidth: .infinity, alignment: .topLeading)
+        ScrollViewReader { proxy in
+            ScrollView {
+                detailContents.padding(16).frame(maxWidth: .infinity, alignment: .topLeading)
+            }
+            .task(id: recording.id) {
+                // Synthetic previews only: show the transcript sections once they are laid out.
+                guard model.previewScrollToTranscript else { return }
+                for _ in 0..<4 {
+                    try? await Task.sleep(for: .milliseconds(500))
+                    proxy.scrollTo("lcp-transcript", anchor: .top)
+                }
+            }
         }
         .onDisappear {
             audioLoadTask?.cancel()
@@ -259,6 +274,7 @@ private struct LectureDetailView: View {
                 if revisionID != nil { Text("Viewing an explicitly selected historical revision. Current processing facts may differ.").font(.caption).foregroundStyle(.orange) }
             }
             if let revision {
+                Color.clear.frame(height: 0).id("lcp-transcript")
                 if let coverage = LectureCoverage.text(for: revision) {
                     Label(coverage, systemImage: "scissors")
                         .font(.callout).foregroundStyle(.secondary)
@@ -268,9 +284,12 @@ private struct LectureDetailView: View {
                           systemImage: "speaker.wave.2")
                         .font(.callout).foregroundStyle(.secondary)
                 }
-                if revision.usesRecordingTiming == true {
-                    Label("Whole-recording transcript · Word timing unavailable", systemImage: "text.alignleft")
+                if let note = TranscriptTimingNote.text(for: revision) {
+                    Label(note, systemImage: revision.timingSource == "approximate" ? "clock.badge.questionmark" : "text.alignleft")
                         .font(.callout).foregroundStyle(.secondary)
+                        .help(revision.timingSource == "approximate"
+                              ? "LCP estimated these times on this Mac from where the recording has speech. They can be off by several seconds."
+                              : "Use Refine Transcript Sections… in the ⋯ menu to split it into sentence sections.")
                 }
                 LazyVStack(alignment: .leading, spacing: 16) {
                     ForEach(Array(revision.cues.enumerated()), id: \.offset) { index, cue in

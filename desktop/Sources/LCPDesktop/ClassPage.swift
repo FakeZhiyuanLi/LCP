@@ -25,6 +25,15 @@ extension WorkspaceModel {
         resetSearchResults()
     }
 
+    /// ⌘F: focus the class search field.
+    func focusClassSearch() { classSearchFocused = true }
+
+    /// Escape in the field: clear the search, return to the tab underneath, and leave the field.
+    func escapeClassSearch() {
+        clearClassSearch()
+        classSearchFocused = false
+    }
+
     func resetSearchResults() {
         searchResults = []; searchHasRun = false; searchOmissions = []
         searchTotal = 0; searchOffset = 0; searchNextOffset = nil

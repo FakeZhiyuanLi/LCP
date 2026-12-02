@@ -64,7 +64,9 @@ While recording, the menu bar icon changes from `mic.fill` to
 `record.circle.fill` and shows a live `MM:SS` counter. You may close the menu
 while recording; the capture continues in the background. Stop the recording
 from the menu when class ends. After the encoder flushes and closes the
-AAC file, the app writes both files to `~/Lectures/Incoming`:
+AAC file, a confirmation window asks whether to save it (to the class, or to another
+current destination), discard it to the Trash, or decide later. Saving writes both
+files to `~/Lectures/Incoming`:
 
 * `<COURSE>_<YYYY-MM-DD_HHmm>.m4a`
 * `<COURSE>_<YYYY-MM-DD_HHmm>.m4a.ready.json`

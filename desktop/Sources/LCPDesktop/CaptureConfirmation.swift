@@ -7,9 +7,9 @@ import LCPContextCore
 struct CaptureConfirmationContent: Equatable {
     enum Action: Equatable { case save, saveToAnotherClass, discard, decideLater, quitAndDecideLater }
 
-    static let shortRecordingSeconds: TimeInterval = 60
+    static let shortRecordingSeconds = PendingCapture.shortRecordingSeconds
     /// Uses the levels the recorder already measured; no extra analysis.
-    static let quietPeakDBFS: Float = -50
+    static let quietPeakDBFS = PendingCapture.quietPeakDBFS
 
     let classLabel: String
     let destination: String
@@ -39,14 +39,8 @@ struct CaptureConfirmationContent: Equatable {
         durationLabel = seconds >= 3600
             ? String(format: "%d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
             : String(format: "%d:%02d", seconds / 60, seconds % 60)
-        var warnings: [String] = []
-        if pending.duration < Self.shortRecordingSeconds { warnings.append("This recording is shorter than a minute.") }
-        if let peak = pending.peakLevelDBFS, peak < Self.quietPeakDBFS {
-            warnings.append("Almost no sound was detected.")
-        } else if pending.isVeryQuiet {
-            warnings.append(QuietRecordingNotice.saveWarning)
-        }
-        self.warnings = warnings
+        // Shared with the standalone recorder's confirmation.
+        warnings = pending.warnings
     }
 }
 

@@ -152,8 +152,17 @@ audio moves to the macOS Trash and no marker is written). There is no automatic 
 or discard. If the process exits first, the operating system releases the lock and the
 recording stays unpublished; a pending record written beside the lock, only after the
 audio is closed and hashed, lets LCP offer it again at the next launch. LCP never
-claims an audio file without that record. The standalone recorder publishes on stop
-as before.
+claims an audio file without that record. The standalone menu bar recorder works the
+same way (since build 111): stopping opens its own confirmation window (Save, Save to
+Another Destination…, Discard Recording…, Decide Later), it offers its pending recordings
+again at launch, and it asks before quitting while one waits.
+
+Pending records name the app that created them (`owner`: `org.lcp.Desktop` or
+`dev.lcp.Recorder`), and each app offers and resumes only its own. LCP Desktop's records
+stay version 1, and a record without an owner (written by Desktop builds 102–110) is
+Desktop's. The recorder writes version 2, which Desktop builds before 111 never read, so
+no version of either app claims the other's recording. The lease and the ready marker
+are unchanged.
 
 New recordings, from LCP Desktop and the standalone recorder, are AAC-LC in M4A at
 48 kHz, mono, 96 kbps, high encoder quality (about 43 MB per hour). Recordings made
@@ -173,6 +182,33 @@ re-hashed. The transcript revision records the covered duration and whether the
 volume was normalized. Incompatible installed
 or running recorder versions block desktop capture. Build a compatible recorder,
 keep original inactive for cold rollback; never interrupt a live recording.
+
+Transcripts from ElevenLabs are split into sentence-level sections (since build 112): a
+new section starts at sentence-ending punctuation, a speaker change, a pause of more than
+1.5 s, or after 30 s or 80 words. Small timing faults in a response (overlapping speakers,
+zero-length or untimed words, ends past the audio) are repaired instead of discarding all
+timing; only when most words have no usable timing, or the words cover less than 90% of
+the response text, does a transcript fall back to whole-recording text. The transcript
+payload keeps its `schema_version` 1 and adds `timing_source` (`words`, `approximate` or
+`recording`), a compact word list (`words`: speaker table plus start, length in
+milliseconds, speaker index and text per word, about 0.2 MB per hour) and ElevenLabs'
+`transcription_id` when the response has one. Readers ignore keys they don't know.
+
+Refine Transcript Sections… turns a whole-recording transcript into sentence sections with
+approximate times, using only the verified recording on this Mac: it finds the speech
+regions from one-second loudness levels and spreads the sentences across the speech time by
+word count. Each refinement adds a new revision with the same text, `timing_source`
+`approximate`, and `refined_from_revision_id` in its payload, and makes it current; the old
+revision is kept and its citations still resolve. Since build 113 the speech is measured on
+the volume-normalized signal, only within the transcript's covered span (0 to
+`coveredDuration` when set); if the detected speech is implausible for the word count
+(outside 1.5–4 words a second) the sentences spread from the first to the last detected
+sound; one- and two-word sentences join a neighbour; and each section is kept within
+1.2–4.5 words a second and at least a second long. Approximate revisions record
+`alignment_version` (payload) / `alignmentVersion` (revision). A transcript refined by the
+current version is left alone; one refined by an older version (build 112's has none) is
+refined again from its original whole-recording text, adding another revision and keeping
+every earlier one. A transcript that can't be placed is skipped with a reason.
 
 ## Over-the-air updates
 

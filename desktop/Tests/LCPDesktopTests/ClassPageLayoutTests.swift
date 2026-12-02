@@ -280,16 +280,47 @@ final class ClassPageLayoutTests: XCTestCase {
             model.selectClassSection(section)
             try await waitFor("\(section.rawValue) tab with the class header") {
                 let views = self.viewSummary(in: content)
+                // Class search covers material titles and filenames; there is no separate filter.
                 return views.contains("field:Search class") && views.first { $0.hasPrefix("popup:") } == "popup:"
-                    && views.contains("field:Filter materials") == (section == .materials)
+                    && !views.contains("field:Filter materials")
+                    && views.filter { $0 == "field:Search class" }.count == 1
             }
         }
         model.selectClassSection(.materials)
-        try await waitFor("materials filter") { self.viewSummary(in: content).contains("field:Filter materials") }
         model.searchText = "fictional"
-        try await waitFor("search replaces the tab") { !self.viewSummary(in: content).contains("field:Filter materials") }
+        try await waitFor("search replaces the tab") { model.classPageContent == .search }
         model.clearClassSearch()
-        try await waitFor("back on Materials") { self.viewSummary(in: content).contains("field:Filter materials") }
+        try await waitFor("back on Materials") { model.classPageContent == .section(.materials) }
+    }
+
+    // MARK: Hosted class search keys
+
+    func testCommandFFocusesTheSearchFieldAndEscapeClearsIt() async throws {
+        _ = NSApplication.shared
+        let (model, logic, _) = try makeModel()
+        model.selection = .classDetail(logic.id)
+        model.selectClassSection(.notes)
+        let window = NSWindow(contentViewController: NSHostingController(rootView: ClassSearchField(model: model, classLabel: logic.shortLabel)
+            .frame(width: 320, height: 40)))
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.makeKeyAndOrderFront(nil)
+        try await Task.sleep(for: .milliseconds(100))
+
+        let commandF = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0,
+            windowNumber: window.windowNumber, context: nil, characters: "f", charactersIgnoringModifiers: "f", isARepeat: false, keyCode: 3))
+        XCTAssertTrue(window.performKeyEquivalent(with: commandF), "⌘F is handled by the class search field")
+        try await waitFor("⌘F focuses Search class") {
+            model.classSearchFocused && (window.firstResponder as? NSTextView)?.isFieldEditor == true
+        }
+
+        model.searchText = "fictional"
+        XCTAssertEqual(model.classPageContent, .search)
+        let escape = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+            windowNumber: window.windowNumber, context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53))
+        window.sendEvent(escape)
+        try await waitFor("Escape clears the search") { model.searchText.isEmpty && !model.classSearchFocused }
+        XCTAssertEqual(model.classPageContent, .section(.notes), "Escape returns to the tab underneath")
     }
 
     private func viewSummary(in view: NSView) -> [String] {

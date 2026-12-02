@@ -67,8 +67,10 @@ final class ElevenLabsTranscriptionClientTests: XCTestCase {
                                                  expectedSHA256: SHA256.hash(data: audio).map { String(format: "%02x", $0) }.joined())
 
         XCTAssertEqual(result.languageCode, "en")
-        XCTAssertEqual(result.cues.map(\.text), ["Hello", "world"])
-        XCTAssertEqual(result.cues.map(\.speaker), ["speaker_0", "speaker_0"])
+        // Build 112: words are grouped into sentence-level sections; the words are kept too.
+        XCTAssertEqual(result.cues.map(\.text), ["Hello world"])
+        XCTAssertEqual(result.cues.map(\.speaker), ["speaker_0"])
+        XCTAssertEqual(result.words.map(\.text), ["Hello", "world"])
         XCTAssertEqual(result.audioEvents.map(\.text), ["door closes"])
         XCTAssertEqual(result.duration, 2.5)
         XCTAssertEqual(ElevenLabsFixtureProtocol.apiKey, "fixture-key")

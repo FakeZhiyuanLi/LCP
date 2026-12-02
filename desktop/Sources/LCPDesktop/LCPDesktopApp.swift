@@ -391,6 +391,16 @@ extension WorkspaceModel {
                     startTranscribeMissing(ids)
                 }
             }
+            // `--preview-transcript sections|approximate`: a fictional transcribed lecture, opened.
+            if let index = arguments.firstIndex(of: "--preview-transcript"), arguments.indices.contains(index + 1) {
+                previewSelectedRecordingID = try? seedSyntheticTranscript(for: course, approximate: arguments[index + 1] == "approximate")
+                previewScrollToTranscript = true
+            }
+            // `--preview-refine`: two fictional whole-recording transcripts with synthetic audio, and the sheet.
+            if arguments.contains("--preview-refine") {
+                for days in [9, 16] { _ = try? seedSyntheticTranscript(for: course, approximate: false, wholeRecording: true, daysAgo: days) }
+                transcriptRefineScope = .all
+            }
             if arguments.contains("--preview-transcribe-missing") { transcribeMissingClassID = course.id }
             if arguments.contains("--preview-remove-recording"), let target = seeded.dropFirst().first { previewRemoveRecordingID = target }
             // `--preview-remove-inbox-recording`: a 12-second clip in a synthetic inbox folder inside
@@ -432,6 +442,15 @@ extension WorkspaceModel {
         case "record":
             if let course = classes.first { showClassSection(.materials, for: course.id) }
             previewShowsRecordPopover = true
+        case "materials":
+            if let course = classes.first { showClassSection(.materials, for: course.id) }
+        case "search":
+            // A fictional material that matches only by filename (no extracted text) and a
+            // fictional transcribed lecture whose text matches.
+            guard let course = classes.first else { break }
+            try? seedSyntheticSearchSources(for: course)
+            showClassSection(.materials, for: course.id)
+            searchText = "heaps"
         default:
             break
         }
@@ -466,6 +485,97 @@ extension WorkspaceModel {
             ids.append(recording.id)
         }
         return ids
+    }
+
+    /// Synthetic previews only: a fictional transcribed lecture. Sentence sections (word timing or
+    /// approximate) or one whole-recording passage over synthetic audio (for Refine).
+    func seedSyntheticTranscript(for course: ClassEnrollment, approximate: Bool, wholeRecording: Bool = false, daysAgo: Int = 2) throws -> UUID {
+        guard allowsSyntheticDiagnostics, let repository else { throw DesktopUIError.message("Synthetic previews only.") }
+        let sentences = [
+            "Good afternoon, everyone, and welcome back.",
+            "Today we finish binary heaps and start priority queues.",
+            "Remember that a heap is a complete binary tree stored in an array.",
+            "Every parent is no larger than its children, so the smallest key sits at the root.",
+            "Is the midterm going to cover heapify?",
+            "Yes, building a heap bottom-up is on the midterm, and it takes linear time.",
+            "To insert, we place the new key in the next free slot and sift it up.",
+            "To remove the minimum, we move the last leaf to the root and sift it down.",
+            "Both operations take logarithmic time because the tree stays balanced.",
+            "Next week we use a heap to schedule the fictional print jobs from lab three.",
+        ]
+        let start = Calendar(identifier: .gregorian).date(byAdding: .day, value: -daysAgo, to: Date()) ?? Date()
+        let folder = rootURL.appendingPathComponent("Recordings/\(course.id.uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let name = "\(course.shortLabel.replacingOccurrences(of: " ", with: "-"))_\(Self.previewStamp(start))_\(UUID().uuidString).caf"
+        let url = folder.appendingPathComponent(name)
+        try Self.writeSyntheticLecture(to: url, soundMinutes: 2, silenceMinutes: 0)
+        let data = try Data(contentsOf: url)
+        let duration = 4_920.0
+        var recording = LectureRecording(classID: course.id, filename: name, sizeBytes: UInt64(data.count),
+                                         sha256: SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined(), capturedAt: start,
+                                         timeZoneID: TimeZone.current.identifier, acceptedJobID: "local-elevenlabs-fictional-\(daysAgo)",
+                                         status: LectureStatusFacts(finalizedLocally: "yes", transcriptAvailable: "available"),
+                                         localAudioPath: url.path)
+        var cues: [TranscriptCue] = []
+        if wholeRecording {
+            cues = [TranscriptCue(start: 0, end: 120, text: sentences.joined(separator: " "))]
+        } else {
+            var time = 3.0
+            for (index, sentence) in sentences.enumerated() {
+                let length = Double(sentence.split(separator: " ").count) * (approximate ? 0.5 : 0.42)
+                cues.append(TranscriptCue(start: time, end: time + length, text: sentence,
+                                          speaker: approximate ? nil : (index == 4 ? "speaker_1" : "speaker_0")))
+                time += length + (index == 3 ? 2.4 : 0.6)
+            }
+        }
+        let timing = wholeRecording ? "recording" : (approximate ? "approximate" : "words")
+        let raw: [String: Any] = ["schema_version": 1, "filename": name, "size_bytes": data.count, "sha256": recording.sha256,
+                                  "accepted_job_id": recording.acceptedJobID ?? "", "timing_source": timing,
+                                  "uses_recording_timing": wholeRecording, "audio_events": [] as [Any],
+                                  "cues": cues.map { cue -> [String: Any] in
+                                      var item: [String: Any] = ["start": cue.start, "end": cue.end, "text": cue.text]
+                                      if let speaker = cue.speaker { item["speaker"] = speaker }
+                                      return item }]
+        let payload = try repository.storePayload(JSONSerialization.data(withJSONObject: raw, options: [.sortedKeys]), mediaType: "application/vnd.lcp.transcript+json")
+        let revision = TranscriptRevision(recordingID: recording.id, acceptedJobID: recording.acceptedJobID ?? "", content: payload, cues: cues,
+                                          duration: wholeRecording ? 120 : duration, usesRecordingTiming: wholeRecording, timingSource: timing)
+        recording.currentTranscriptRevisionID = revision.id
+        let final = recording
+        try repository.update { $0.recordings.append(final); $0.transcriptRevisions.append(revision) }
+        refresh()
+        lectureDurations[recording.id] = wholeRecording ? 120 : duration
+        return recording.id
+    }
+
+    /// Synthetic previews only: sources for a class search that finds "heaps".
+    func seedSyntheticSearchSources(for course: ClassEnrollment) throws {
+        guard allowsSyntheticDiagnostics, let repository else { return }
+        let original = try repository.storePayload(Data("%PDF-1.4 fictional scanned handout".utf8), mediaType: "application/pdf")
+        var material = SourceMaterial(classID: course.id, title: "Week 6 Handout", kind: "document", origin: "imported")
+        let revision = MaterialRevision(materialID: material.id, original: original, extractionState: "unsupported",
+                                        originalFilename: "Fictional_Heaps_Handout_scan.pdf")
+        material.currentRevisionID = revision.id
+        let start = Calendar(identifier: .gregorian).date(byAdding: .day, value: -8, to: Date()) ?? Date()
+        let stamp = Self.previewStamp(start)
+        var recording = LectureRecording(classID: course.id, filename: "\(course.shortLabel.replacingOccurrences(of: " ", with: "-"))_\(stamp)_\(UUID().uuidString).m4a",
+                                         sizeBytes: 123, sha256: String(repeating: "b", count: 64), capturedAt: start,
+                                         timeZoneID: TimeZone.current.identifier, acceptedJobID: "local-elevenlabs-fictional",
+                                         status: LectureStatusFacts(transcriptAvailable: "available"))
+        let cues = [TranscriptCue(start: 754, end: 768, text: "So a binary heap keeps the smallest key at the root, and every parent is no larger than its children. That's why heaps make a good priority queue for the fictional scheduling example we started last week."),
+                    TranscriptCue(start: 1_810, end: 1_822, text: "For the quiz, practise building heaps bottom-up: it takes linear time, not n log n.")]
+        let raw: [String: Any] = ["schema_version": 1, "filename": recording.filename, "size_bytes": 123, "sha256": recording.sha256,
+                                  "accepted_job_id": "local-elevenlabs-fictional",
+                                  "cues": cues.map { ["start": $0.start, "end": $0.end, "text": $0.text] }]
+        let payload = try repository.storePayload(JSONSerialization.data(withJSONObject: raw, options: [.sortedKeys]), mediaType: "application/json")
+        let transcript = TranscriptRevision(recordingID: recording.id, acceptedJobID: "local-elevenlabs-fictional", content: payload,
+                                            cues: cues, duration: 4_800)
+        recording.currentTranscriptRevisionID = transcript.id
+        let final = recording, finalMaterial = material
+        try repository.update {
+            $0.materials.append(finalMaterial); $0.materialRevisions.append(revision)
+            $0.recordings.append(final); $0.transcriptRevisions.append(transcript)
+        }
+        refresh()
     }
 
     /// Synthetic previews only: a short fictional clip with its ready marker in the (synthetic) inbox folder.

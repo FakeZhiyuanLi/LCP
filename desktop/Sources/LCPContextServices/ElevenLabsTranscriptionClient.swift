@@ -10,14 +10,24 @@ public struct ElevenLabsTranscriptionResult: Equatable, Sendable {
     public let duration: Double
     public let cues: [TranscriptCue]
     public let audioEvents: [TranscriptAudioEvent]
+    /// Every spoken word with its (repaired) timing; empty for whole-recording text.
+    public let words: [TranscriptWord]
+    /// ElevenLabs' own ID for this transcription, when the response has one.
+    public let transcriptionID: String?
+    /// "words", "approximate" or "recording" (see `TranscriptRevision.timingSource`).
+    public let timingSource: String
 
     public init(languageCode: String, duration: Double, cues: [TranscriptCue],
-                audioEvents: [TranscriptAudioEvent] = [], usesRecordingTiming: Bool = false) {
+                audioEvents: [TranscriptAudioEvent] = [], usesRecordingTiming: Bool = false,
+                words: [TranscriptWord] = [], transcriptionID: String? = nil, timingSource: String? = nil) {
         self.usesRecordingTiming = usesRecordingTiming
         self.languageCode = languageCode
         self.duration = duration
         self.cues = cues
         self.audioEvents = audioEvents
+        self.words = words
+        self.transcriptionID = transcriptionID
+        self.timingSource = timingSource ?? (usesRecordingTiming ? "recording" : "words")
     }
 }
 

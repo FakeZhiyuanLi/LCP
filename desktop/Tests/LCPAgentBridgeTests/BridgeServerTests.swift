@@ -487,6 +487,49 @@ final class BridgeServerTests: XCTestCase {
         XCTAssertEqual(call("list_chat_attachments", classArg)?.object?["result"]?.object?["isError"], .bool(true))
     }
 
+    /// Sentence-level transcripts (build 112) have hundreds of small cues. Search pages through
+    /// all of them with next_offset, and each citation resolves to its own cue.
+    @MainActor
+    func testSearchPagesThroughATranscriptWithManySmallCues() throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let count = 1_500
+        var recording = LectureRecording(classID: fixture.classID, filename: "sentences.m4a", sizeBytes: 123,
+            sha256: String(repeating: "b", count: 64), capturedAt: Date(), acceptedJobID: "fictional-sentences",
+            status: LectureStatusFacts(transcriptAvailable: "available"))
+        let cues = (0..<count).map { TranscriptCue(start: Double($0) * 2.4, end: Double($0) * 2.4 + 2.2,
+                                                   text: "Sentence \($0) says the fictional heap keeps its smallest key at the root.") }
+        let raw: [String: Any] = ["schema_version": 1, "filename": recording.filename, "size_bytes": 123, "sha256": recording.sha256,
+                                  "accepted_job_id": "fictional-sentences", "timing_source": "words",
+                                  "cues": cues.map { ["start": $0.start, "end": $0.end, "text": $0.text] }]
+        let payload = try fixture.repository.storePayload(JSONSerialization.data(withJSONObject: raw, options: [.sortedKeys]),
+                                                          mediaType: "application/json")
+        let revision = TranscriptRevision(recordingID: recording.id, acceptedJobID: "fictional-sentences", content: payload,
+                                          cues: cues, duration: Double(count) * 2.4, timingSource: "words")
+        recording.currentTranscriptRevisionID = revision.id
+        let final = recording
+        try fixture.repository.update { $0.recordings.append(final); $0.transcriptRevisions.append(revision) }
+
+        let server = BridgeServer(repository: fixture.repository, grantID: fixture.grant.id)
+        _ = server.handle(request(1, "initialize", ["protocolVersion": .string("2024-11-05")]))
+        var urls: [String] = []
+        var offset = 0
+        var id = 2
+        while true {
+            let page = try resultText(server.handle(request(id, "tools/call", ["name": .string("search_class_context"), "arguments": .object([
+                "class_ids": .array([.string(fixture.classID.uuidString)]), "query": .string("smallest"),
+                "limit": .number(50), "offset": .number(Double(offset))])])))
+            id += 1
+            urls += page.object?["results"]?.array?.compactMap { $0.object?["citation_url"]?.string } ?? []
+            guard case .number(let next)? = page.object?["nextOffset"] else { break }
+            offset = Int(next)
+        }
+        XCTAssertEqual(Set(urls).count, count, "Every cue is reachable through paging")
+        let passage = try resultText(server.handle(request(id, "tools/call", ["name": .string("resolve_citation"),
+            "arguments": .object(["citation_url": .string(try XCTUnwrap(urls.last))])])))
+        XCTAssertTrue(passage.object?["text"]?.string?.contains("smallest key") == true)
+    }
+
     private func request(_ id:Int,_ method:String,_ params:[String:JSONValue]=[:])->JSONValue {
         .object(["jsonrpc":.string("2.0"),"id":.number(Double(id)),"method":.string(method),"params":.object(params)])
     }

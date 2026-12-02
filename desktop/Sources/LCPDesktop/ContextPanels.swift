@@ -28,8 +28,6 @@ struct MaterialLibraryView: View {
     let classID: UUID
     @Binding var expandedMaterial: UUID?
     @State private var courseworkReview: CourseworkImportReview?
-    @Binding var filter: String
-    @FocusState private var filterFocused: Bool
     @State private var hoveredMaterial: UUID?
 
     static func readLabel(for title: String) -> String { "Read \(title)" }
@@ -41,15 +39,11 @@ struct MaterialLibraryView: View {
     var body: some View {
         let sources = materials
         let revisions = Dictionary(uniqueKeysWithValues: model.state.materialRevisions.map { ($0.id, $0) })
-        let query = filter.trimmingCharacters(in: .whitespacesAndNewlines)
-        let matches = query.isEmpty ? sources : sources.filter { material in
-            let filename = material.currentRevisionID.flatMap { revisions[$0]?.originalFilename }
-            return [material.title, material.origin, filename ?? ""].contains { $0.localizedStandardContains(query) }
-        }
+        // Finding a material by title or filename is class search's job (⌘F).
+        let matches = sources
         VStack(alignment: .leading, spacing: 14) {
             let course = model.state.classes.first(where: { $0.id == classID })
             HStack(spacing: 12) {
-                filterField.frame(minWidth: 150, maxWidth: 340)
                 Spacer(minLength: 4)
                 if let course { addMenu(for: course) }
             }
@@ -70,14 +64,6 @@ struct MaterialLibraryView: View {
             if sources.isEmpty {
                 ContentUnavailableView("Add your first material", systemImage: "tray",
                                        description: Text("Import a class file, save a web link, or choose a source from University Services."))
-            } else if matches.isEmpty {
-                ContentUnavailableView {
-                    Label("No matching materials", systemImage: "magnifyingglass")
-                } description: {
-                    Text("Try another title, filename, or source.")
-                } actions: {
-                    Button("Clear Filter") { filter = "" }
-                }
             } else {
                 List {
                     ForEach(Array(matches.enumerated()), id: \.element.id) { index, material in
@@ -117,29 +103,6 @@ struct MaterialLibraryView: View {
         .accessibilityLabel(Text("Google Drive folder: ") + Text({
             switch line { case .linked(let name, _): name; case .needsAttention(let status): status }
         }()))
-    }
-
-    private var filterField: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass").foregroundStyle(WorkspacePalette.muted).accessibilityHidden(true)
-            TextField("Filter materials", text: $filter)
-                .textFieldStyle(.plain)
-                .focused($filterFocused)
-                .accessibilityLabel("Filter materials by title or source")
-            if !filter.isEmpty {
-                Button { filter = "" } label: { Image(systemName: "xmark.circle.fill") }
-                    .buttonStyle(.borderless)
-                    .accessibilityLabel("Clear material filter")
-            }
-        }
-        .padding(.horizontal, 11)
-        .frame(height: 32)
-        .background(WorkspacePalette.surface, in: RoundedRectangle(cornerRadius: 9))
-        .overlay {
-            RoundedRectangle(cornerRadius: 9)
-                .strokeBorder(filterFocused ? WorkspacePalette.accent : WorkspacePalette.line, lineWidth: filterFocused ? 2 : 1)
-                .allowsHitTesting(false)
-        }
     }
 
     /// One menu for every way to add material, including the class's Drive folder setup.
@@ -664,24 +627,63 @@ struct ClassSearchView: View {
                     Button("Next") { if let offset = model.searchNextOffset { model.runSearch(offset: offset) } }.disabled(model.searchNextOffset == nil)
                 }
             }
-            if model.searchHasRun && model.searchResults.isEmpty {
+            let nameMatches = model.materialNameMatches(classID: classID, query: model.searchText)
+            if model.searchHasRun && model.searchResults.isEmpty && nameMatches.isEmpty {
                 ContentUnavailableView.search(text: model.searchText)
-            } else if model.searchResults.isEmpty {
+            } else if model.searchResults.isEmpty && nameMatches.isEmpty {
                 if scopeIsValid {
                     ProgressView("Searching this class’s sources…").frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     ContentUnavailableView("Choose a Material", systemImage: "text.magnifyingglass", description: Text("Select at least one material in Scope, or search all class context."))
                 }
             } else {
-                List(Array(model.searchResults.enumerated()), id: \.offset) { _, result in
-                    Button { model.presentedCitation = result.citation } label: {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(result.title).font(.headline)
-                            Text(result.excerpt).lineLimit(6).foregroundStyle(.primary).textSelection(.enabled)
-                            Text(result.provenance).font(.caption).foregroundStyle(.secondary)
-                            Label("Open Exact Source", systemImage: "arrow.up.right.square").font(.caption).foregroundStyle(.tint)
-                        }.frame(maxWidth: .infinity, alignment: .leading)
-                    }.buttonStyle(.plain).workspaceListRow()
+                List {
+                    // Title and filename matches first (including files without readable text), then text matches.
+                    if !nameMatches.isEmpty && model.searchOffset == 0 {
+                        Section("Materials by name") {
+                            ForEach(nameMatches) { match in
+                                Button { model.presentedCitation = match.citation } label: {
+                                    HStack(spacing: 10) {
+                                        Image(systemName: match.typeLabel == "Web link" ? "link" : "doc.text")
+                                            .foregroundStyle(WorkspacePalette.accent)
+                                            .frame(width: 22)
+                                        VStack(alignment: .leading, spacing: 3) {
+                                            Text(match.title).font(.headline).lineLimit(2)
+                                            Text(([match.typeLabel, match.sourceLabel] + (match.matchedFilename ? ["filename “\(match.filename)”"] : []))
+                                                    .joined(separator: " · "))
+                                                .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                                        }
+                                        Spacer(minLength: 8)
+                                        Text("Read").font(.caption).foregroundStyle(.tint)
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain).workspaceListRow()
+                                .help(match.filename.isEmpty ? match.title : match.filename)
+                                .accessibilityLabel("Read \(match.title)")
+                            }
+                        }
+                    }
+                    if !model.searchResults.isEmpty {
+                        Section(nameMatches.isEmpty ? "" : "In the text") {
+                            ForEach(Array(model.searchResults.enumerated()), id: \.offset) { _, result in
+                                let row = SearchResultPresentation(result, state: model.state, includesClass: false)
+                                Button { model.presentedCitation = result.citation } label: {
+                                    VStack(alignment: .leading, spacing: 6) {
+                                        HStack(alignment: .firstTextBaseline) {
+                                            Text(row.title).font(.headline).lineLimit(1)
+                                            Text(row.subtitle).font(.caption).foregroundStyle(.secondary)
+                                        }
+                                        Text(row.snippet).lineLimit(SearchResultPresentation.snippetLineLimit).foregroundStyle(.primary)
+                                        Label("Open Exact Source", systemImage: "arrow.up.right.square").font(.caption).foregroundStyle(.tint)
+                                    }.frame(maxWidth: .infinity, alignment: .leading)
+                                }
+                                .buttonStyle(.plain).workspaceListRow()
+                                .help(row.details.joined(separator: "\n"))
+                            }
+                        }
+                    }
                 }.listStyle(.plain).scrollContentBackground(.hidden)
             }
         }

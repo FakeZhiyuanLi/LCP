@@ -6,7 +6,12 @@ enum WorkspacePalette {
     static let surface = adaptive(0xFDFEFC, 0x202625)
     static let ink = adaptive(0x182526, 0xF2F6F2)
     static let muted = adaptive(0x546560, 0xB1C0B9)
-    static let accent = adaptive(0x10695D, 0x85DCC4)
+    /// LCP's teal. The app's AccentColor asset (system controls) uses the same two values.
+    static let accentHex = (light: 0x10695D, dark: 0x85DCC4)
+    static let accent = adaptive(accentHex.light, accentHex.dark)
+    /// Glyphs drawn on an accent fill: white on the deep light-mode teal, dark green on the
+    /// light dark-mode teal (white there would be unreadable).
+    static let onAccent = adaptive(0xFFFFFF, 0x0F2E28)
     static let line = adaptive(0xCDD6CF, 0x46534D)
     static let tintSurface = adaptive(0xE0EEE6, 0x293F38)
 

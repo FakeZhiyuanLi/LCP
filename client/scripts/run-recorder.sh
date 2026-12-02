@@ -32,20 +32,15 @@ esac
 mkdir -p "$executable_directory"
 cp "$client_directory/App/Info.plist" "$contents_directory/Info.plist"
 
+# Every capture-library source, so a new file can't be left out of the app.
+library_sources=()
+while IFS= read -r source; do library_sources+=("$source"); done < <(/usr/bin/find "$client_directory/Sources" -name '*.swift' | /usr/bin/sort)
+
 xcrun swiftc \
     -swift-version 5 \
     -target "${architecture}-apple-macosx14.0" \
     -parse-as-library \
-    "$client_directory/Sources/Audio/AudioConfig.swift" \
-    "$client_directory/Sources/Storage/IngestManager.swift" \
-    "$client_directory/Sources/Storage/ClassManifest.swift" \
-    "$client_directory/Sources/Storage/RecordingManifest.swift" \
-    "$client_directory/Sources/Audio/AudioRecorder.swift" \
-    "$client_directory/Sources/Audio/MicrophoneCapture.swift" \
-    "$client_directory/Sources/Audio/AudioLevelMeter.swift" \
-    "$client_directory/Sources/Capture/CaptureLease.swift" \
-    "$client_directory/Sources/Capture/CaptureCompatibility.swift" \
-    "$client_directory/Sources/Capture/CaptureCoordinator.swift" \
+    "${library_sources[@]}" \
     "$client_directory/App/LCPRecorderApp.swift" \
     -o "$executable_directory/LCPRecorder"
 

@@ -66,6 +66,24 @@ public struct PendingCapture: Identifiable, Equatable, Codable, Sendable {
 
     /// Quiet enough that transcripts may be less accurate (see `QuietRecordingDetector`).
     public var isVeryQuiet: Bool { averageLevelDBFS.map { $0 < QuietRecordingDetector.quietDBFS } ?? false }
+
+    /// Shorter than this looks like an accidental start.
+    public static let shortRecordingSeconds: TimeInterval = 60
+    /// A loudest level below this means almost nothing was heard.
+    public static let quietPeakDBFS: Float = -50
+
+    /// What the save confirmation warns about, in both LCP Desktop and the standalone recorder.
+    /// Uses only the levels the recorder already measured.
+    public var warnings: [String] {
+        var warnings: [String] = []
+        if duration < Self.shortRecordingSeconds { warnings.append("This recording is shorter than a minute.") }
+        if let peak = peakLevelDBFS, peak < Self.quietPeakDBFS {
+            warnings.append("Almost no sound was detected.")
+        } else if isVeryQuiet {
+            warnings.append("Very quiet recording; transcripts may be less accurate.")
+        }
+        return warnings
+    }
 }
 
 public struct CaptureConfiguration: Sendable {
@@ -157,8 +175,18 @@ public final class CaptureCoordinator: ObservableObject {
     /// Set while a deferred recording waits for save or discard. The lease stays held.
     @Published public private(set) var pendingDecision: PendingCapture?
     /// Opt-in: stop closes the audio but writes no ready marker until the host saves.
-    /// Read at start. The default publishes on stop, as the standalone recorder expects.
+    /// Read at start. Both LCP Desktop and the standalone recorder opt in.
     public var defersPublication = false
+    /// The app that creates this coordinator's pending records. Each app offers only its own.
+    public var pendingOwner = CaptureCoordinator.defaultOwner
+    nonisolated public static let desktopOwner = "org.lcp.Desktop"
+    nonisolated public static let recorderOwner = "dev.lcp.Recorder"
+    /// This process's owner identity; anything other than the standalone recorder counts as LCP Desktop.
+    nonisolated public static var defaultOwner: String {
+        Bundle.main.bundleIdentifier == recorderOwner ? recorderOwner : desktopOwner
+    }
+    /// A recording waits for save or discard: the host should ask before quitting.
+    public var needsDecisionBeforeQuit: Bool { pendingDecision != nil }
     /// Discard moves audio to the Trash; injectable for tests. Never a hard delete.
     var trashItem: (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }
     private var sessionPeakDBFS: Float?
@@ -492,7 +520,12 @@ public final class CaptureCoordinator: ObservableObject {
 
     /// Deferred recordings left by an earlier process: a record whose closed audio is still
     /// complete and unpublished. Files without a record are never claimed.
-    public static func recoverablePendingCaptures(configuration: CaptureConfiguration) -> [PendingCapture] {
+    ///
+    /// Records name the app that created them; an app is offered only its own. Records written
+    /// by LCP Desktop before owners existed have none and stay LCP Desktop's. Desktop records stay
+    /// version 1; the recorder's are version 2, which Desktop builds before 111 never read.
+    public static func recoverablePendingCaptures(configuration: CaptureConfiguration,
+                                                  owner: String = CaptureCoordinator.defaultOwner) -> [PendingCapture] {
         let directory = configuration.pendingRecordsDirectory
         guard let names = try? FileManager.default.contentsOfDirectory(atPath: directory.path) else { return [] }
         var found: [PendingCapture] = []
@@ -502,7 +535,9 @@ public final class CaptureCoordinator: ObservableObject {
                   attributes[.type] as? FileAttributeType == .typeRegular,
                   ((attributes[.size] as? NSNumber)?.intValue ?? .max) <= 65_536,
                   let record = try? JSONDecoder().decode(PendingCaptureRecord.self, from: Data(contentsOf: url)),
-                  record.version == 1, name == record.pending.id.uuidString + ".json" else { continue }
+                  record.version == 1 || (record.version == 2 && record.owner != nil),
+                  (record.owner ?? desktopOwner) == owner,
+                  name == record.pending.id.uuidString + ".json" else { continue }
             if let candidate = [record.pending, record.relocation].compactMap({ $0 }).first(where: isIntact) {
                 found.append(candidate)
             }
@@ -510,10 +545,15 @@ public final class CaptureCoordinator: ObservableObject {
         return found.sorted { ($0.session.startedAt, $0.id.uuidString) < ($1.session.startedAt, $1.id.uuidString) }
     }
 
+    /// This coordinator's own recoverable recordings (its configuration and owner).
+    public func recoverablePendingCaptures() -> [PendingCapture] {
+        Self.recoverablePendingCaptures(configuration: configuration, owner: pendingOwner)
+    }
+
     /// Takes the lease for a recovered recording so the user can decide about it.
     public func resumePendingCapture(_ pending: PendingCapture) throws {
         guard activeSession == nil, !startPending, pendingDecision == nil else { throw CaptureError.captureInUse }
-        guard Self.recoverablePendingCaptures(configuration: configuration).contains(pending) else {
+        guard Self.recoverablePendingCaptures(configuration: configuration, owner: pendingOwner).contains(pending) else {
             throw CaptureError.noPendingRecording
         }
         stopMonitoring()
@@ -599,7 +639,8 @@ public final class CaptureCoordinator: ObservableObject {
         let directory = configuration.pendingRecordsDirectory
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
                                                 attributes: [.posixPermissions: 0o700])
-        let record = PendingCaptureRecord(version: 1, pending: pending, relocation: relocation)
+        let record = PendingCaptureRecord(version: pendingOwner == Self.desktopOwner ? 1 : 2, owner: pendingOwner,
+                                          pending: pending, relocation: relocation)
         try JSONEncoder().encode(record).write(to: recordURL(for: pending.id), options: .atomic)
     }
 
@@ -615,6 +656,8 @@ public final class CaptureCoordinator: ObservableObject {
 
 private struct PendingCaptureRecord: Codable {
     let version: Int
+    /// The app that created the record; absent in records from LCP Desktop builds 102–110.
+    let owner: String?
     let pending: PendingCapture
     /// Set while the audio moves to another destination.
     let relocation: PendingCapture?

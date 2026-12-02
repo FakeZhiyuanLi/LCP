@@ -84,9 +84,10 @@ private struct GeneralSettingsTab: View {
     }
 }
 
-/// Terms, Canvas refresh and the Lecture feed.
+/// Terms, Canvas refresh, the Lecture feed and transcript sections.
 private struct ClassesSettingsTab: View {
     @ObservedObject var model: WorkspaceModel
+    @State private var showsRefine = false
 
     var body: some View {
         Form {
@@ -155,8 +156,17 @@ private struct ClassesSettingsTab: View {
                 Text("A read-only, one-way snapshot: an incomplete generation never replaces the last verified one. Record from a class's Lectures tab or the toolbar.")
                     .font(.caption).foregroundStyle(.secondary)
             }
+            Section(SettingsSection.transcriptSections.title) {
+                let count = model.refinableTranscripts.count
+                LabeledContent("Can be refined", value: TranscriptRefineSheet.qualifyText(total: count, reRefine: model.reRefinableTranscriptCount))
+                Button("Refine Transcript Sections…") { showsRefine = true }
+                    .disabled(count == 0)
+                Text("Transcripts saved as one long passage can be split into sentence sections with approximate times, using the recordings on this Mac. Nothing is sent anywhere.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
         }
         .formStyle(.grouped)
+        .sheet(isPresented: $showsRefine) { TranscriptRefineSheet(model: model, scope: .all) { showsRefine = false } }
     }
 }
 

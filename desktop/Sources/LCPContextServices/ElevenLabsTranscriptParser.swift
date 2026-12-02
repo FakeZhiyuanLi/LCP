@@ -27,11 +27,23 @@ extension ElevenLabsTranscriptionClient {
             return TranscriptAudioEvent(start: cue.start, end: cue.end, text: cue.text)
         }.sorted { $0.start < $1.start }
 
-        let timedWords = entries.count == tokens.count ? orderedCues(speech, duration: duration) : nil
-        if let cues = timedWords ?? orderedCues(object["segments"] as? [[String: Any]], duration: duration) {
+        let transcriptionID = (object["transcription_id"] as? String).flatMap { $0.isEmpty || $0.utf8.count > 256 ? nil : $0 }
+        // Word timing survives the small faults real responses have (overlapping speakers,
+        // zero-length or untimed words, ends a little past the audio). Only when most words
+        // have no usable timing does the lecture fall back to whole-recording text.
+        if let words = repairedWords(speech, duration: duration), wordsCoverText(words, object["text"] as? String) {
+            let cues = TranscriptSections.group(words, duration: duration)
+            if !cues.isEmpty {
+                let last = max(cues.lazy.map(\.end).max() ?? 0, events.lazy.map(\.end).max() ?? 0)
+                return ElevenLabsTranscriptionResult(languageCode: language, duration: duration ?? last,
+                                                     cues: cues, audioEvents: events, words: words,
+                                                     transcriptionID: transcriptionID, timingSource: "words")
+            }
+        }
+        if let cues = orderedCues(object["segments"] as? [[String: Any]], duration: duration) {
             let last = max(cues.lazy.map(\.end).max() ?? 0, events.lazy.map(\.end).max() ?? 0)
             return ElevenLabsTranscriptionResult(languageCode: language, duration: duration ?? last,
-                                                 cues: cues, audioEvents: events)
+                                                 cues: cues, audioEvents: events, transcriptionID: transcriptionID)
         }
         if !tokens.isEmpty && entries.count == tokens.count && speech.isEmpty {
             throw ElevenLabsTranscriptionError.emptyTranscript
@@ -44,7 +56,74 @@ extension ElevenLabsTranscriptionClient {
         parserLog.notice("Using whole-recording text for a response with incomplete timing. Word entries: \(tokens.count, privacy: .public).")
         return ElevenLabsTranscriptionResult(languageCode: language, duration: duration,
                                              cues: recordingPassages(fullText, duration: duration),
-                                             audioEvents: events, usesRecordingTiming: true)
+                                             audioEvents: events, usesRecordingTiming: true,
+                                             transcriptionID: transcriptionID, timingSource: "recording")
+    }
+
+    /// Never lose speech: a word list that covers clearly less than the response's full text
+    /// (by non-space characters) yields to the whole-recording text.
+    static func wordsCoverText(_ words: [TranscriptWord], _ text: String?) -> Bool {
+        guard let text else { return true }
+        func letters(_ value: String) -> Int { value.unicodeScalars.lazy.filter { !CharacterSet.whitespacesAndNewlines.contains($0) }.count }
+        let total = letters(text)
+        guard total > 0 else { return true }
+        let covered = words.reduce(0) { $0 + letters($1.text) }
+        if covered * 10 < total * 9 {
+            parserLog.notice("Word list covers \(covered, privacy: .public) of \(total, privacy: .public) text characters; using whole-recording text.")
+            return false
+        }
+        return true
+    }
+
+    /// The speech words in response order with usable, non-decreasing times; nil when most
+    /// words have no usable timing (then the lecture uses whole-recording text).
+    ///
+    /// Words stay in the order the service wrote them, so overlapping speakers don't interleave
+    /// mid-sentence; a start earlier than the previous word's is raised to it. A negative or
+    /// missing start takes the previous word's end; a missing or inverted end makes the word
+    /// zero-length (it then joins its neighbours' section). Ends are clamped to the duration.
+    static func repairedWords(_ items: [[String: Any]], duration: Double?) -> [TranscriptWord]? {
+        guard !items.isEmpty, items.count <= 400_000 else { return nil }
+        var words: [TranscriptWord] = []
+        var usable = 0, faulty = 0, speechCount = 0
+        var previousStart = 0.0, previousEnd = 0.0
+        let limit = duration ?? .greatestFiniteMagnitude
+        for item in items {
+            let type = item["type"] as? String
+            guard type == nil || type == "word" || type == "punctuation" else { continue }
+            guard let raw = item["text"] as? String else { continue }
+            let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty, text.utf8.count <= 4_096 else { continue }
+            // Punctuation on its own belongs to the previous word.
+            if text.unicodeScalars.allSatisfy(CharacterSet.punctuationCharacters.contains), let last = words.indices.last {
+                words[last].text += text
+                continue
+            }
+            speechCount += 1
+            let start = number(item["start"]), end = number(item["end"])
+            let isUsable = start.map { $0 >= -0.5 } == true && end != nil && end! >= start! && end! > 0
+            if isUsable { usable += 1 }
+            if !isUsable || start! < 0 || end! <= start! || end! > limit + 0.5 { faulty += 1 }
+            var wordStart = (start.flatMap { $0 >= 0 ? $0 : nil }) ?? previousEnd
+            if !isUsable { wordStart = previousEnd }
+            wordStart = min(max(wordStart, previousStart), limit)
+            var wordEnd = isUsable ? min(end!, limit) : wordStart
+            wordEnd = max(wordEnd, wordStart)
+            let speaker = (item["speaker_id"] as? String ?? item["speaker"] as? String).flatMap { $0.utf8.count <= 256 ? $0 : nil }
+            words.append(TranscriptWord(text: text, start: wordStart, end: wordEnd, speaker: speaker))
+            previousStart = wordStart
+            previousEnd = max(previousEnd, wordEnd)
+        }
+        guard speechCount > 0, usable * 2 > speechCount else {
+            if speechCount > 0 {
+                parserLog.notice("Word timing unusable for \(speechCount - usable, privacy: .public) of \(speechCount, privacy: .public) words; using whole-recording text.")
+            }
+            return nil
+        }
+        if faulty > 0 {
+            parserLog.notice("Repaired timing for \(faulty, privacy: .public) of \(speechCount, privacy: .public) words.")
+        }
+        return words
     }
 
     private static func orderedCues(_ items: [[String: Any]]?, duration: Double?) -> [TranscriptCue]? {

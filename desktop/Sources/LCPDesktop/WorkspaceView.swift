@@ -113,6 +113,9 @@ struct WorkspaceView: View {
                 TranscribeMissingSheet(model: model, classID: classID, elevenLabs: .forLibrary(model.rootURL))
             }
         }
+        .sheet(item: $model.transcriptRefineScope) { scope in
+            TranscriptRefineSheet(model: model, scope: scope) { model.transcriptRefineScope = nil }
+        }
         .sheet(item: $model.recordingOptions, onDismiss: { model.recordingOptionsDismissed() }) { _ in
             RecordingOptionsSheet(model: model)
         }
@@ -581,7 +584,6 @@ private struct ClassMenuItems: View {
 struct ClassContextView: View {
     @ObservedObject var model: WorkspaceModel
     let enrollment: ClassEnrollment
-    @State private var materialFilter = ""
     @State private var expandedMaterial: UUID?
     @State private var selectedRecording: UUID?
     @State private var showUnassigned = false
@@ -611,7 +613,7 @@ struct ClassContextView: View {
                 case .section(.chat):
                     ClassChatView(model: model, classID: enrollment.id).id(model.rootURL)
                 case .section(.materials):
-                    MaterialLibraryView(model: model, classID: enrollment.id, expandedMaterial: $expandedMaterial, filter: $materialFilter)
+                    MaterialLibraryView(model: model, classID: enrollment.id, expandedMaterial: $expandedMaterial)
                 case .section(.lectures):
                     LectureLibraryView(model: model, classID: enrollment.id, selectedRecordingID: $selectedRecording, showUnassigned: $showUnassigned)
                 case .section(.notes):
@@ -700,14 +702,14 @@ struct ClassContextView: View {
 
 /// The class search field (formerly the Search Sources tab). ⌘F focuses it; Escape or
 /// the clear button empties it and returns to the tab underneath.
-private struct ClassSearchField: View {
+struct ClassSearchField: View {
     @ObservedObject var model: WorkspaceModel
     let classLabel: String
     @FocusState private var focused: Bool
 
     var body: some View {
         HStack(spacing: 7) {
-            Button { focused = true } label: {
+            Button { model.focusClassSearch() } label: {
                 Image(systemName: "magnifyingglass").foregroundStyle(WorkspacePalette.muted)
             }
             .buttonStyle(.plain)
@@ -718,8 +720,8 @@ private struct ClassSearchField: View {
                 .textFieldStyle(.plain)
                 .focused($focused)
                 .onSubmit { model.runSearch() }
-                .onExitCommand { clear() }
-                .onKeyPress(.escape) { clear(); return .handled }
+                .onExitCommand { model.escapeClassSearch() }
+                .onKeyPress(.escape) { model.escapeClassSearch(); return .handled }
                 .accessibilityLabel("Search \(classLabel)'s materials, lectures, and notes")
             if !model.searchText.isEmpty {
                 Button { clear() } label: { Image(systemName: "xmark.circle.fill") }
@@ -737,10 +739,13 @@ private struct ClassSearchField: View {
                 .strokeBorder(focused ? WorkspacePalette.accent : WorkspacePalette.line, lineWidth: focused ? 1.5 : 1)
                 .allowsHitTesting(false)
         }
+        // The model owns focus so ⌘F and Escape work the same from menus, keys and tests.
+        .onChange(of: model.classSearchFocused) { _, wanted in if focused != wanted { focused = wanted } }
+        .onChange(of: focused) { _, now in if model.classSearchFocused != now { model.classSearchFocused = now } }
+        .onAppear { if model.classSearchFocused { focused = true } }
     }
 
     private func clear() {
-        model.clearClassSearch()
-        focused = false
+        model.escapeClassSearch()
     }
 }

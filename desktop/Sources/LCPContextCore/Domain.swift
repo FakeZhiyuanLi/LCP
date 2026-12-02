@@ -394,6 +394,18 @@ public struct TranscriptCue: Codable, Equatable, Sendable {
     }
 }
 
+/// One spoken word with its timing, as the transcription service returned it. Stored only in a
+/// transcript's payload (never in library state), so sections can be rebuilt later.
+public struct TranscriptWord: Codable, Equatable, Sendable {
+    public var text: String
+    public var start: Double
+    public var end: Double
+    public var speaker: String?
+    public init(text: String, start: Double, end: Double, speaker: String? = nil) {
+        self.text = text; self.start = start; self.end = end; self.speaker = speaker
+    }
+}
+
 public struct TranscriptAudioEvent: Codable, Equatable, Sendable {
     public var start: Double
     public var end: Double
@@ -424,10 +436,19 @@ public struct TranscriptRevision: Codable, Equatable, Identifiable, Sendable {
     /// Why only `coveredDuration` was sent: `TranscriptCoverageReason` raw values. Nil in earlier
     /// revisions, which were cut only for trailing silence.
     public var coverageReason: String?
+    /// Where section times come from: "words" (the service's word timings), "approximate"
+    /// (estimated on this Mac from the recording's sound) or "recording" (whole-recording text).
+    /// Nil in revisions made before build 112.
+    public var timingSource: String?
+    /// For approximate revisions: the alignment method's version (nil means build 112's first
+    /// version). An older version can be refined again.
+    public var alignmentVersion: Int?
     public init(id: UUID = UUID(), recordingID: UUID, acceptedJobID: String, content: PayloadReference,
                 cues: [TranscriptCue], audioEvents: [TranscriptAudioEvent] = [], createdAt: Date = Date(), duration: Double = 0,
                 usesRecordingTiming: Bool? = nil, coveredDuration: Double? = nil, volumeNormalized: Bool? = nil,
-                coverageReason: String? = nil) {
+                coverageReason: String? = nil, timingSource: String? = nil, alignmentVersion: Int? = nil) {
+        self.timingSource = timingSource
+        self.alignmentVersion = alignmentVersion
         self.usesRecordingTiming = usesRecordingTiming
         self.coveredDuration = coveredDuration
         self.volumeNormalized = volumeNormalized

@@ -744,7 +744,7 @@ struct TealCheckboxStyle: ToggleStyle {
                     RoundedRectangle(cornerRadius: 4)
                         .strokeBorder(configuration.isOn ? RecordingColors.checkbox : Color.secondary.opacity(0.6), lineWidth: 1)
                     if configuration.isOn {
-                        Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).foregroundStyle(.white)
+                        Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).foregroundStyle(WorkspacePalette.onAccent)
                     }
                 }
                 .frame(width: 16, height: 16)

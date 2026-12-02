@@ -139,7 +139,8 @@ final class TrailingSilenceTests: XCTestCase {
 
 /// Synthetic lecture audio: speech-like bursts, steady room noise, or near-silence.
 enum SyntheticAudio {
-    enum Kind { case speech, roomNoise, silence }
+    /// distantSpeech: a lecturer far from the microphone, 1/33 the level of `speech`, over the quiet room floor.
+    enum Kind { case speech, roomNoise, silence, distantSpeech }
     @discardableResult
     static func write(to url: URL, _ segments: [(seconds: Double, kind: Kind)], gain: Float = 1,
                       sampleRate: Double = 8_000) throws -> URL {
@@ -168,6 +169,9 @@ enum SyntheticAudio {
                         value = (on ? 0.3 * Float(sin(2 * .pi * 220 * t)) : 0) + 0.01 * noise
                     case .roomNoise: value = 0.02 * noise
                     case .silence: value = 0.0005 * noise
+                    case .distantSpeech:
+                        let on = t.truncatingRemainder(dividingBy: 0.37) < 0.25
+                        value = (on ? 0.009 * Float(sin(2 * .pi * 220 * t)) : 0) + 0.0005 * noise
                     }
                     samples[index] = value * gain
                 }

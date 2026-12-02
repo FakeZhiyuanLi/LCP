@@ -29,7 +29,7 @@ final class SettingsLayoutTests: XCTestCase {
     func testSettingsHasGeneralClassesAccountsAgentsInOrder() {
         XCTAssertEqual(SettingsTab.allCases.map(\.title), ["General", "Classes", "Accounts", "Agents"])
         XCTAssertEqual(SettingsTab.general.sections.map(\.title), ["Library", "Backup and Recovery", "Updates"])
-        XCTAssertEqual(SettingsTab.classes.sections.map(\.title), ["Terms", "Canvas refresh", "Lecture feed"])
+        XCTAssertEqual(SettingsTab.classes.sections.map(\.title), ["Terms", "Canvas refresh", "Lecture feed", "Transcript sections"])
         XCTAssertEqual(SettingsTab.accounts.sections.map(\.title), ["LCP Sync", "Transcription"])
         XCTAssertEqual(SettingsTab.agents.sections.map(\.title), ["Share with a remote agent"])
         for tab in SettingsTab.allCases {

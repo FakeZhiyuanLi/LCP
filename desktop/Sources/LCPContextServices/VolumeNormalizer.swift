@@ -172,7 +172,7 @@ public enum VolumeNormalizer {
     }
 
     /// Streams channel 0 of the first `total` frames.
-    private static func read(_ file: AVAudioFile, total: AVAudioFramePosition,
+    static func read(_ file: AVAudioFile, total: AVAudioFramePosition,
                              _ body: (UnsafeMutablePointer<Float>, Int) throws -> Void) throws {
         guard let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 65_536) else {
             throw CocoaError(.fileReadCorruptFile)
