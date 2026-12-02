@@ -47,5 +47,15 @@ if 'CFBundleIconFile' in info or int(info['CFBundleVersion']) >= 12:
                 width = int.from_bytes(image[16:20], 'big')
                 height = int.from_bytes(image[20:24], 'big')
                 assert width == height == size * scale, 'Incorrect app icon dimensions'
+# The Icon Composer icon supplies plate-free light and dark renditions on
+# macOS 26 and later; LCP.icns above remains the classic fallback.
+icon_name = info.get('CFBundleIconName')
+assert isinstance(icon_name, str) and icon_name, 'Missing CFBundleIconName for the appearance-aware icon'
+catalog = app / 'Contents/Resources/Assets.car'
+assert catalog.is_file(), 'Missing compiled asset catalog Assets.car'
+renditions = json.loads(subprocess.run(['/usr/bin/xcrun', 'assetutil', '--info', catalog], check=True, capture_output=True, text=True).stdout)
+stacks = {r.get('Appearance') for r in renditions if isinstance(r, dict) and r.get('AssetType') == 'IconImageStack' and r.get('Name') == icon_name}
+for appearance in ('NSAppearanceNameAqua', 'NSAppearanceNameDarkAqua'):
+    assert appearance in stacks, 'Assets.car lacks the ' + appearance + ' app icon stack'
 print('Verified native arm64 bundle, helper, signature, Dock presence and citation registration.')
 PY

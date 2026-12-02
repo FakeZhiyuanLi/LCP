@@ -12,6 +12,9 @@
 		100000000000000000000004 /* ReleaseSmokeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000003 /* ReleaseSmokeTests.swift */; };
 		100000000000000000000005 /* LCPContextCore in Frameworks */ = {isa = PBXBuildFile; productRef = 900000000000000000000004 /* LCPContextCore */; };
 		100000000000000000000006 /* LCP.icns in Resources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000005 /* LCP.icns */; };
+		100000000000000000000007 /* LCP.icon in Resources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000006 /* LCP.icon */; };
+		100000000000000000000008 /* LCPMark-Light.png in Resources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000007 /* LCPMark-Light.png */; };
+		100000000000000000000009 /* LCPMark-Dark.png in Resources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000008 /* LCPMark-Dark.png */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -20,6 +23,9 @@
 		200000000000000000000003 /* ReleaseSmokeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LCPDesktop.xcodeproj/SmokeTests/ReleaseSmokeTests.swift; sourceTree = "<group>"; };
 		200000000000000000000004 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Resources/Info.plist; sourceTree = "<group>"; };
 		200000000000000000000005 /* LCP.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; path = Resources/LCP.icns; sourceTree = "<group>"; };
+		200000000000000000000006 /* LCP.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; path = Resources/LCP.icon; sourceTree = "<group>"; };
+		200000000000000000000007 /* LCPMark-Light.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "Resources/LCPMark-Light.png"; sourceTree = "<group>"; };
+		200000000000000000000008 /* LCPMark-Dark.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "Resources/LCPMark-Dark.png"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -32,7 +38,7 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
-		500000000000000000000001 = {isa = PBXGroup; children = (300000000000000000000001, 200000000000000000000003, 200000000000000000000004, 200000000000000000000005, 500000000000000000000002, ); sourceTree = "<group>"; };
+		500000000000000000000001 = {isa = PBXGroup; children = (300000000000000000000001, 200000000000000000000003, 200000000000000000000004, 200000000000000000000005, 200000000000000000000006, 200000000000000000000007, 200000000000000000000008, 500000000000000000000002, ); sourceTree = "<group>"; };
 		500000000000000000000002 /* Products */ = {isa = PBXGroup; children = (200000000000000000000001, 200000000000000000000002, ); name = Products; sourceTree = "<group>"; };
 /* End PBXGroup section */
 
@@ -84,7 +90,7 @@
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
-		400000000000000000000004 /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (100000000000000000000006 /* LCP.icns in Resources */, ); runOnlyForDeploymentPostprocessing = 0; };
+		400000000000000000000004 /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (100000000000000000000006 /* LCP.icns in Resources */, 100000000000000000000007 /* LCP.icon in Resources */, 100000000000000000000008 /* LCPMark-Light.png in Resources */, 100000000000000000000009 /* LCPMark-Dark.png in Resources */, ); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */

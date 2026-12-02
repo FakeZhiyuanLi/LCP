@@ -106,6 +106,7 @@ struct WorkspaceView: View {
 private struct WorkspaceSidebar: View {
     @ObservedObject var model: WorkspaceModel
     @Environment(\.controlActiveState) private var controlActiveState
+    @Environment(\.colorScheme) private var colorScheme
     @FocusState private var focusedRoute: WorkspaceRoute?
     @State private var hoveredRoute: WorkspaceRoute?
 
@@ -122,7 +123,7 @@ private struct WorkspaceSidebar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 9) {
-                Image(nsImage: NSApp.applicationIconImage)
+                Image(nsImage: LCPSidebarMark.cachedImage(for: colorScheme))
                     .resizable().interpolation(.high).frame(width: 36, height: 36)
                     .accessibilityHidden(true)
                 Text("LCP").font(.system(size: 22, weight: .semibold)).tracking(-1)
