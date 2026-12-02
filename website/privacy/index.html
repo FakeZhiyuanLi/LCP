@@ -35,13 +35,14 @@
     <section aria-labelledby="title">
       <p class="doc-eyebrow">LCP Sync <span aria-hidden="true">·</span> lcp.betanine.dev</p>
       <h1 id="title">Privacy notice</h1>
-      <p class="doc-meta">Last updated 1 December 2026</p>
+      <p class="doc-meta">Last updated 2 December 2026</p>
       <div class="summary">
         <h2>In short</h2>
         <ul>
           <li>LCP Sync on this server is invite-only. One person, the operator, runs it and creates every invite.</li>
           <li>Backups are encrypted on your Mac before they’re uploaded. The server, its operator and the server’s own snapshots can’t read them.</li>
           <li>Sharing a class with an agent is optional. <strong>A shared class is readable by the operator, by other services on the same server, and by the agent’s provider.</strong></li>
+          <li>LCP Desktop checks this server for updates. An update check sends no information about you or your Mac beyond what any web request carries: your IP address and the app’s version.</li>
           <li>This website sets no cookies, runs no analytics and loads nothing from other sites.</li>
         </ul>
       </div>
@@ -53,6 +54,7 @@
           <li><a href="#account">Your account</a></li>
           <li><a href="#agents">Sharing classes with an agent</a></li>
           <li><a href="#logs">Logs and rate limits</a></li>
+          <li><a href="#updates">App update checks</a></li>
           <li><a href="#retention">How long data is kept</a></li>
           <li><a href="#deletion">Deleting your data</a></li>
           <li><a href="#contact">Questions and changes</a></li>
@@ -62,7 +64,7 @@
 
     <section id="scope" class="doc-section" aria-labelledby="scope-title">
       <h2 id="scope-title"><span class="num">1.</span>What this notice covers</h2>
-      <p>This notice covers the LCP Sync server at lcp.betanine.dev: encrypted backups under <code>/api/sync/v1/</code>, sharing classes with agents under <code>/api/agent/v1/</code>, and this website.</p>
+      <p>This notice covers the LCP Sync server at lcp.betanine.dev: encrypted backups under <code>/api/sync/v1/</code>, sharing classes with agents under <code>/api/agent/v1/</code>, LCP Desktop’s update feed under <code>/updates/</code>, and this website.</p>
       <p>LCP Desktop keeps your class library on your Mac. Nothing from it reaches this server unless you sign in to LCP Sync in the app. Services you connect in LCP yourself, such as Canvas, Google, ElevenLabs or a model provider, exchange data with your Mac directly under their own terms. That data doesn’t pass through this server.</p>
     </section>
 
@@ -118,12 +120,17 @@
       </ul>
     </section>
 
+    <section id="updates" class="doc-section" aria-labelledby="updates-title">
+      <h2 id="updates-title"><span class="num">6.</span>App update checks</h2>
+      <p>LCP Desktop looks for new versions at <code>https://lcp.betanine.dev/updates/appcast.xml</code>: when you choose Check for Updates, and about once a day if you turn on automatic checks. A check is a plain HTTPS request for that file. It doesn’t include an account, a device identifier or a system profile, and nothing from your library. If you install an update, the app then downloads that version’s archive from the same folder. Turning on Receive test builds changes only which versions the app offers you, not what it sends.</p>
+      <p>Like every request to this server, update checks and downloads appear in the web server’s standard access log: your IP address, the time, the file requested, the status and size, and the user agent. For LCP Desktop the user agent names the app and its version, for example <code>LCP/0.4.68 Sparkle/2.10.1</code>, so the log shows which version of LCP made the check. The server keeps these logs for 14 days, like its other web server logs.</p>
+    </section>
     <section id="retention" class="doc-section" aria-labelledby="retention-title">
-      <h2 id="retention-title"><span class="num">6.</span>How long data is kept</h2>
+      <h2 id="retention-title"><span class="num">7.</span>How long data is kept</h2>
       <ul>
         <li><strong>Your account and backups:</strong> until you delete them.</li>
         <li><strong>Agent usage records:</strong> 90 days.</li>
-        <li><strong>Web server logs:</strong> 14 days.</li>
+        <li><strong>Web server logs, including update checks:</strong> 14 days.</li>
         <li><strong>LCP Sync service log lines:</strong> in the server’s system journal, which discards the oldest entries when it reaches its size limit.</li>
         <li><strong>Rate-limit counters:</strong> cleared within about a day.</li>
         <li><strong>Snapshots:</strong> each night the server writes a snapshot of its database and the encrypted backup files, leaving out shared class text and the server’s secret key. The server keeps its 3 newest snapshots, and a second machine the operator controls copies each one and keeps the 30 newest. Deleted data can therefore remain in snapshots for about a month.</li>
@@ -131,14 +138,14 @@
     </section>
 
     <section id="deletion" class="doc-section" aria-labelledby="deletion-title">
-      <h2 id="deletion-title"><span class="num">7.</span>Deleting your data</h2>
+      <h2 id="deletion-title"><span class="num">8.</span>Deleting your data</h2>
       <p><strong>Your account.</strong> In LCP Desktop, open Settings → Sync, enter your username and password, and choose Delete Account…. Sign-ins stop and agent shares are removed at once. The account and its backups are deleted after a 7-day hold, during which you can ask the operator to cancel.</p>
       <p><strong>An agent share.</strong> Revoke the grant in Settings → Agent Access. Its shared classes are removed at once.</p>
       <p><strong>A single transcript.</strong> If you delete a transcript on your Mac, earlier backups of that library still contain it until those backups are expired or the library’s backups are deleted. The server supports both with your password, but LCP Desktop doesn’t offer them yet. Deleting your account removes everything.</p>
     </section>
 
     <section id="contact" class="doc-section" aria-labelledby="contact-title">
-      <h2 id="contact-title"><span class="num">8.</span>Questions and changes</h2>
+      <h2 id="contact-title"><span class="num">9.</span>Questions and changes</h2>
       <p>Contact the operator the same way you received your invite. The operator can give you a copy of your account as stored, which stays encrypted, cancel a pending deletion, or reset your sign-in after checking that it’s you.</p>
       <p>If this notice changes, the date at the top changes too. The source code of LCP Sync is public in the <a href="https://github.com/FakeZhiyuanLi/LCP/tree/main/sync">LCP repository</a>.</p>
     </section>

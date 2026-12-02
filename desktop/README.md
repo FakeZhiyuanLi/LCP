@@ -80,6 +80,29 @@ Select **Include linked lecture audio** to take verified local recordings with
 you. After restoring, open the lecture to play its audio. Import the synced feed
 again to bring back available uncited transcripts.
 
+### Updates
+
+LCP Desktop updates itself from `https://lcp.betanine.dev/updates/`. Choose
+**LCP Desktop > Check for Updates…**, or **Check Now** in **Settings → Updates**.
+When a newer version is available, LCP shows its release notes and asks before
+downloading and installing it; **Install and Relaunch** replaces the app and
+reopens it. On the second launch LCP asks whether to check automatically; you
+can change this later with **Check automatically** in **Settings → Updates**,
+which also shows the installed version and the time of the last check.
+
+Turn on **Receive test builds** in **Settings → Updates** to get every build
+the developer publishes for testing, before it reaches everyone. Turn it off to
+go back to stable builds: LCP never installs an older build, so you stay on
+your current test build until a newer stable build is released.
+
+Updates wait for recordings. While a lecture is recording, in LCP or in the
+standalone recorder, LCP doesn't download, install or relaunch for an update,
+and **Check for Updates…** tells you that updates wait until the recording
+finishes. If an update is ready to install
+when you quit during a standalone recording, LCP offers to quit once the
+recording finishes. Every update archive is checked against LCP's Ed25519
+public key before it is installed.
+
 On a Mac configured for automatic local updates, the sidebar shows
 **Build N ready** below the version when a newer verified build is queued for
 that copy of LCP. Click **Restart to Update** (or choose **LCP Desktop >
@@ -376,7 +399,10 @@ python3 desktop/scripts/local_updates.py enable --app '/Applications/LCP Desktop
 If you have several Apple Development certificates, list them with
 `security find-identity -v -p codesigning` and pass the chosen fingerprint after
 `--apple-development`. The build script remembers the identity for this checkout
-and signs the desktop app and its helper. The local updater checks both signatures.
+and signs Sparkle.framework and its helpers, the agent helper and the app with it,
+inside-out. The local updater checks every one of these signatures.
+`build-app.sh --sign-identity <SHA-1>` selects an identity for one build without
+enabling local updates; ad-hoc signing stays the default.
 When you first switch from an ad-hoc build, macOS may ask about each existing
 Keychain item. Choose **Always Allow** in the macOS dialog to keep that approval
 for subsequent local builds signed with the same identity.
@@ -395,6 +421,73 @@ date and registers it again with macOS so Finder, the Dock and the app show a
 changed icon. If LCP doesn't quit within a minute, the helper exits
 without reopening. Run `python3 desktop/scripts/local_updates.py status` to check the
 update or `python3 desktop/scripts/local_updates.py disable` to opt out.
+
+### Publish an over-the-air update
+
+Sparkle 2 delivers updates from `https://lcp.betanine.dev/updates/appcast.xml`.
+The Swift package and the Xcode project pin Sparkle to exactly 2.10.1. Test
+builds are published on the `testing` channel, which only apps with **Receive
+test builds** turned on see; stable items have no channel. The appcast keeps
+every stable build and the newest five test builds.
+
+Publishing needs, on the build Mac:
+
+- an **Apple Development** signing identity in the login Keychain (ad-hoc
+  builds are refused), passed to `build-app.sh --sign-identity` as its SHA-1
+  fingerprint from `security find-identity -v -p codesigning`;
+- Sparkle's Ed25519 private key in the login Keychain under the account
+  `lcp-desktop`, created once with Sparkle's `generate_keys --account lcp-desktop`.
+  Its public key is `SUPublicEDKey` in `Resources/Info.plist`. The private key
+  never leaves the Keychain; the first time, allow `sign_update` to use it
+  (**Always Allow**) in the macOS dialog on the build Mac's screen;
+- `swift package resolve --package-path desktop`, which provides Sparkle's
+  `sign_update` under `desktop/.build/artifacts/sparkle/Sparkle/bin/`;
+- an SSH host alias for the server and the update folder on it. Pass them as
+  `--host` and `--remote-dir`, or set them in your shell, never in the repository.
+
+```sh
+export LCP_UPDATES_HOST=<ssh-alias-of-the-server>
+export LCP_UPDATES_DIR=<absolute-update-folder-on-the-server>
+desktop/scripts/build-app.sh --configuration Release --sign-identity <SHA-1>
+desktop/scripts/package-release.sh --dmg
+python3 desktop/scripts/publish_update.py publish desktop/build/releases/<release> \
+  --notes 'Fixes the planner date picker.'
+```
+
+`publish` verifies `SHA256SUMS`, the app's signature and that the build is newer
+than every build its channel offers. It signs the release ZIP with `sign_update`,
+uploads it as `LCPDesktop-<version>-<build>-arm64.zip` under a temporary name
+and renames it, then replaces `appcast.xml` atomically and deletes archives the
+appcast no longer lists. Finally it downloads the public appcast and archive over
+HTTPS and checks the item, the SHA-256 of the bytes and the Ed25519 signature
+against the app's `SUPublicEDKey`. `--notes-file` reads the notes from a file.
+Add `--stable` to publish straight to everyone, and `--dry-run <folder>` to write
+and verify a local folder instead of the server.
+
+To release a tested build to everyone without rebuilding it, promote it. The
+stable item reuses the test build's archive and signature.
+
+```sh
+python3 desktop/scripts/publish_update.py promote 99 --notes 'Fixes the planner date picker.'
+```
+
+Set up the server once with [setup-updates-vps.sh](deploy/setup-updates-vps.sh),
+run as root on the server from a copy of `desktop/deploy/`:
+
+```sh
+sudo ./setup-updates-vps.sh lcp.betanine.dev <absolute-update-folder> <deploy-user>
+```
+
+It creates the folder for the deploy user, installs the
+[nginx location](deploy/updates-nginx-location.conf) after testing it, adds its
+include line to the domain's HTTPS server block (with a backup, restored if
+`nginx -t` fails), enables TCP BBR and reloads nginx.
+
+Sparkle and the local updater never install over each other. LCP doesn't start
+a Sparkle update while the local updater has the same or a newer build queued
+for this app; use **Restart to Update** instead. `local_updates.py` waits while
+Sparkle's installer runs, then drops a queued build that is not newer than the
+installed one.
 
 The versioned DMG contains the app and its local MCP helper. The release
 directory also contains the review ZIP, build receipt, release manifest and
@@ -426,8 +519,9 @@ python3 desktop/scripts/remote_release.py build-mac
 ```
 
 The command copies the build Mac's newest release over SSH. It verifies
-`SHA256SUMS`, the bundle and its build receipt, signs the helper and the app
-with your Apple Development identity, and queues the release. Quit LCP Desktop
+`SHA256SUMS`, the bundle and its build receipt, signs Sparkle.framework and its
+helpers, the agent helper and the app inside-out with your Apple Development
+identity, checks every signature, and queues the release. Quit LCP Desktop
 to install it. The output shows the source revision and whether the build had
 uncommitted changes. Use `--release` with an absolute path to import a
 different release directory. The testing Mac keeps its copy in

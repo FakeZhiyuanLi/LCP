@@ -98,6 +98,9 @@ struct DesktopSettingsView: View {
             AgentAccessSettingsTab(model: model)
                 .tabItem { Label("Agent Access", systemImage: "person.badge.key") }
                 .tag("agent-access")
+            UpdatesSettingsTab(model: model, updates: AppUpdater.shared)
+                .tabItem { Label("Updates", systemImage: "arrow.down.circle") }
+                .tag("updates")
         }
         .tint(WorkspacePalette.accent)
         .scrollContentBackground(.hidden)

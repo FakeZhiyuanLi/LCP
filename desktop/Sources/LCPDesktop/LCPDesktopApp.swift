@@ -6,6 +6,7 @@ struct LCPDesktopApp: App {
     @StateObject private var workspace: WorkspaceModel
     @NSApplicationDelegateAdaptor(DesktopAppDelegate.self) private var appDelegate
     @ObservedObject private var localUpdates = LocalUpdateMonitor.shared
+    @ObservedObject private var appUpdates = AppUpdater.shared
 
     init() {
         syntheticLifecycle("app-init")
@@ -39,6 +40,8 @@ struct LCPDesktopApp: App {
             CommandGroup(after: .appInfo) {
                 Button("Restart to Update…") { workspace.restartToUpdate() }
                     .disabled(localUpdates.ready == nil || workspace.captureInProgress)
+                Button("Check for Updates…") { appUpdates.checkNow(recording: workspace.holdsCaptureLease) }
+                    .disabled(!appUpdates.canCheckNow(recording: workspace.holdsCaptureLease))
             }
             CommandGroup(after: .newItem) {
                 Button("New Class…", systemImage: "plus") { workspace.inWorkspace("New Class") { workspace.presentedEditor = .newClass } }
@@ -101,6 +104,7 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
         workspace = workspace ?? Self.launchWorkspace
         Self.launchWorkspace = nil
         LocalUpdateMonitor.shared.start()
+        AppUpdater.shared.start()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
             guard let self, let workspace = self.workspace else { return }
             _ = workspace
@@ -225,7 +229,10 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { NSApp.terminate(nil) }
     }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        workspace?.prepareToTerminate() == true ? .terminateLater : .terminateNow
+        // Sparkle installs a prepared update once LCP exits. LCP finalizes its own
+        // recording before exiting; another recorder's recording keeps LCP open.
+        if workspace?.holdsCaptureLease != true, !AppUpdater.shared.mayQuitNow() { return .terminateCancel }
+        return workspace?.prepareToTerminate() == true ? .terminateLater : .terminateNow
     }
 }
 

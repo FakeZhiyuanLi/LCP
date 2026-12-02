@@ -14,6 +14,9 @@ import subprocess
 import sys
 import tempfile
 
+sys.dont_write_bytecode = True
+import local_updates  # noqa: E402
+
 
 SCRIPTS = Path(__file__).resolve().parent
 BUILD = SCRIPTS.parent / "build"
@@ -37,17 +40,31 @@ def verify_app(app):
 
 
 def verify_public_contents(app):
-    """The public bundle contains only the outputs produced by the release build."""
+    """The public bundle contains only the outputs produced by the release build.
+
+    Sparkle.framework comes unchanged from the pinned Swift package, so only its
+    structure is checked: its nested code and relative links inside the framework.
+    """
     expected = {Path(name) for name in (
         "Contents/Info.plist", "Contents/PkgInfo", "Contents/_CodeSignature/CodeResources",
         "Contents/MacOS/LCPDesktop", "Contents/Helpers/LCPAgentBridge", "Contents/Resources/LCP.icns",
     )} | {RECEIPT}
+    local_updates.nested_code(app)
+    framework = app / local_updates.SPARKLE
     files = set()
     for path in app.rglob("*"):
+        relative = path.relative_to(app)
+        if relative.parts[:len(local_updates.SPARKLE.parts)] == local_updates.SPARKLE.parts:
+            if path.is_symlink():
+                target = os.readlink(path)
+                inside = os.path.normpath(os.path.join(os.path.dirname(path), target))
+                if os.path.isabs(target) or not inside.startswith(str(framework) + os.sep):
+                    raise ValueError("Unexpected symlink in Sparkle.framework.")
+            continue
         if path.is_symlink():
             raise ValueError("Unexpected symlink in the app selected for public distribution.")
         if not path.is_dir():
-            files.add(path.relative_to(app))
+            files.add(relative)
     if files != expected:
         raise ValueError("The app has unexpected or missing files. Build a fresh Release app for distribution.")
     for relative in expected - {Path("Contents/Resources/LCP.icns")}:
@@ -79,10 +96,13 @@ def sign_app(app, workspace, identity, profile):
     entitlements = workspace / "desktop-entitlements.plist"
     entitlements.write_bytes(plistlib.dumps({"com.apple.security.device.audio-input": True}))
     sign = ("/usr/bin/codesign", "--force", "--sign", identity, "--options", "runtime", "--timestamp")
-    helper = app / "Contents/Helpers/LCPAgentBridge"
-    run(*sign, helper)
+    # Sparkle's helpers, Sparkle.framework and LCPAgentBridge, innermost first.
+    nested = local_updates.nested_code(app)
+    for target, options, _ in nested:
+        run(*sign, *[option for option in options if option not in ("-o", "runtime")], target)
     run(*sign, "--entitlements", entitlements, app)
-    verify_identity(helper)
+    for target, _, _ in nested:
+        verify_identity(target)
     verify_identity(app)
     verify_app(app)
     upload = workspace / "notarization-input.zip"
@@ -155,9 +175,8 @@ def package(options):
         verify_app(app)
         if options.public_preview:
             # A personal build can be the input. Keep personal signing certificates
-            # out of both Mach-O signatures in the public download.
-            for item in (app / "Contents/Helpers/LCPAgentBridge", app):
-                run("/usr/bin/codesign", "--force", "--sign", "-", "--timestamp=none", item)
+            # out of every signature in the public download, nested code included.
+            local_updates.sign_app(app, "-")
             verify_app(app)
         receipt = json.loads((app / RECEIPT).read_bytes())
         info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
@@ -222,8 +241,6 @@ def package(options):
         print(sums, end="")
         if options.dmg and not public:
             # Only this checkout's explicitly enabled personal installation subscribes.
-            sys.dont_write_bytecode = True
-            import local_updates
             try:
                 result = local_updates.publish(output, automatic=True, expected=entries[archive.name])
             except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as error:

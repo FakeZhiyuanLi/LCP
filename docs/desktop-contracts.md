@@ -147,6 +147,78 @@ catalog-backed destination and 24-hour freshness, validated at start. A process-
 or running recorder versions block desktop capture. Build a compatible recorder,
 keep original inactive for cold rollback; never interrupt a live recording.
 
+## Over-the-air updates
+
+LCP Desktop uses Sparkle 2, pinned to exactly 2.10.1, with Sparkle's standard
+user interface. The feed is `https://lcp.betanine.dev/updates/appcast.xml`
+(`SUFeedURL`); the feed and archives are HTTPS only. `SUEnableSystemProfiling` is
+false, so update checks send no system profile. `SUAllowsAutomaticUpdates` is
+false: installing always needs a click. Automatic checks start only after the
+user agrees in Sparkle's permission prompt or turns on **Check automatically**;
+**Check for Updates…** works regardless.
+
+Signatures: every archive carries an Ed25519 `sparkle:edSignature` made by
+`sign_update` with the private key in the build Mac's login Keychain (account
+`lcp-desktop`). The app holds the public key (`SUPublicEDKey`) and Sparkle rejects
+an archive whose signature, length or bundle version doesn't match its appcast
+item. The private key is never exported, committed, copied into a build or
+placed on the server. Published apps are signed inside-out with one Apple
+Development identity (Sparkle's XPC services, Autoupdate, Updater.app and
+framework, LCPAgentBridge, then the app); `publish_update.py` refuses ad-hoc
+builds, verifies `SHA256SUMS`, refuses a build that isn't newer than every build
+its channel offers, uploads the archive before the appcast, replaces the appcast
+atomically and then checks the public appcast and archive bytes and signature
+over HTTPS.
+
+Archives: `local_updates.py`, `remote_release.py` and `publish_update.py` inspect
+every ZIP member before extracting (`check_archive_members`). Members must lie in
+`LCP Desktop.app` or ditto's `__MACOSX`, with no empty, `.` or `..` path
+components and no duplicates (compared case- and normalization-insensitively, as
+APFS does). The only symlinks allowed are inside Sparkle.framework, with a
+relative target that has no empty, `.` or `..` component, and no member (nor a
+`__MACOSX` companion of one) may lie beneath any symlink. Sparkle's own links are
+all downward (`Versions/Current -> B`, `<name> -> Versions/Current/<name>`).
+
+Channels: stable items have no `<sparkle:channel>`; test builds carry
+`<sparkle:channel>testing</sparkle:channel>`. `allowedChannels` returns
+`["testing"]` only while **Receive test builds** is on (user default
+`LCPReceiveTestBuilds`). Promotion adds a stable item that reuses a test build's
+archive and signature. The appcast keeps every stable build and the newest five
+test builds; archives it no longer references are deleted, and an archive name is
+never reused for different bytes.
+
+Recording guard: the shared capture lease
+(`~/Library/Application Support/LCP Capture/capture.lock`, `flock`) blocks every
+step that could replace the app. While it is held, by LCP or the standalone
+recorder, Sparkle does not proceed with an update (`shouldProceedWithUpdate`
+throws) and a relaunch is postponed (`shouldPostponeRelaunchForUpdate`). LCP's own
+recording disables the update commands; if another recorder holds the lease, a
+click explains that updates wait for the recording. A probe never creates the
+lease and treats an unexpected lease file as held, but it takes a free lease for
+an instant, and a recorder starting at that instant would fail. So the lease is
+probed only when a decision needs it (Sparkle's proceed and relaunch hooks, the
+quit decision with a prepared update, a click on Check for Updates or Check Now,
+and opening the Updates tab), and polled every 3 seconds only while a check,
+install or quit waits for a recording; the poll stops as soon as nothing waits. Sparkle installs a prepared update when LCP exits and offers no way to
+withdraw it, so while another recorder holds the lease LCP refuses to quit and
+offers to quit when the recording ends. LCP's own recording is finalized before
+LCP exits, as before.
+
+Coexistence with `local_updates.py` (one installer per quit, never an older build
+over a newer one):
+
+1. Sparkle does not start an update (show, download or prepare it) while the local
+   updater has a build queued for this app that is equal to or newer than
+   Sparkle's candidate. **Restart to Update** installs the queued build.
+2. `local_updates.py apply` waits while Sparkle's installer job
+   (`org.lcp.Desktop-sparkle-updater`) is running, from preparation until it has
+   installed after quit. Afterwards it drops a queued build that is older than the
+   installed app, or equal to it with a different signature (another updater's
+   copy of the same build), and keeps the installed app.
+3. If a newer local build is queued after Sparkle prepared an older one, the two
+   install one after the other at that quit, never at the same time and never
+   older over newer.
+
 ## Feed v1
 
 Exporter writes immutable payloads then an atomic index.json complete generation.

@@ -5,12 +5,18 @@ set -euo pipefail
 desktop_root=$(cd "$(dirname "$0")/.." && pwd)
 configuration=Release
 output_directory=
+signing_identity=
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --configuration) configuration=${2:?Missing Debug or Release}; shift 2 ;;
     --output-directory) output_directory=${2:?Missing staging directory}; shift 2 ;;
+    --sign-identity) signing_identity=${2:?Missing signing identity}; shift 2 ;;
     --help|-h)
-      printf '%s\n' 'Usage: build-app.sh [--configuration Debug|Release] [--output-directory STAGING_DIRECTORY]' 'Builds arm64 LCP Desktop and bundled stdio helper. Never installs or launches.'
+      printf '%s\n' 'Usage: build-app.sh [--configuration Debug|Release] [--output-directory STAGING_DIRECTORY] [--sign-identity SHA1|-]' \
+        'Builds arm64 LCP Desktop and bundled stdio helper. Never installs or launches.' \
+        'Signs Sparkle.framework, its helpers, the agent helper and the app inside-out with one identity:' \
+        '--sign-identity (an Apple Development SHA-1 fingerprint, or - for ad-hoc), else the identity' \
+        'remembered by local_updates.py enable --apple-development for this checkout, else ad-hoc.'
       exit 0 ;;
     *) printf 'Unknown argument: %s\n' "$1" >&2; exit 2 ;;
   esac
@@ -19,7 +25,22 @@ output_directory=${output_directory:-"$desktop_root/build/$configuration"}
 case "$configuration" in Debug|Release) ;; *) printf '%s\n' 'Configuration must be Debug or Release.' >&2; exit 2 ;; esac
 [ "$(uname -s)" = Darwin ] || { printf '%s\n' 'Run this script on the target Mac.' >&2; exit 1; }
 [ "$(uname -m)" = arm64 ] || { printf '%s\n' 'This release builds for the Apple Silicon Mac (arm64).' >&2; exit 1; }
-signing_identity=$(python3 -IB "$desktop_root/scripts/local_updates.py" build-signer)
+if [ -z "$signing_identity" ]; then
+  signing_identity=$(python3 -IB "$desktop_root/scripts/local_updates.py" build-signer)
+elif [ "$signing_identity" != - ]; then
+  # An explicit identity must be a valid Apple Development identity in this Mac's Keychain.
+  python3 -IB - "$signing_identity" <<'PY'
+import re, subprocess, sys
+wanted = sys.argv[1].upper()
+if not re.fullmatch(r"[0-9A-F]{40}", wanted):
+    raise SystemExit("Pass --sign-identity as a 40-character SHA-1 fingerprint, or - for ad-hoc.")
+listing = subprocess.check_output(["/usr/bin/security", "find-identity", "-v", "-p", "codesigning"], text=True)
+found = {f.upper() for f in re.findall(r'^\s*\d+\)\s+([0-9A-Fa-f]{40})\s+"Apple Development:[^"\n]+"', listing, re.M)}
+if wanted not in found:
+    raise SystemExit("The selected Apple Development identity is not available in this Mac's Keychain.")
+PY
+  signing_identity=$(printf '%s' "$signing_identity" | tr '[:lower:]' '[:upper:]')
+fi
 
 output_directory=$(python3 - "$output_directory" <<'PY'
 from pathlib import Path
@@ -118,8 +139,9 @@ for line in subprocess.check_output(['/usr/bin/otool', '-l', binary], text=True)
         subprocess.run(['/usr/bin/install_name_tool', '-delete_rpath', path, binary], check=True)
 PY
 fi
-/usr/bin/codesign --force --sign "$signing_identity" --timestamp=none --identifier org.lcp.Desktop.AgentBridge "$staging_directory/LCP Desktop.app/Contents/Helpers/LCPAgentBridge"
-/usr/bin/codesign --force --sign "$signing_identity" --timestamp=none "$staging_directory/LCP Desktop.app"
+# Inside-out with one identity: Sparkle's XPC services, Autoupdate, Updater.app and
+# framework, then LCPAgentBridge, then the app (local_updates.sign_app).
+python3 -IB "$desktop_root/scripts/local_updates.py" sign-app --identity "$signing_identity" "$staging_directory/LCP Desktop.app"
 "$desktop_root/scripts/verify-release.sh" --app "$staging_directory/LCP Desktop.app"
 # Only the caller-selected staging copy is replaced. The installed recorder is
 # never read, replaced, stopped or launched by packaging.

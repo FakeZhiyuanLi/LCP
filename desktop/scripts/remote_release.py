@@ -2,8 +2,9 @@
 
 Run build-app.sh and package-release.sh --dmg in the build Mac's checkout. On
 the Mac that runs LCP Desktop, this command copies that release over SSH,
-verifies its checksums and bundle, signs it with the Apple Development identity
-selected for local updates, and queues it. The local updater installs it after
+verifies its checksums and bundle, signs its nested code (Sparkle.framework and
+the agent helper) and the app with the Apple Development identity selected for
+local updates, and queues it. The local updater installs it after
 LCP Desktop quits and any lecture recording finishes.
 """
 
@@ -109,11 +110,8 @@ def read_receipt(app: Path) -> dict:
 
 
 def sign(app: Path, identity: str) -> None:
-    """Match build-app.sh: sign the bundled helper, then the app, without entitlements."""
-    helper = app / "Contents/Helpers/LCPAgentBridge"
-    for target, options in ((helper, ("--identifier", updates.BRIDGE_ID)), (app, ())):
-        subprocess.run(["/usr/bin/codesign", "--force", "--sign", identity, "--timestamp=none",
-                        *options, str(target)], check=True)
+    """Match build-app.sh: sign Sparkle's nested code and the helper inside-out, then the app."""
+    updates.sign_app(app, identity)
 
 
 def imported_manifest(manifest: dict, archive_digest: str, remote: Remote, release: str,

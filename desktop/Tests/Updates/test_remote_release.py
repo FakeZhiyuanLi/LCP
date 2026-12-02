@@ -12,8 +12,10 @@ from unittest import mock
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import local_updates as updates
 import remote_release as remote
+import update_fixtures as fixtures
 
 
 class LocalRemote:
@@ -46,21 +48,28 @@ class RemoteReleaseTests(unittest.TestCase):
         })
         self.new = self.release(2)
 
-    def release(self, build, distribution="personal local distribution"):
+    def release(self, build, distribution="personal local distribution", sparkle=False):
         folder = self.base / "build-mac" / f"LCPDesktop-2026113{build}T000000Z"
-        bundle = folder / "staging" / updates.APP
-        macos = bundle / "Contents/MacOS"
-        macos.mkdir(parents=True)
-        shutil.copy("/bin/sleep", macos / "LCPDesktop")
-        info = {"CFBundleIdentifier": "org.lcp.Desktop", "CFBundleExecutable": "LCPDesktop",
-                "CFBundlePackageType": "APPL", "CFBundleVersion": str(build),
-                "CFBundleShortVersionString": "1." + str(build)}
-        (bundle / "Contents/Info.plist").write_bytes(plistlib.dumps(info))
+        if sparkle:
+            bundle = fixtures.make_app(folder / "staging", build)
+        else:
+            bundle = folder / "staging" / updates.APP
+            macos = bundle / "Contents/MacOS"
+            macos.mkdir(parents=True)
+            shutil.copy("/bin/sleep", macos / "LCPDesktop")
+            info = {"CFBundleIdentifier": "org.lcp.Desktop", "CFBundleExecutable": "LCPDesktop",
+                    "CFBundlePackageType": "APPL", "CFBundleVersion": str(build),
+                    "CFBundleShortVersionString": "1." + str(build)}
+            (bundle / "Contents/Info.plist").write_bytes(plistlib.dumps(info))
+        info = plistlib.loads((bundle / "Contents/Info.plist").read_bytes())
         receipt = bundle / "Contents/Resources/BuildReceipt.json"
-        receipt.parent.mkdir()
+        receipt.parent.mkdir(exist_ok=True)
         updates.write_json(receipt, {"configuration": "Release", "git_head": "f" * 40, "git_dirty": False})
-        subprocess.run(["/usr/bin/codesign", "--force", "--sign", "-", bundle], check=True,
-                       stderr=subprocess.DEVNULL)
+        if sparkle:
+            updates.sign_app(bundle, "-")
+        else:
+            subprocess.run(["/usr/bin/codesign", "--force", "--sign", "-", bundle], check=True,
+                           stderr=subprocess.DEVNULL)
         archive = folder / updates.ARCHIVE
         subprocess.run(["/usr/bin/ditto", "-c", "-k", "--keepParent", bundle, archive], check=True)
         shutil.rmtree(folder / "staging")
@@ -165,6 +174,44 @@ class RemoteReleaseTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "receipt"):
                 self.import_new()
         self.assert_nothing_imported()
+
+
+    def test_default_signer_resigns_nested_sparkle_code_inside_out(self):
+        new = self.release(3, sparkle=True)
+        config = updates.read_json(self.root / "config.json")
+        updates.write_json(self.root / "config.json", {**config, "developmentIdentity": "A" * 40})
+        calls = []
+        real = subprocess.run
+
+        def codesign(args, *rest, **options):
+            args = [str(a) for a in args]
+            if args[0] == "/usr/bin/codesign" and "--sign" in args:
+                index = args.index("--sign")
+                calls.append((Path(args[-1]).relative_to(scratch[0]) if scratch else Path(args[-1]), args[index + 1]))
+                args[index + 1] = "-"
+            return real(args, *rest, **options)
+
+        scratch = []
+        unpack = updates.unpack
+
+        def remember(archive, folder, meta):
+            app = unpack(archive, folder, meta)
+            scratch.append(app)
+            return app
+
+        with mock.patch.object(updates, "unpack", side_effect=remember), \
+                mock.patch.object(updates.subprocess, "run", side_effect=codesign), \
+                mock.patch.object(updates, "verify_development_signer"):
+            output, _, result = remote.import_release(LocalRemote(), str(new), root=self.root,
+                                                      destination=self.imports, verify=updates.signature)
+
+        self.assertIn("Queued", result)
+        expected = list(fixtures.SPARKLE_ORDER) + [fixtures.HELPER, Path(".")]
+        self.assertEqual([path for path, _ in calls], expected)
+        self.assertEqual({identity for _, identity in calls}, {"A" * 40})
+        imported = self.base / "check"
+        subprocess.run(["/usr/bin/ditto", "-x", "-k", output / updates.ARCHIVE, imported], check=True)
+        subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", imported / updates.APP], check=True)
 
 
 class RemoteInputTests(unittest.TestCase):

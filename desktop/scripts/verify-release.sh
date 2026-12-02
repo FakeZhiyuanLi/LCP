@@ -16,7 +16,7 @@ for binary in "$app_path/Contents/MacOS/LCPDesktop" "$app_path/Contents/Helpers/
   [ -x "$binary" ] || { printf 'Missing executable: %s\n' "$binary" >&2; exit 1; }
   [ "$(/usr/bin/lipo -archs "$binary")" = arm64 ] || { printf 'Unexpected architecture: %s\n' "$binary" >&2; exit 1; }
 done
-python3 - "$app_path" <<'PY'
+python3 -B - "$app_path" "$desktop_root/scripts" <<'PY'
 from pathlib import Path
 import hashlib,json,plistlib,subprocess,sys,tempfile
 app=Path(sys.argv[1]);info=plistlib.loads((app/'Contents/Info.plist').read_bytes())
@@ -57,5 +57,16 @@ renditions = json.loads(subprocess.run(['/usr/bin/xcrun', 'assetutil', '--info',
 stacks = {r.get('Appearance') for r in renditions if isinstance(r, dict) and r.get('AssetType') == 'IconImageStack' and r.get('Name') == icon_name}
 for appearance in ('NSAppearanceNameAqua', 'NSAppearanceNameDarkAqua'):
     assert appearance in stacks, 'Assets.car lacks the ' + appearance + ' app icon stack'
+# Over-the-air updates (build 99 and later): Sparkle's feed, key and nested code.
+if int(info['CFBundleVersion']) >= 99:
+    import base64
+    assert info.get('SUFeedURL') == 'https://lcp.betanine.dev/updates/appcast.xml', 'Unexpected Sparkle feed URL'
+    assert len(base64.b64decode(info.get('SUPublicEDKey', ''), validate=True)) == 32, 'Missing SUPublicEDKey'
+    assert info.get('SUEnableSystemProfiling') is False, 'Sparkle system profiling must stay off'
+    assert info.get('SUAllowsAutomaticUpdates') is False, 'Installing an update must need a click'
+    sys.path.insert(0, sys.argv[2])
+    import local_updates
+    for item, _, _ in local_updates.nested_code(app):
+        subprocess.run(['/usr/bin/codesign', '--verify', '--strict', item], check=True)
 print('Verified native arm64 bundle, helper, signature, Dock presence and citation registration.')
 PY

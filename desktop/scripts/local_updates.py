@@ -9,12 +9,14 @@ import json
 import os
 from pathlib import Path
 import plistlib
+import posixpath
 import re
 import shutil
 import stat
 import subprocess
 import sys
 import tempfile
+import unicodedata
 
 
 SCRIPTS = Path(__file__).resolve().parent
@@ -27,6 +29,20 @@ APP = "LCP Desktop.app"
 ARCHIVE = "LCPDesktop-arm64.zip"
 PENDING = Path("queue/pending.json")
 BRIDGE_ID = "org.lcp.Desktop.AgentBridge"
+HELPER = Path("Contents/Helpers/LCPAgentBridge")
+SPARKLE = Path("Contents/Frameworks/Sparkle.framework")
+# Sparkle's documented order for re-signing its helpers, innermost first. Its
+# helpers keep the hardened runtime they ship with; only Downloader.xpc keeps
+# entitlements.
+SPARKLE_CODE = (
+    ("Versions/B/XPCServices/Installer.xpc", ("-o", "runtime")),
+    ("Versions/B/XPCServices/Downloader.xpc", ("-o", "runtime", "--preserve-metadata=entitlements")),
+    ("Versions/B/Autoupdate", ("-o", "runtime")),
+    ("Versions/B/Updater.app", ("-o", "runtime")),
+    (".", ("-o", "runtime")),
+)
+# Sparkle's installer runs as this launchd job while it prepares or installs an update.
+SPARKLE_INSTALLER = "org.lcp.Desktop-sparkle-updater"
 LSREGISTER = ("/System/Library/Frameworks/CoreServices.framework/Frameworks/"
               "LaunchServices.framework/Support/lsregister")
 
@@ -118,15 +134,54 @@ def build_signer(root=ROOT):
     return "-"
 
 
+def nested_code(app):
+    """Separately signed code inside the app, innermost first: (path, codesign options, pinned identifier).
+
+    Builds before Sparkle have only the agent helper. Anything else in
+    Contents/Frameworks is refused, so no nested code is left unsigned.
+    """
+    items = []
+    frameworks = app / "Contents/Frameworks"
+    if os.path.lexists(frameworks):
+        require(frameworks.is_dir() and not frameworks.is_symlink() and
+                [p.name for p in frameworks.iterdir()] == [SPARKLE.name],
+                "Unexpected code in Contents/Frameworks. Only Sparkle.framework is expected.")
+        framework = app / SPARKLE
+        require(framework.is_dir() and not framework.is_symlink(), "Sparkle.framework is not a directory.")
+        for relative, options in SPARKLE_CODE:
+            target = framework / relative
+            require(target.exists() and not target.is_symlink(), f"Sparkle.framework is missing {relative}.")
+            items.append((target, options, None))
+    items.append((app / HELPER, ("--identifier", BRIDGE_ID), BRIDGE_ID))
+    return items
+
+
+def sign_app(app, identity):
+    """Sign every nested item inside-out, then the app, with one identity and no entitlements of our own."""
+    for target, options, _ in nested_code(app):
+        subprocess.run(["/usr/bin/codesign", "--force", "--sign", identity, "--timestamp=none",
+                        *options, str(target)], check=True)
+    subprocess.run(["/usr/bin/codesign", "--force", "--sign", identity, "--timestamp=none", str(app)], check=True)
+
+
 def verify_development_signer(app, config):
     fingerprint = config.get("developmentIdentity")
     if fingerprint is None:
         return
     require(isinstance(fingerprint, str) and re.fullmatch(r"[0-9A-F]{40}", fingerprint), "Invalid local signing identity.")
-    for target, identifier in ((app, "org.lcp.Desktop"), (app / "Contents/Helpers/LCPAgentBridge", BRIDGE_ID)):
-        requirement = f'=anchor apple generic and certificate leaf = H"{fingerprint}" and identifier "{identifier}"'
+    targets = [(target, identifier) for target, _, identifier in nested_code(app)] + [(app, "org.lcp.Desktop")]
+    for target, identifier in targets:
+        requirement = f'=anchor apple generic and certificate leaf = H"{fingerprint}"'
+        if identifier:
+            requirement += f' and identifier "{identifier}"'
         check = subprocess.run(["/usr/bin/codesign", "--verify", "--strict", "-R", requirement, target], capture_output=True)
         require(check.returncode == 0, "Build this release with the configured Apple Development identity before installing it.")
+
+
+def sparkle_installer_active():
+    """Whether Sparkle's installer for this app is running: it installs when LCP Desktop quits."""
+    result = subprocess.run(["/bin/launchctl", "print", f"{DOMAIN}/{SPARKLE_INSTALLER}"], capture_output=True)
+    return result.returncode == 0 and re.search(rb"^\s*state = running$", result.stdout or b"", re.MULTILINE) is not None
 
 
 def running(app):
@@ -217,15 +272,57 @@ def publish(release, root=ROOT, automatic=False, expected=None):
         return f"Queued LCP Desktop {meta['version']} for {config['app']}."
 
 
+def _fold(path):
+    # APFS compares names without case or Unicode normalization differences by default.
+    return unicodedata.normalize("NFD", path).casefold()
+
+
+def _plain_parts(path):
+    parts = path.split("/")
+    return parts if all(part not in ("", ".", "..") for part in parts) else None
+
+
+def check_archive_members(package):
+    """Accept only our release format, before anything is extracted.
+
+    One native bundle and ditto's AppleDouble companions. The only symlinks are
+    Sparkle.framework's own links, which point downward: a link must lie inside the
+    framework, its target must be relative with no empty, "." or ".." component, and
+    no member may lie beneath any link. Extraction then never writes or resolves
+    through a link, and every link resolves inside the framework.
+    """
+    framework = _fold(posixpath.join(APP, str(SPARKLE))) + "/"
+    seen, links, paths = set(), [], []
+    for member in package.infolist():
+        name = member.filename.rstrip("/")
+        parts = _plain_parts(name)
+        require(parts is not None and parts[0] in (APP, "__MACOSX"), "Unexpected file in update archive.")
+        key = _fold(name)
+        require(key not in seen, "Unexpected duplicate file in update archive.")
+        seen.add(key)
+        if parts[0] == "__MACOSX":
+            # ditto applies __MACOSX/<dir>/._<name> to <dir>/<name>.
+            last = parts[-1][2:] if parts[-1].startswith("._") else parts[-1]
+            paths.append(_fold("/".join(parts[1:-1] + [last])))
+        else:
+            paths.append(key)
+        if stat.S_ISLNK(member.external_attr >> 16):
+            try:
+                target = package.read(member).decode("utf-8")
+            except UnicodeDecodeError:
+                target = ""
+            require(key.startswith(framework) and "\0" not in target and _plain_parts(target) is not None,
+                    "Unexpected link in update archive.")
+            links.append(key)
+    for path in paths:
+        require(not any(path.startswith(link + "/") for link in links),
+                "Unexpected file beneath a link in update archive.")
+
+
 def unpack(archive, folder, meta):
-    # Only our release format is accepted; it has a single, flat native bundle
-    # and ditto's optional AppleDouble companions. It contains no symlinks.
     import zipfile
     with zipfile.ZipFile(archive) as package:
-        for member in package.infolist():
-            name = Path(member.filename)
-            require(name.parts and name.parts[0] in (APP, "__MACOSX") and ".." not in name.parts and
-                    not stat.S_ISLNK(member.external_attr >> 16), "Unexpected file in update archive.")
+        check_archive_members(package)
     subprocess.run(["/usr/bin/ditto", "-x", "-k", archive, folder], check=True)
     candidate = folder / APP
     require(identity(candidate) == meta, "Release and bundle versions differ.")
@@ -245,15 +342,23 @@ def apply(root=ROOT, capture=LEASE):
         checksum = update["sha256"]
         require(re.fullmatch(r"[0-9a-f]{64}", checksum), "Invalid update archive digest.")
         archive = root / (checksum + ".zip")
+        # One installer per quit: while Sparkle's installer runs, it owns this app.
+        # Afterwards, the checks below drop a queued build it superseded.
+        if sparkle_installer_active():
+            return "Waiting for Sparkle to finish updating LCP Desktop."
         installed = identity(dest)
         if installed["build"] >= meta["build"]:
-            if installed["build"] == meta["build"]:
-                require(installed == meta and signature(dest) == update["cdhash"],
-                        "Installed build number matches a different app signature.")
-                verify_development_signer(dest, config)
-                # The previous run may have stopped between the exchange and the refresh.
-                refresh(dest)
             result = "Already installed or superseded."
+            if installed["build"] == meta["build"]:
+                if signature(dest) == update["cdhash"]:
+                    require(installed == meta, "Installed build number matches a different version.")
+                    verify_development_signer(dest, config)
+                    # The previous run may have stopped between the exchange and the refresh.
+                    refresh(dest)
+                else:
+                    # Sparkle or a disk image installed its own copy of this build. Never
+                    # replace an equal build; keep the installed copy and drop ours.
+                    result = f"Build {meta['build']} was already installed by another updater."
         elif running(dest):
             return "Waiting for LCP Desktop to quit."
         else:
@@ -348,6 +453,9 @@ def main():
     enable_command.add_argument("--apple-development", nargs="?", const="auto", metavar="FINGERPRINT",
                                 help="remember an Apple Development identity for personal builds from this checkout")
     commands.add_parser("build-signer", help="show this checkout's code signing selector for build-app.sh")
+    sign_command = commands.add_parser("sign-app", help="sign a staged app's nested code inside-out, then the app")
+    sign_command.add_argument("--identity", required=True, help="'-' for ad-hoc, or a signing identity's SHA-1")
+    sign_command.add_argument("app", type=Path)
     commands.add_parser("publish").add_argument("release", type=Path)
     for command in ("status", "apply", "disable"):
         commands.add_parser(command)
@@ -357,6 +465,11 @@ def main():
             result = enable(options.app, options.apple_development)
         elif options.command == "build-signer":
             result = build_signer()
+        elif options.command == "sign-app":
+            require(options.identity == "-" or re.fullmatch(r"[0-9A-Fa-f]{40}", options.identity),
+                    "Pass '-' or a 40-character SHA-1 signing identity.")
+            sign_app(options.app, options.identity)
+            result = f"Signed {options.app} and its nested code."
         elif not (ROOT / "config.json").exists():
             require(options.command in ("status", "disable"), "Enable local updates first.")
             result = "Local automatic updates are disabled."

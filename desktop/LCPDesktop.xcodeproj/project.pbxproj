@@ -15,6 +15,7 @@
 		100000000000000000000007 /* LCP.icon in Resources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000006 /* LCP.icon */; };
 		100000000000000000000008 /* LCPMark-Light.png in Resources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000007 /* LCPMark-Light.png */; };
 		100000000000000000000009 /* LCPMark-Dark.png in Resources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000008 /* LCPMark-Dark.png */; };
+		10000000000000000000000A /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = 900000000000000000000007 /* Sparkle */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -33,7 +34,7 @@
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
-		400000000000000000000001 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (100000000000000000000001, 100000000000000000000002, 100000000000000000000003, ); runOnlyForDeploymentPostprocessing = 0; };
+		400000000000000000000001 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (100000000000000000000001, 100000000000000000000002, 100000000000000000000003, 10000000000000000000000A /* Sparkle in Frameworks */, ); runOnlyForDeploymentPostprocessing = 0; };
 		400000000000000000000002 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (100000000000000000000005, ); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXFrameworksBuildPhase section */
 
@@ -51,7 +52,7 @@
 			dependencies = ();
 			fileSystemSynchronizedGroups = (300000000000000000000001, );
 			name = LCPDesktop;
-			packageProductDependencies = (900000000000000000000001, 900000000000000000000002, 900000000000000000000003, );
+			packageProductDependencies = (900000000000000000000001, 900000000000000000000002, 900000000000000000000003, 900000000000000000000007 /* Sparkle */, );
 			productName = "LCP Desktop";
 			productReference = 200000000000000000000001;
 			productType = "com.apple.product-type.application";
@@ -80,7 +81,7 @@
 			knownRegions = (en, Base, );
 			mainGroup = 500000000000000000000001;
 			minimizedProjectReferenceProxies = 1;
-			packageReferences = (900000000000000000000005, 900000000000000000000006, );
+			packageReferences = (900000000000000000000005, 900000000000000000000006, 900000000000000000000008 /* XCRemoteSwiftPackageReference "Sparkle" */, );
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 500000000000000000000002;
 			projectDirPath = "";
@@ -133,11 +134,23 @@
 		900000000000000000000006 /* XCLocalSwiftPackageReference "../client" */ = {isa = XCLocalSwiftPackageReference; relativePath = ../client; };
 /* End XCLocalSwiftPackageReference section */
 
+/* Begin XCRemoteSwiftPackageReference section */
+		900000000000000000000008 /* XCRemoteSwiftPackageReference "Sparkle" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/sparkle-project/Sparkle";
+			requirement = {
+				kind = exactVersion;
+				version = 2.10.1;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
 /* Begin XCSwiftPackageProductDependency section */
 		900000000000000000000001 /* LCPContextCore */ = {isa = XCSwiftPackageProductDependency; package = 900000000000000000000005; productName = LCPContextCore; };
 		900000000000000000000002 /* LCPContextServices */ = {isa = XCSwiftPackageProductDependency; package = 900000000000000000000005; productName = LCPContextServices; };
 		900000000000000000000003 /* LCPClient */ = {isa = XCSwiftPackageProductDependency; package = 900000000000000000000006; productName = LCPClient; };
 		900000000000000000000004 /* LCPContextCore */ = {isa = XCSwiftPackageProductDependency; package = 900000000000000000000005; productName = LCPContextCore; };
+		900000000000000000000007 /* Sparkle */ = {isa = XCSwiftPackageProductDependency; package = 900000000000000000000008 /* XCRemoteSwiftPackageReference "Sparkle" */; productName = Sparkle; };
 /* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 700000000000000000000001 /* Project object */;
