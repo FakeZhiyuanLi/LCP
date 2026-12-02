@@ -154,7 +154,7 @@ final class SyncController: ObservableObject {
     func changePassword(current: String, new: String) {
         perform("Changing your password…") { service in
             try await service.changePassword(current: current, new: new)
-            self.notice = "Password changed. Other Macs must sign in again, and each agent needs a rotated token (Agent Access)."
+            self.notice = "Password changed. Other Macs must sign in again, and each agent needs a rotated token (\(SettingsSection.agentSharing.path))."
             await self.agentAccess.publishAll(manual: false)
         }
     }
@@ -325,8 +325,8 @@ final class SyncController: ObservableObject {
             let unavailable = plan.unavailable
             workspace.openRecoveredLibrary(restored)
             workspace.sync?.unavailableAfterRestore = unavailable
-            let missing = unavailable.isEmpty ? "" : " \(unavailable.count) transcript\(unavailable.count == 1 ? " was" : "s were") unavailable; see Settings › Sync."
-            workspace.notice = "Restored from LCP Sync into a new library. The previous library remains at \(oldRoot.path). Sign in to LCP Sync in Settings › Sync to back up the restored library.\(missing)"
+            let missing = unavailable.isEmpty ? "" : " \(unavailable.count) transcript\(unavailable.count == 1 ? " was" : "s were") unavailable; see \(SettingsSection.lcpSync.path)."
+            workspace.notice = "Restored from LCP Sync into a new library. The previous library remains at \(oldRoot.path). Sign in to LCP Sync in \(SettingsSection.lcpSync.path) to back up the restored library.\(missing)"
         }
     }
 

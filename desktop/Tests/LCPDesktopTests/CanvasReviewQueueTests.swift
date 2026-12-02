@@ -24,7 +24,7 @@ final class CanvasReviewQueueTests: XCTestCase {
             provider: "uci-canvas", remoteID: "46/assignments/11", title: "Graph assignment")
         model.refresh()
 
-        for route in [WorkspaceRoute.welcome, .classDetail(poetry.id)] {
+        for route in [WorkspaceRoute.home, .classDetail(poetry.id)] {
             model.selection = route
             model.presentNextCanvasReview()
             let review = try XCTUnwrap(model.presentedCanvasCourseworkReview)
@@ -38,7 +38,7 @@ final class CanvasReviewQueueTests: XCTestCase {
 
         // CourseworkService's own checks still apply: a review of an outdated
         // material revision is refused even when opened from Settings.
-        model.selection = .welcome
+        model.selection = .home
         model.presentNextCanvasReview()
         let stale = try XCTUnwrap(model.presentedCanvasCourseworkReview)
         let revised = UniversityDocument(filename: "Assignment.txt", data: Data("Revised fictional graph assignment".utf8),

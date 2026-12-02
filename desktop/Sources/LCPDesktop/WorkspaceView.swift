@@ -5,6 +5,7 @@ import LCPContextServices
 
 struct WorkspaceView: View {
     @ObservedObject var model: WorkspaceModel
+    @Environment(\.openSettings) private var openSettings
     var body: some View {
         NavigationSplitView {
             WorkspaceSidebar(model: model)
@@ -22,19 +23,28 @@ struct WorkspaceView: View {
                         if let enrollment = model.state.classes.first(where: { $0.id == id }) {
                             ClassContextView(model: model, enrollment: enrollment).id(id)
                         } else { WelcomeView(model: model) }
-                    case .capture: CaptureWorkspaceView(model: model)
-                    case .universityConnections: ConnectionsOverview(model: model).id(model.rootURL)
-                    case .planner: ClassPlannerView(model: model).id(model.rootURL).navigationTitle("Study Planner")
-                    case .universityChat: ClassChatView(model: model).id(model.rootURL).navigationTitle("University Chat")
-                    case .chatHistory: ChatHistoryView(model: model).id(model.rootURL).navigationTitle("Chat History")
-                    case .connections: AgentConnectionsView(model: model)
-                    case .review: ProposalReviewView(model: model)
-                    default: WelcomeView(model: model)
+                    case .connections: ConnectionsPage(model: model).id(model.rootURL)
+                    case .planner: ClassPlannerView(model: model).id(model.rootURL).navigationTitle("Planner")
+                    case .chat: ChatPage(model: model).id(model.rootURL).navigationTitle("Chat")
+                    case .home, nil: WelcomeView(model: model)
                     }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(WorkspacePalette.canvas)
+            .toolbar {
+                // Record is always in the window toolbar (formerly the sidebar's Capture row).
+                if #available(macOS 26.0, *) {
+                    // The button draws its own system glass; the toolbar's shared glass would
+                    // otherwise wrap it tightly.
+                    ToolbarItem(placement: .primaryAction) { ToolbarRecordButton(model: model) }
+                        .sharedBackgroundVisibility(.hidden)
+                    // Keeps the button off the window's rounded trailing edge.
+                    ToolbarSpacer(.fixed, placement: .primaryAction)
+                } else {
+                    ToolbarItem(placement: .primaryAction) { ToolbarRecordButton(model: model) }
+                }
+            }
             .safeAreaInset(edge: .top) {
                 if model.missingPayloadCount > 0 {
                     Label("\(model.missingPayloadCount) source payload(s) are unavailable. Existing context remains usable; relink exact originals or restore a verified backup.", systemImage: "doc.badge.exclamationmark")
@@ -61,7 +71,7 @@ struct WorkspaceView: View {
                     Text(transfer == .restore ? "Validating and restoring your library…" : "Backing up your library…")
                     Spacer()
                     if transfer == .restore, model.captureIsRecording {
-                        Button("Stop and Finalize Recording") { model.capture?.stop() }
+                        Button("Stop and Finalize Recording") { model.stopCapture() }
                     }
                     Button("Cancel") { model.cancelLibraryTransfer() }
                         .accessibilityLabel(transfer == .restore ? "Cancel restore" : "Cancel backup")
@@ -69,12 +79,20 @@ struct WorkspaceView: View {
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in model.pollLocalChanges() }
-        .onAppear { model.startLocalPolling() }
+        .onAppear {
+            model.startLocalPolling()
+            let open = openSettings
+            model.showSettingsWindow = {
+                NSApp.activate(ignoringOtherApps: true)
+                open()
+            }
+        }
         .sheet(item: $model.presentedEditor) { editor in
             switch editor {
             case .newTerm: TermEditor(model: model)
             case .editTerm: TermEditor(model: model, existing: model.state.terms.first { $0.id == model.editingTermID })
             case .newClass: ClassEditor(model: model, existing: nil)
+            case .newClassInTerm(let termID): ClassEditor(model: model, existing: nil, editor: .newClassInTerm(termID))
             case .editClass(let id):
                 if let course = model.state.classes.first(where: { $0.id == id }) {
                     ClassEditor(model: model, existing: course)
@@ -90,6 +108,13 @@ struct WorkspaceView: View {
             }
         }
         .sheet(item: $model.presentedCitation) { citation in CitationReaderView(model: model, citation: citation) }
+        .sheet(item: $model.recordingOptions, onDismiss: { model.recordingOptionsDismissed() }) { _ in
+            RecordingOptionsSheet(model: model)
+        }
+        .sheet(item: $model.captureConfirmation, onDismiss: {
+            // Closing the sheet never discards: the recording stays pending behind the banner.
+            if model.captureConfirmation == nil && model.capture?.pendingDecision != nil { model.deferCaptureConfirmation() }
+        }) { pending in CaptureConfirmationSheet(model: model, pending: pending) }
         .sheet(item: $model.presentedCanvasCourseworkReview) { review in
             CourseworkReviewView(model: model, review: review)
         }
@@ -109,16 +134,12 @@ private struct WorkspaceSidebar: View {
     @Environment(\.colorScheme) private var colorScheme
     @FocusState private var focusedRoute: WorkspaceRoute?
     @State private var hoveredRoute: WorkspaceRoute?
+    /// The ring shows only for keyboard focus, not the initial focus at launch or a click.
+    @State private var keyboardFocus = false
 
     private static let appVersion = AppVersionInfo(
         infoDictionary: Bundle.main.infoDictionary,
         receipt: AppVersionInfo.readReceipt(at: Bundle.main.url(forResource: "BuildReceipt", withExtension: "json")))
-
-    private var visibleRoutes: [WorkspaceRoute] {
-        [.welcome, .capture, .universityConnections] + model.visibleClassGroups.flatMap { group in
-            group.classes.map { .classDetail($0.id) }
-        } + [.planner, .universityChat, .chatHistory, .connections, .review]
-    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -134,80 +155,20 @@ private struct WorkspaceSidebar: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 3) {
-                        row(.welcome, title: "Class Library", icon: "square.grid.2x2")
-                            .contextMenu {
-                                Button("Open Class Library") { model.selection = .welcome }
-                                Divider()
-                                createItems
-                                Divider()
-                                Toggle("Show Archived", isOn: $model.showArchived)
-                            }
-                        row(.capture, title: "Capture", icon: "mic")
-                            .contextMenu { Button("Open Capture") { model.selection = .capture } }
-                        row(.universityConnections, title: "Connections", icon: "link")
-                            .contextMenu { Button("Manage Connections") { model.selection = .universityConnections } }
+                        ForEach(WorkspaceSidebarItem.primary, id: \.title) { item in
+                            row(item.route, title: item.title, icon: item.symbol,
+                                count: item.route == .connections ? model.pendingProposalCount : 0,
+                                countLabel: "waiting for review")
+                                .contextMenu { primaryMenu(item.route) }
+                        }
                         ForEach(model.visibleClassGroups) { group in
-                            Text(group.title)
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(WorkspacePalette.muted)
-                                .padding(.leading, 9).padding(.top, 20).padding(.bottom, 4)
-                                .accessibilityAddTraits(.isHeader)
-                                .contextMenu {
-                                    if let term = group.term {
-                                        Button("Edit Term…") { model.editingTermID = term.id; model.presentedEditor = .editTerm }
-                                        Button(term.archived ? "Unarchive Term" : "Archive Term") {
-                                            model.mutate { state in
-                                                if let index = state.terms.firstIndex(where: { $0.id == term.id }) {
-                                                    state.terms[index].archived.toggle()
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
+                            termHeader(group)
                             ForEach(group.classes) { course in
                                 row(.classDetail(course.id), title: course.shortLabel,
                                     subtitle: course.displayLabel == course.title ? nil : course.title, icon: "book.closed")
                                     .contextMenu { ClassMenuItems(model: model, enrollment: course, includeOpen: true) }
                             }
                         }
-                        Text("Study Tools")
-                            .font(.system(size: 11, weight: .semibold)).foregroundStyle(WorkspacePalette.muted)
-                            .padding(.leading, 9).padding(.top, 20).padding(.bottom, 4)
-                            .accessibilityAddTraits(.isHeader)
-                        row(.planner, title: "Study Planner", icon: "sparkles")
-                            .contextMenu {
-                                Button("Open Study Planner") { model.selection = .planner }
-                            }
-                        row(.universityChat, title: "University Chat", icon: "bubble.left.and.bubble.right")
-                            .contextMenu {
-                                Button("Open University Chat") { model.openUniversityChat() }
-                            }
-                        row(.chatHistory, title: "Chat History",
-                            subtitle: model.chatHistoryThreads.isEmpty ? nil :
-                                model.chatHistoryThreads.count == 1 ? "1 saved chat" :
-                                "\(model.chatHistoryThreads.count) saved chats",
-                            icon: "clock.arrow.circlepath")
-                            .contextMenu {
-                                Button("Open Chat History") { model.openChatHistory() }
-                            }
-                        row(.connections, title: "Agent Connections", icon: "point.3.connected.trianglepath.dotted")
-                            .contextMenu {
-                                Button("Open Agent Connections") { model.selection = .connections }
-                                Button("New Local Agent Grant…") {
-                                    model.selection = .connections
-                                    model.presentedEditor = .newAgentGrant
-                                }
-                                Button("Add BYOK Provider…") {
-                                    model.selection = .connections
-                                    model.presentedEditor = .newBYOKProvider
-                                }
-                            }
-                        row(.review, title: "Review Proposals", icon: "checkmark.bubble",
-                            count: model.state.proposals.filter { $0.state == "pending" }.count)
-                            .contextMenu {
-                                Button("Review Proposals") { model.selection = .review }
-                                Button("Open Agent Connections") { model.selection = .connections }
-                            }
                     }
                     .padding(.horizontal, 10).padding(.bottom, 12)
                 }
@@ -232,41 +193,96 @@ private struct WorkspaceSidebar: View {
                 SettingsLink { Text("Open Settings…") }
             }
             .accessibilityIdentifier("workspace-settings")
-            .padding(.horizontal, 10).padding(.top, 6)
-            HStack {
-                Menu {
-                    createItems
-                } label: {
-                    Label("Add", systemImage: "plus").foregroundStyle(WorkspacePalette.ink)
-                }
-                .menuStyle(.borderlessButton).fixedSize()
-                Spacer()
-                Toggle(isOn: $model.showArchived) {
-                    Text("Archived").font(.caption).foregroundStyle(WorkspacePalette.ink)
-                }
-                .toggleStyle(.checkbox)
-                .help("Show archived classes and terms")
-            }
-            .padding(.horizontal, 17).padding(.top, 12).padding(.bottom, 6)
+            .padding(.horizontal, 10).padding(.top, 6).padding(.bottom, 6)
             SidebarVersionFooter(model: model, updates: .shared, appVersion: Self.appVersion)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(WorkspacePalette.surface)
         .onKeyPress(.upArrow) { move(by: -1) }
         .onKeyPress(.downArrow) { move(by: 1) }
+        .onChange(of: focusedRoute) { _, value in
+            keyboardFocus = value != nil && NSApp.currentEvent?.type == .keyDown
+        }
     }
 
-    @ViewBuilder private var createItems: some View {
-        Button("New Class…", systemImage: "plus") { model.presentedEditor = .newClass }
-        Button("New Term…", systemImage: "calendar.badge.plus") { model.presentedEditor = .newTerm }
+    /// Each row's context menu keeps the actions of the rows merged into it.
+    @ViewBuilder private func primaryMenu(_ route: WorkspaceRoute) -> some View {
+        switch route {
+        case .home:
+            Button("Open Home") { model.showHome() }
+            Divider()
+            Button("New Class…", systemImage: "plus") { model.presentedEditor = .newClass }
+            Button("New Term…", systemImage: "calendar.badge.plus") { model.presentedEditor = .newTerm }
+            Divider()
+            Toggle("Show Archived", isOn: $model.showArchived)
+        case .chat:
+            Button("Open Chat") { model.showChat() }
+            Button("Show Saved Chats") { model.showChat(savedChats: true) }
+        case .planner:
+            Button("Open Planner") { model.selection = .planner }
+        case .connections:
+            Button("Open Connections") { model.showConnections() }
+            if model.pendingProposalCount > 0 {
+                Button("Review Proposals") { model.showConnections(.proposals) }
+            }
+            Divider()
+            Button("New Local Agent Grant…") {
+                model.showConnections(.agents)
+                model.presentedEditor = .newAgentGrant
+            }
+            Button("Add BYOK Provider…") {
+                model.showConnections(.agents)
+                model.addBYOKProvider()
+            }
+        default:
+            EmptyView()
+        }
+    }
+
+    private func termHeader(_ group: WorkspaceClassGroup) -> some View {
+        HStack(spacing: 4) {
+            Text(group.title)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(WorkspacePalette.muted)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 4)
+            if let term = group.term {
+                Button { model.newClass(inTerm: term.id) } label: {
+                    Image(systemName: "plus").font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(WorkspacePalette.muted)
+                        .frame(width: 20, height: 18)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("New Class in \(term.name)")
+                .accessibilityLabel("New Class in \(term.name)")
+            }
+        }
+        .padding(.leading, 9).padding(.trailing, 4).padding(.top, 20).padding(.bottom, 4)
+        .contextMenu {
+            if let term = group.term {
+                Button("New Class…", systemImage: "plus") { model.newClass(inTerm: term.id) }
+                Divider()
+                Button("Edit Term…") { model.editingTermID = term.id; model.presentedEditor = .editTerm }
+                Button(term.archived ? "Unarchive Term" : "Archive Term") {
+                    model.mutate { state in
+                        if let index = state.terms.firstIndex(where: { $0.id == term.id }) {
+                            state.terms[index].archived.toggle()
+                        }
+                    }
+                }
+            } else {
+                Button("New Class…", systemImage: "plus") { model.presentedEditor = .newClass }
+            }
+        }
     }
 
     private func row(_ route: WorkspaceRoute, title: String, subtitle: String? = nil,
-                     icon: String, count: Int = 0) -> some View {
+                     icon: String, count: Int = 0, countLabel: String = "pending") -> some View {
         let selected = model.selection == route
         let fill = selected ? WorkspacePalette.tintSurface : (hoveredRoute == route ? WorkspacePalette.tintSurface.opacity(0.5) : .clear)
         let outline = RoundedRectangle(cornerRadius: 8, style: .continuous)
-        let accessibilityName = [title, subtitle, count > 0 ? "\(count) pending" : nil].compactMap { $0 }.joined(separator: ", ")
+        let accessibilityName = [title, subtitle, count > 0 ? "\(count) \(countLabel)" : nil].compactMap { $0 }.joined(separator: ", ")
         return Button {
             model.selection = route
             focusedRoute = route
@@ -301,7 +317,7 @@ private struct WorkspaceSidebar: View {
                 }
             }
             .overlay {
-                if focusedRoute == route && controlActiveState != .inactive {
+                if focusedRoute == route && keyboardFocus && controlActiveState != .inactive {
                     outline.strokeBorder(WorkspacePalette.accent, lineWidth: 1.5)
                         .allowsHitTesting(false)
                 }
@@ -322,11 +338,12 @@ private struct WorkspaceSidebar: View {
     }
 
     private func move(by offset: Int) -> KeyPress.Result {
-        let routes = visibleRoutes
+        let routes = model.sidebarRoutes
         guard let focusedRoute, let index = routes.firstIndex(of: focusedRoute) else { return .ignored }
         let next = index + offset
         if routes.indices.contains(next) {
             self.focusedRoute = routes[next]
+            keyboardFocus = true
             model.selection = routes[next]
         }
         return .handled
@@ -351,15 +368,21 @@ struct WelcomeView: View {
                 VStack(alignment: .leading, spacing: 30) {
                     HStack(alignment: .center, spacing: 16) {
                         VStack(alignment: .leading, spacing: 6) {
-                            Text("Class Library").workspacePageTitle()
+                            Text("Home").workspacePageTitle()
                             if !classes.isEmpty {
                                 Text("\(classes.count) \(classes.count == 1 ? "class" : "classes") · \(materials.count) \(materials.count == 1 ? "material" : "materials")")
                                     .font(.callout).foregroundStyle(WorkspacePalette.muted)
                             }
                         }
                         Spacer(minLength: 0)
+                        // Formerly the sidebar's "+ Add" menu and Archived checkbox.
+                        Toggle(HomeControl.showArchived.title, isOn: $model.showArchived)
+                            .toggleStyle(.checkbox)
+                            .help("Show archived classes and terms")
+                        Button(HomeControl.newTerm.title, systemImage: "calendar.badge.plus") { HomeControl.newTerm.perform(model) }
+                            .buttonBorderShape(.capsule).controlSize(.large)
                         if !classes.isEmpty {
-                            Button("New Class", systemImage: "plus") { model.presentedEditor = .newClass }
+                            Button(HomeControl.newClass.title, systemImage: "plus") { HomeControl.newClass.perform(model) }
                                 .buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
                                 .controlSize(.large)
                         }
@@ -395,17 +418,13 @@ struct WelcomeView: View {
                         }
                     }
 
-                    Button("Agent connections", systemImage: "point.3.connected.trianglepath.dotted") {
-                        model.selection = .connections
-                    }
-                    .buttonStyle(.link)
                 }
                 .foregroundStyle(WorkspacePalette.ink)
                 .workspacePage()
             }
         }
         .background(WorkspacePalette.canvas)
-        .navigationTitle("Class Library")
+        .navigationTitle("Home")
     }
 
     private var emptyLibrary: some View {
@@ -435,8 +454,7 @@ struct WelcomeView: View {
     private func recentMaterial(_ material: SourceMaterial, in enrollment: ClassEnrollment) -> some View {
         Button {
             guard let revision = model.state.materialRevisions.first(where: { $0.id == material.currentRevisionID && $0.materialID == material.id }) else {
-                model.selectedClassSection = .materials
-                model.selection = .classDetail(enrollment.id)
+                model.showClassSection(.materials, for: enrollment.id)
                 return
             }
             model.presentedCitation = SourceCitation(
@@ -532,9 +550,8 @@ private struct ClassMenuItems: View {
             model.openClassChat(for: enrollment.id)
         }
         Divider()
-        Button("New Study Note…", systemImage: "square.and.pencil") {
-            model.selection = .classDetail(enrollment.id)
-            model.presentedEditor = .newActivity
+        Button("New Note…", systemImage: "square.and.pencil") {
+            model.newNote(for: enrollment.id)
         }
         Button("Import Material…", systemImage: "square.and.arrow.down") { model.importMaterials(for: enrollment.id) }
         ClassDriveFolderActions(model: model, course: enrollment)
@@ -550,7 +567,7 @@ private struct ClassMenuItems: View {
                 state.classes[index].archived = archive
             }
             if model.errorMessage == nil && archive && !model.showArchived && model.selectedClassID == enrollment.id {
-                model.selection = .welcome
+                model.selection = .home
             }
         }
     }
@@ -563,30 +580,37 @@ struct ClassContextView: View {
     @State private var expandedMaterial: UUID?
     @State private var selectedRecording: UUID?
     @State private var showUnassigned = false
+    private var compactCover: Bool { model.classPageContent == .section(.chat) }
+
     var body: some View {
         VStack(spacing: 0) {
             courseCover
-                .padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 12)
-            CourseSectionPicker(selection: $model.selectedClassSection)
-                .padding(.horizontal, 20).padding(.bottom, 14)
+                .padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 10)
+            HStack(spacing: 12) {
+                CourseSectionPicker(selection: Binding(
+                    get: { model.selectedClassSection },
+                    set: { model.selectClassSection($0) }))
+                ClassSearchField(model: model, classLabel: enrollment.shortLabel)
+                    .frame(minWidth: 150, idealWidth: 240, maxWidth: 260)
+            }
+            // No system focus ring around the whole row: it drew straight edges just
+            // outside the tab capsule and the search field. Each control draws its own.
+            .focusEffectDisabled()
+            .padding(.horizontal, 20).padding(.bottom, 12)
             Group {
-                switch model.selectedClassSection {
-                case .planner:
-                    ClassPlannerView(model: model, classID: enrollment.id).id(model.rootURL)
-                case .chat:
-                    ClassChatView(model: model, classID: enrollment.id).id(model.rootURL)
-                case .materials:
-                    MaterialLibraryView(model: model, classID: enrollment.id, expandedMaterial: $expandedMaterial, filter: $materialFilter)
-                case .history:
-                    ActivityHistoryView(model: model, classID: enrollment.id)
-                case .coursework:
-                    CourseworkListView(model: model, classID: enrollment.id)
+                switch model.classPageContent {
                 case .search:
                     ClassSearchView(model: model, classID: enrollment.id)
-                case .lectures:
+                case .section(.planner):
+                    ClassPlannerView(model: model, classID: enrollment.id).id(model.rootURL)
+                case .section(.chat):
+                    ClassChatView(model: model, classID: enrollment.id).id(model.rootURL)
+                case .section(.materials):
+                    MaterialLibraryView(model: model, classID: enrollment.id, expandedMaterial: $expandedMaterial, filter: $materialFilter)
+                case .section(.lectures):
                     LectureLibraryView(model: model, classID: enrollment.id, selectedRecordingID: $selectedRecording, showUnassigned: $showUnassigned)
-                case .capture:
-                    ScrollView { ClassCaptureView(model: model, enrollment: enrollment) }
+                case .section(.notes):
+                    ActivityHistoryView(model: model, classID: enrollment.id)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -596,7 +620,7 @@ struct ClassContextView: View {
     }
 
     private var courseCover: some View {
-        VStack(alignment: .leading, spacing: 9) {
+        VStack(alignment: .leading, spacing: 7) {
             HStack(alignment: .center, spacing: 10) {
                 if enrollment.displayLabel != enrollment.title {
                     Text(enrollment.courseCode)
@@ -605,7 +629,7 @@ struct ClassContextView: View {
                         .padding(.horizontal, 8).padding(.vertical, 4)
                         .background(.white.opacity(0.14), in: RoundedRectangle(cornerRadius: 5))
                 }
-                if model.selectedClassSection == .chat {
+                if compactCover {
                     Text(enrollment.title)
                         .font(.title3.weight(.semibold))
                         .lineLimit(1)
@@ -618,20 +642,28 @@ struct ClassContextView: View {
                 }
                 if enrollment.archived { Label("Archived", systemImage: "archivebox").font(.caption) }
                 Spacer(minLength: 4)
-                Menu("Class actions") {
+                Menu {
                     ClassMenuItems(model: model, enrollment: enrollment, includeOpen: false)
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(WorkspacePalette.ink)
+                        .frame(width: 30, height: 26)
+                        .contentShape(Capsule())
                 }
                 .menuStyle(.borderlessButton)
-                .foregroundStyle(WorkspacePalette.ink)
+                .menuIndicator(.hidden)
                 .tint(WorkspacePalette.accent)
                 .fixedSize()
-                .padding(.horizontal, 10).frame(height: 26)
+                .padding(.horizontal, 2)
                 .background(WorkspacePalette.surface, in: Capsule())
-                .overlay { Capsule().strokeBorder(WorkspacePalette.line).allowsHitTesting(false) }
+                .overlay { RoundedRectangle(cornerRadius: 40, style: .circular).strokeBorder(WorkspacePalette.line).allowsHitTesting(false) }
+                .accessibilityLabel("Class actions")
+                .help("Class actions")
             }
-            if model.selectedClassSection != .chat {
+            if !compactCover {
                 Text(enrollment.title)
-                    .font(.system(size: 30, weight: .semibold)).tracking(-0.7)
+                    .font(.system(size: 26, weight: .semibold)).tracking(-0.6)
                     .accessibilityAddTraits(.isHeader)
                     .textSelection(.enabled)
                 let details = [enrollment.instructor, enrollment.section, enrollment.sessionDetails ?? "", enrollment.location ?? ""]
@@ -640,20 +672,17 @@ struct ClassContextView: View {
                     Text(details).font(.callout).textSelection(.enabled)
                 }
                 HStack(spacing: 16) {
-                    let materials = model.state.materials.filter { $0.classID == enrollment.id }.count
-                    let history = model.state.activities.filter { $0.classID == enrollment.id }.count
-                    let lectures = model.state.recordings.filter { $0.classID == enrollment.id }.count
-                    Label("\(materials) \(materials == 1 ? "material" : "materials")", systemImage: "doc.on.doc")
-                    Label("\(history) \(history == 1 ? "entry" : "entries")", systemImage: "clock")
-                    Label("\(lectures) \(lectures == 1 ? "lecture" : "lectures")", systemImage: "waveform")
+                    ForEach(Array(zip(model.classCoverStats(for: enrollment.id), ["doc.on.doc", "note.text", "waveform"])), id: \.0) { stat, symbol in
+                        Label(stat, systemImage: symbol)
+                    }
                 }
                 .font(.caption.weight(.medium)).foregroundStyle(.white.opacity(0.85))
-                .padding(.top, 5)
+                .padding(.top, 2)
             }
         }
         .foregroundStyle(.white)
-        .padding(.horizontal, model.selectedClassSection == .chat ? 16 : 22)
-        .padding(.vertical, model.selectedClassSection == .chat ? 8 : 16)
+        .padding(.horizontal, compactCover ? 16 : 20)
+        .padding(.vertical, compactCover ? 8 : 13)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background {
             WorkspacePalette.cover(for: enrollment.shortLabel)
@@ -661,5 +690,52 @@ struct ClassContextView: View {
                 .overlay(alignment: .trailing) { CourseCoverLines().frame(maxWidth: 270) }
         }
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+}
+
+/// The class search field (formerly the Search Sources tab). ⌘F focuses it; Escape or
+/// the clear button empties it and returns to the tab underneath.
+private struct ClassSearchField: View {
+    @ObservedObject var model: WorkspaceModel
+    let classLabel: String
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack(spacing: 7) {
+            Button { focused = true } label: {
+                Image(systemName: "magnifyingglass").foregroundStyle(WorkspacePalette.muted)
+            }
+            .buttonStyle(.plain)
+            .keyboardShortcut("f", modifiers: .command)
+            .accessibilityLabel("Search \(classLabel)")
+            .help("Search this class (⌘F)")
+            TextField("Search class", text: $model.searchText)
+                .textFieldStyle(.plain)
+                .focused($focused)
+                .onSubmit { model.runSearch() }
+                .onExitCommand { clear() }
+                .onKeyPress(.escape) { clear(); return .handled }
+                .accessibilityLabel("Search \(classLabel)'s materials, lectures, and notes")
+            if !model.searchText.isEmpty {
+                Button { clear() } label: { Image(systemName: "xmark.circle.fill") }
+                    .buttonStyle(.borderless)
+                    .foregroundStyle(WorkspacePalette.muted)
+                    .accessibilityLabel("Clear class search")
+                    .help("Clear search")
+            }
+        }
+        .padding(.horizontal, 10)
+        .frame(height: 30)
+        .background(WorkspacePalette.surface, in: Capsule())
+        .overlay {
+            RoundedRectangle(cornerRadius: 40, style: .circular)
+                .strokeBorder(focused ? WorkspacePalette.accent : WorkspacePalette.line, lineWidth: focused ? 1.5 : 1)
+                .allowsHitTesting(false)
+        }
+    }
+
+    private func clear() {
+        model.clearClassSearch()
+        focused = false
     }
 }

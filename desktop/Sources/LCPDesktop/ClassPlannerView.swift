@@ -49,7 +49,12 @@ struct ClassPlannerView: View {
                 Text(status).font(.caption).foregroundStyle(.orange)
             }
             if let plan = session.plan, Set(plan.result.context.classIDs) == Set(activeClassIDs) { resultCard(plan) }
-            contextCard
+            if let classID = session.classID {
+                // The class's coursework list and actions (formerly the Coursework tab) with the planner's focus.
+                ClassCourseworkPanel(model: model, classID: classID, focus: coursework, refreshFocus: refreshCoursework)
+            } else {
+                contextCard
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -84,11 +89,11 @@ struct ClassPlannerView: View {
                 .foregroundStyle(WorkspacePalette.muted)
             HStack(spacing: 10) {
                 Button("Add BYOK Provider…", systemImage: "key") {
-                    model.presentedEditor = .newBYOKProvider
+                    model.addBYOKProvider()
                 }
                 .buttonStyle(.borderedProminent)
                 Button("Open Agent Connections", systemImage: "arrow.right") {
-                    model.selection = .connections
+                    model.showConnections(.agents)
                 }
                 .buttonStyle(.bordered)
             }
@@ -232,7 +237,7 @@ struct ClassPlannerView: View {
                 Label(result.isLocalReply ? "Plan from your library" : "Your study plan", systemImage: "checklist")
                     .font(.headline)
                 Spacer()
-                Button(globalScope ? "Save to Class Histories" : "Save to Class History") {
+                Button(globalScope ? "Save to Each Class’s Notes" : "Save to Class Notes") {
                     model.saveAgentPlan(classIDs: result.context.classIDs, objective: plan.objective,
                                         plan: result.response.text, profile: plan.profile, context: result.context, generatedLocally: result.isLocalReply)
                 }
@@ -253,7 +258,7 @@ struct ClassPlannerView: View {
                     }
                 }
             }
-            Text("Review the answer before saving. Saving creates an attributed, citation-backed history entry and does not edit Canvas or other university services.")
+            Text("Review the answer before saving. Saving creates an attributed, citation-backed note and does not edit Canvas or other university services.")
                 .font(.caption)
                 .foregroundStyle(WorkspacePalette.muted)
         }

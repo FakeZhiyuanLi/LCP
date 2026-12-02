@@ -89,7 +89,7 @@ struct SyncChangePasswordSection: View {
                 current = ""; new = ""; confirmation = ""
             }
             .disabled(current.isEmpty || new.isEmpty || new != confirmation || sync.activity != nil)
-            Text("Other Macs are signed out and need the new password. Every agent token stops working: rotate each grant in Agent Access and give the agent its new token. This Mac keeps publishing its shares. Your recovery secret stays the same.")
+            Text("Other Macs are signed out and need the new password. Every agent token stops working: rotate each grant in \(SettingsSection.agentSharing.path) and give the agent its new token. This Mac keeps publishing its shares. Your recovery secret stays the same.")
                 .font(.caption).foregroundStyle(.secondary)
         }
     }

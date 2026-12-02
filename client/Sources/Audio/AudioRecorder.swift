@@ -38,7 +38,11 @@ final class AudioRecorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
     @Published private(set) var isMonitoring = false
     @Published private(set) var isFinishing = false
     /// Internal coordinator boundary; invoked after the encoder and marker work.
+    /// The Bool reports a cleanly closed recording (with its marker unless deferred).
     var onSessionEnded: ((URL, Bool) -> Void)?
+    /// False defers the ready marker to the host's later save decision.
+    /// Read when each recording finishes; the default publishes as before.
+    var writesManifestOnFinish = true
     var onMonitoringEnded: ((String?) -> Void)?
 
     private static let microphonePreference = "preferredMicrophoneID"
@@ -88,7 +92,7 @@ final class AudioRecorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
             recorder.delegate = nil
             recorder.stop()
             let failure = recordingFailures.finish(identity: ObjectIdentifier(recorder))
-            if !recorder.finalizesAsynchronously, failure == nil, let outputURL {
+            if writesManifestOnFinish, !recorder.finalizesAsynchronously, failure == nil, let outputURL {
                 try? dependencies.writeManifest(outputURL)
             }
         }
@@ -102,7 +106,7 @@ final class AudioRecorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
             recorder.delegate = nil
             recorder.stop()
             let failure = recordingFailures.finish(identity: ObjectIdentifier(recorder))
-            if !recorder.finalizesAsynchronously, failure == nil, let outputURL {
+            if writesManifestOnFinish, !recorder.finalizesAsynchronously, failure == nil, let outputURL {
                 try? dependencies.writeManifest(outputURL)
             }
         }
@@ -314,11 +318,16 @@ final class AudioRecorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
             let failure = recordingFailures.finish(identity: ObjectIdentifier(recorder))
             if let failure { errorMessage = failure }
             if publishManifest, failure == nil, let outputURL {
-                do {
-                    try dependencies.writeManifest(outputURL)
+                if !writesManifestOnFinish {
+                    // Closed and complete; the host writes the marker after the user decides.
                     published = true
-                } catch {
-                    errorMessage = RecordingError.manifestWriteFailed(error.localizedDescription).localizedDescription
+                } else {
+                    do {
+                        try dependencies.writeManifest(outputURL)
+                        published = true
+                    } catch {
+                        errorMessage = RecordingError.manifestWriteFailed(error.localizedDescription).localizedDescription
+                    }
                 }
             }
         }
@@ -382,6 +391,11 @@ final class AudioRecorder: NSObject, ObservableObject, AVAudioRecorderDelegate {
         } else {
             endRecording(publishManifest: successfully)
         }
+    }
+
+    /// Writes the ready marker for a closed recording whose publication was deferred.
+    func writeDeferredManifest(for audioURL: URL) throws {
+        try dependencies.writeManifest(audioURL)
     }
 
     func failEncoding(identity: ObjectIdentifier, message: String) {

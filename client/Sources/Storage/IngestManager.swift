@@ -54,8 +54,8 @@ struct IngestManager {
     }
 
     /// The synced recorder's stable course and minute filename format.
-    func makeOutputFileURL(courseCode: String) -> URL {
-        let filename = "\(Self.filenameStem(courseCode))_\(Self.timestamp(Date())).m4a"
+    func makeOutputFileURL(courseCode: String, startedAt: Date = Date()) -> URL {
+        let filename = "\(Self.filenameStem(courseCode))_\(Self.timestamp(startedAt)).m4a"
         return stagingDirectory.appendingPathComponent(filename, isDirectory: false)
     }
 

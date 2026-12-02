@@ -1,5 +1,8 @@
 import SwiftUI
+import LCPClient
+import LCPContextCore
 import AppKit
+import ScreenCaptureKit
 
 @main
 struct LCPDesktopApp: App {
@@ -39,14 +42,17 @@ struct LCPDesktopApp: App {
         .commands {
             CommandGroup(after: .appInfo) {
                 Button("Restart to Update…") { workspace.restartToUpdate() }
-                    .disabled(localUpdates.ready == nil || workspace.captureInProgress)
+                    .disabled(localUpdates.ready == nil || workspace.holdsCaptureLease)
                 Button("Check for Updates…") { appUpdates.checkNow(recording: workspace.holdsCaptureLease) }
                     .disabled(!appUpdates.canCheckNow(recording: workspace.holdsCaptureLease))
             }
             CommandGroup(after: .newItem) {
                 Button("New Class…", systemImage: "plus") { workspace.inWorkspace("New Class") { workspace.presentedEditor = .newClass } }
                     .keyboardShortcut("n", modifiers: [.command, .shift])
-                Button("New Study Note…", systemImage: "square.and.pencil") { workspace.inWorkspace("New Study Note") { workspace.presentedEditor = .newActivity } }
+                Button("New Term…", systemImage: "calendar.badge.plus") { workspace.inWorkspace("New Term") { workspace.presentedEditor = .newTerm } }
+                Button("New Note…", systemImage: "square.and.pencil") {
+                    workspace.inWorkspace("New Note") { if let classID = workspace.selectedClassID { workspace.newNote(for: classID) } }
+                }
                     .keyboardShortcut("j", modifiers: .command)
                     .disabled(workspace.selectedClassID == nil)
                 Button("Import Material…", systemImage: "square.and.arrow.down") { workspace.importMaterials() }
@@ -55,20 +61,15 @@ struct LCPDesktopApp: App {
             }
             CommandGroup(after: .sidebar) {
                 Divider()
-                Button("Class Library", systemImage: "square.grid.2x2") { workspace.inWorkspace("Class Library") { workspace.selection = .welcome } }
-                Button("Capture", systemImage: "mic") { workspace.openCapture() }
-                Button("Connections", systemImage: "link") { workspace.inWorkspace("Connections") { workspace.selection = .universityConnections } }
-                Divider()
-                Button("Study Planner", systemImage: "sparkles") { workspace.inWorkspace("Study Planner") { workspace.selection = .planner } }
+                // Former items merged: Class Library → Home, University Chat and Chat History → Chat,
+                // Study Planner → Planner, Agent Connections and Review Proposals → Connections.
+                ForEach(WorkspaceViewMenuItem.allCases, id: \.self) { item in
+                    Button(item.title, systemImage: item.symbol) { workspace.openViewMenuItem(item) }
+                }
                 if let course = workspace.selectedClass {
+                    Divider()
                     Button("Class Planner", systemImage: "sparkles") { workspace.openPlanner(for: course.id) }
                 }
-                Button("University Chat", systemImage: "bubble.left.and.bubble.right") { workspace.openUniversityChat() }
-                Button("Chat History", systemImage: "clock.arrow.circlepath") {
-                    workspace.inWorkspace("Chat History") { workspace.openChatHistory() }
-                }
-                Button("Agent Connections", systemImage: "point.3.connected.trianglepath.dotted") { workspace.inWorkspace("Agent Connections") { workspace.selection = .connections } }
-                Button("Review Proposals", systemImage: "checkmark.bubble") { workspace.inWorkspace("Review Proposals") { workspace.selection = .review } }
             }
             CommandGroup(after: .saveItem) {
                 Button("Back Up Library…") { workspace.exportBackup() }
@@ -107,8 +108,14 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
         AppUpdater.shared.start()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
             guard let self, let workspace = self.workspace else { return }
-            _ = workspace
             self.showWorkspace()
+            // Ask about recordings an earlier session stopped but never confirmed. Demo and
+            // synthetic libraries never adopt the real capture folder's pending recordings.
+            if !workspace.isDemoProfile && !workspace.allowsSyntheticDiagnostics {
+                workspace.recoverPendingCaptures()
+            }
+            workspace.presentSyntheticCaptureConfirmationIfRequested()
+            workspace.applySyntheticPreviewPage()
             self.writeReadyReceipt()
             let queuedURLs = self.pendingURLs
             self.pendingURLs.removeAll()
@@ -148,9 +155,14 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
         window.backgroundColor = scheme == .dark ? .windowBackgroundColor : .white
         let arguments = ProcessInfo.processInfo.arguments
         if arguments.contains("--render-preview") {
-            let size = arguments.contains("--preview-compact")
+            var size = arguments.contains("--preview-compact")
                 ? NSSize(width: 980, height: 660)
                 : NSSize(width: 1260, height: 820)
+            // `--preview-size WxH`, for example 1130x720.
+            if let index = arguments.firstIndex(of: "--preview-size"), arguments.indices.contains(index + 1) {
+                let parts = arguments[index + 1].split(separator: "x").compactMap { Double($0) }
+                if parts.count == 2, parts[0] >= 980, parts[1] >= 660 { size = NSSize(width: parts[0], height: parts[1]) }
+            }
             window.setContentSize(size)
         }
     }
@@ -194,9 +206,62 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
         if arguments.contains("--wait-for-citation") && workspace.presentedCitation == nil { return }
         previewScheduled = true
         let output = URL(fileURLWithPath: arguments[index + 1])
+        if arguments.contains("--preview-compositor"), #available(macOS 14.4, *) {
+            // Synthetic previews only: capture this app's own workspace window through the window
+            // server, so system materials such as toolbar glass appear as on screen. Uses the
+            // current-process content, which needs no screen-recording permission.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
+                Task { @MainActor in
+                    do {
+                        let content = try await SCShareableContent.currentProcess
+                        let main = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil && $0.frame.width >= 900 })
+                        guard let main, let window = content.windows.first(where: { CGWindowID(main.windowNumber) == $0.windowID }) else {
+                            throw DesktopUIError.message("The workspace window was not available for capture.")
+                        }
+                        // Include this app's sheet and popover windows over the workspace window.
+                        let ours = Set(NSApp.windows.filter { $0.isVisible && ($0 === main || $0.sheetParent === main
+                            || String(describing: type(of: $0)).contains("Popover")) }.map { CGWindowID($0.windowNumber) })
+                        let filter: SCContentFilter
+                        let configuration = SCStreamConfiguration()
+                        var area = window.frame
+                        if let display = content.displays.first(where: { $0.frame.intersects(window.frame) }) {
+                            let included = content.windows.filter { ours.contains($0.windowID) }
+                            // The workspace window plus a popover that may hang past its edge.
+                            area = included.reduce(window.frame) { $0.union($1.frame) }.intersection(display.frame)
+                            filter = SCContentFilter(display: display, including: included)
+                            configuration.sourceRect = area.offsetBy(dx: -display.frame.minX, dy: -display.frame.minY)
+                        } else {
+                            filter = SCContentFilter(desktopIndependentWindow: window)
+                        }
+                        configuration.width = Int(area.width * 2)
+                        configuration.height = Int(area.height * 2)
+                        configuration.showsCursor = false
+                        let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
+                        guard let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else {
+                            throw DesktopUIError.message("Could not encode the preview.")
+                        }
+                        try FileManager.default.createDirectory(at: output.deletingLastPathComponent(), withIntermediateDirectories: true)
+                        try png.write(to: output, options: .atomic)
+                        FileHandle.standardOutput.write(Data("LCP synthetic compositor preview: \(output.path)\n".utf8))
+                    } catch {
+                        FileHandle.standardError.write(Data("LCP compositor preview failed: \(error.localizedDescription)\n".utf8))
+                    }
+                    self.finishSyntheticPreview()
+                }
+            }
+            return
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
             do {
-                guard let window = NSApp.windows.first(where: { $0.contentView != nil && $0.isVisible && $0.attachedSheet != nil }).flatMap({ $0.attachedSheet }) ?? NSApp.windows.first(where: { $0.contentView != nil && $0.isVisible && $0.frame.width >= 900 }), let view = window.contentView else { throw DesktopUIError.message("The native workspace window was not available for preview.") }
+                let popover = arguments.contains("--preview-record-popover")
+                    ? NSApp.windows.first(where: { $0.isVisible && String(describing: type(of: $0)).contains("Popover") })
+                    : arguments.contains("--preview-settings")
+                    ? NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil && $0.identifier?.rawValue.contains("Settings") == true })
+                    : nil
+                guard let window = popover ?? NSApp.windows.first(where: { $0.contentView != nil && $0.isVisible && $0.attachedSheet != nil }).flatMap({ $0.attachedSheet }) ?? NSApp.windows.first(where: { $0.contentView != nil && $0.isVisible && $0.frame.width >= 900 }),
+                      let content = window.contentView else { throw DesktopUIError.message("The native workspace window was not available for preview.") }
+                // `--preview-window-frame` includes the titlebar and toolbar.
+                let view = arguments.contains("--preview-window-frame") && !arguments.contains("--preview-record-popover") ? (content.superview ?? content) : content
                 view.layoutSubtreeIfNeeded()
                 guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { throw DesktopUIError.message("Could not allocate a preview bitmap.") }
                 let appearance = NSAppearance(named: workspace.previewColorScheme == .dark ? .darkAqua : .aqua) ?? window.effectiveAppearance
@@ -229,6 +294,8 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { NSApp.terminate(nil) }
     }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        // A recording in progress or awaiting its decision asks first; quit resumes after it.
+        if workspace?.interceptQuitForPendingRecording() == true { return .terminateCancel }
         // Sparkle installs a prepared update once LCP exits. LCP finalizes its own
         // recording before exiting; another recorder's recording keeps LCP open.
         if workspace?.holdsCaptureLease != true, !AppUpdater.shared.mayQuitNow() { return .terminateCancel }
@@ -236,6 +303,103 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
+
+extension WorkspaceModel {
+    /// Synthetic previews only (`--preview-page home|chat|connections|record`): opens a page
+    /// with fictional content seeded into the temporary demo library.
+    func applySyntheticPreviewPage() {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard allowsSyntheticDiagnostics, let index = arguments.firstIndex(of: "--preview-page"),
+              arguments.indices.contains(index + 1) else { return }
+        let classes = activeClasses
+        let syntheticCapture: @MainActor () throws -> CaptureCoordinator = { [self] in
+            try CaptureCoordinator.syntheticPreview(root: rootURL.appendingPathComponent("Synthetic Capture", isDirectory: true),
+                                                    catalogClasses: classes.map(\.shortLabel), elapsed: 754)
+        }
+        if arguments.contains("--preview-synthetic-capture") { initializeCapture(makeCoordinator: syntheticCapture) }
+        if let optionsIndex = arguments.firstIndex(of: "--preview-recording-options"), arguments.indices.contains(optionsIndex + 1),
+           let course = classes.first {
+            initializeCapture(makeCoordinator: syntheticCapture)
+            showClassSection(.lectures, for: course.id)
+            if arguments[optionsIndex + 1] == "recording" {
+                Task { @MainActor in
+                    try? await startLectureCapture(for: course.id, route: .local)
+                    showRecordingOptions()
+                }
+            } else {
+                showRecordingOptions(classID: course.id)
+            }
+            return
+        }
+        if let stateIndex = arguments.firstIndex(of: "--preview-toolbar-state"), arguments.indices.contains(stateIndex + 1) {
+            previewToolbarPhase = switch arguments[stateIndex + 1] {
+            case "recording": .recording
+            case "pending": .pendingDecision
+            case "blocked": .blocked
+            default: .idle
+            }
+            initializeCapture()
+        }
+        if let tabIndex = arguments.firstIndex(of: "--preview-settings"), arguments.indices.contains(tabIndex + 1),
+           let tab = SettingsTab(rawValue: arguments[tabIndex + 1]) {
+            settingsTab = tab
+            showSettingsWindow()
+        }
+        switch arguments[index + 1] {
+        case "home":
+            showHome()
+        case "chat":
+            if (state.chatThreads ?? []).isEmpty {
+                let now = Date()
+                func thread(_ classID: UUID?, _ title: String, ago: TimeInterval, _ question: String, _ answer: String) -> ChatThread {
+                    let at = now.addingTimeInterval(-ago), scope = classID.map { [$0] } ?? []
+                    return ChatThread(classID: classID, title: title, createdAt: at, updatedAt: at, messages: [
+                        ChatMessage(role: .user, content: question, createdAt: at, contextClassIDs: scope),
+                        ChatMessage(role: .assistant, content: answer, createdAt: at, agentIdentity: "Fictional tutor", contextClassIDs: scope)])
+                }
+                mutate { $0.chatThreads = [
+                    thread(nil, "Plan for the hash table quiz", ago: 3_600,
+                           "What should I review before the fictional hash table quiz?", "Start with load factors and collision handling."),
+                    thread(classes.first?.id, "Load factor question", ago: 86_400,
+                           "Why rehash at a load factor of 0.75?", "The fictional handout recommends it to keep lookups fast."),
+                    thread(classes.dropFirst().first?.id, "Responsibility reading", ago: 172_800,
+                           "Summarize intended outcomes versus foreseeable consequences.", "The sample reading separates what was meant from what could be predicted."),
+                ] }
+            }
+            showChat(savedChats: true)
+        case "connections":
+            if let course = classes.first, !state.proposals.contains(where: { $0.state == "pending" }) {
+                let proposal = AgentProposal(classID: course.id, agentIdentity: "Fictional study agent", idempotencyKey: "fictional-preview",
+                                             title: "Review checklist for hash tables",
+                                             body: "- Compare chaining and open addressing\n- Recompute the load factor after each insert")
+                mutate { $0.proposals.append(proposal) }
+            }
+            showConnections(.proposals)
+        case "record":
+            if let course = classes.first { showClassSection(.materials, for: course.id) }
+            previewShowsRecordPopover = true
+        default:
+            break
+        }
+    }
+
+    /// Synthetic previews only: shows the stop confirmation for a fictional recording with
+    /// no audio file, coordinator or lease (`--preview-pending-capture normal|short`).
+    func presentSyntheticCaptureConfirmationIfRequested() {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard allowsSyntheticDiagnostics, let index = arguments.firstIndex(of: "--preview-pending-capture"),
+              arguments.indices.contains(index + 1), let course = activeClasses.first else { return }
+        let short = arguments[index + 1] == "short"
+        let session = CaptureSession(id: UUID(), academicClassID: course.id,
+                                     destination: CaptureDestination(name: course.shortLabel, courseCode: course.shortLabel, driveFolderID: nil),
+                                     startedAt: Date().addingTimeInterval(short ? -40 : -4_000), timeZoneIdentifier: TimeZone.current.identifier)
+        selection = .classDetail(course.id)
+        selectedClassSection = .lectures
+        captureConfirmation = PendingCapture(session: session, filename: "\(course.shortLabel)_fictional.m4a", sizeBytes: 1,
+            sha256: String(repeating: "0", count: 64), audioURL: rootURL.appendingPathComponent("Recordings/fictional.m4a"),
+            duration: short ? 23 : 3_172, peakLevelDBFS: short ? -61 : -8, finalizedAt: Date())
+    }
+}
 
 private extension WorkspaceModel {
     var previewColorScheme: ColorScheme? {

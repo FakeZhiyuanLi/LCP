@@ -290,7 +290,7 @@ private struct UniversitySourceBrowser: View {
                             model.unlinkCanvasCourse(classID: classID)
                         }
                     } else {
-                        Text("Select one Canvas course below. With automatic import on, the selection is saved immediately and future assignments, quizzes, announcements, and calendar updates follow the schedule in Settings → Canvas.")
+                        Text("Select one Canvas course below. With automatic import on, the selection is saved immediately and future assignments, quizzes, announcements, and calendar updates follow the schedule in \(SettingsSection.canvasRefresh.path).")
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }

@@ -156,13 +156,15 @@ struct ClassChatView: View {
             .accessibilityLabel("Current chat actions")
             .accessibilityValue(currentThreadTitle)
 
-            Button("Browse History", systemImage: "clock.arrow.circlepath") {
-                model.openChatHistory()
+            // Saved chats across all scopes (formerly the Chat History page) open in the
+            // Chat page's side column; from a class chat this goes to the Chat page.
+            Button("Saved Chats", systemImage: "clock.arrow.circlepath") {
+                if globalScope && model.chatHistoryShown { model.chatHistoryShown = false } else { model.openChatHistory() }
             }
             .labelStyle(.iconOnly)
             .buttonStyle(.bordered)
-            .help("Browse saved chats across your classes and university context")
-            .accessibilityLabel("Browse chat history")
+            .help(globalScope && model.chatHistoryShown ? "Hide saved chats" : "Show saved chats across your classes and university context")
+            .accessibilityLabel(globalScope && model.chatHistoryShown ? "Hide saved chats" : "Show saved chats")
 
             Button("New Chat", systemImage: "plus") {
                 _ = model.startNewChat(classID: session.classID)
@@ -203,11 +205,11 @@ struct ClassChatView: View {
             statusRow
             HStack(spacing: 10) {
                 Button("Add BYOK Provider…", systemImage: "key") {
-                    model.presentedEditor = .newBYOKProvider
+                    model.addBYOKProvider()
                 }
                 .buttonStyle(.borderedProminent)
                 Button("Open Agent Connections", systemImage: "arrow.right") {
-                    model.selection = .connections
+                    model.showConnections(.agents)
                 }
                 .buttonStyle(.bordered)
             }
@@ -476,7 +478,7 @@ struct ClassChatView: View {
             if session.loadingFiles { ProgressView().controlSize(.small) }
             Menu {
                 if profiles.isEmpty {
-                    Button("Add BYOK Provider…", systemImage: "key") { model.presentedEditor = .newBYOKProvider }
+                    Button("Add BYOK Provider…", systemImage: "key") { model.addBYOKProvider() }
                 } else {
                     Picker("Agent provider", selection: $session.selectedProfileID) {
                         ForEach(profiles) { profile in

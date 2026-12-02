@@ -38,7 +38,7 @@ For hosted transcription, set `ELEVENLABS_API_KEY` privately on the worker and s
 
 1. Configure a Syncthing folder to send `~/Lectures/Incoming` from the Mac to `$LCP_WORK_ROOT/inbox` on the worker. Use **Send Only** on the Mac and **Receive Only** on the worker.
 2. To supply synced recording destinations, publish the Google Drive class catalog from the worker and share its directory in the reverse direction to `~/Lectures/Classes` on the Mac. [Drive and catalog setup](../docs/drive-setup.md)
-3. In LCP Desktop, select and save the synced destination for a class in **Capture**. The **On this Mac** destination saves recordings in the library.
+3. In LCP Desktop, select and save the synced destination for a class in **Recording Options** (toolbar **Record → More Recording Options…**, or **View → Recording Options…**). The **On this Mac** destination saves recordings in the library.
 4. To check the transport, generate a disposable recording in a separate test folder. [Transport check](../docs/transport-testing.md)
 
 After finalization the recorder writes `<course>_<date>_<time>.m4a.ready.json`. The version 1 marker contains `filename`, `size_bytes`, and `sha256` for the closed AAC file. The worker reconciles either arrival order and processes only a matching file and marker. Keep both synced inputs intact. Identical input is idempotent and corrected audio has a new content identity.

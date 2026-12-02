@@ -17,10 +17,9 @@ struct RecordingManifest: Codable, Equatable {
         audioURL.appendingPathExtension("ready.json")
     }
 
-    /// Call only after the recorder has flushed and closed the AAC container.
-    /// Hash in bounded chunks so a long lecture never needs to fit in memory.
-    @discardableResult
-    static func write(for audioURL: URL) throws -> URL {
+    /// Size and SHA-256 of a closed recording, read in bounded chunks so a long
+    /// lecture never needs to fit in memory. Fails if the file changes while read.
+    static func identity(of audioURL: URL) throws -> (sizeBytes: UInt64, sha256: String) {
         let initial = try FileManager.default.attributesOfItem(atPath: audioURL.path)
         guard initial[.type] as? FileAttributeType == .typeRegular else {
             throw ManifestError.invalidRecording
@@ -43,12 +42,18 @@ struct RecordingManifest: Codable, Equatable {
               initial[.systemFileNumber] as? NSNumber == final[.systemFileNumber] as? NSNumber else {
             throw ManifestError.invalidRecording
         }
+        return (size, hash.finalize().map { String(format: "%02x", $0) }.joined())
+    }
 
+    /// Call only after the recorder has flushed and closed the AAC container.
+    @discardableResult
+    static func write(for audioURL: URL) throws -> URL {
+        let identity = try identity(of: audioURL)
         let manifest = Self(
             version: 1,
             filename: audioURL.lastPathComponent,
-            sizeBytes: size,
-            sha256: hash.finalize().map { String(format: "%02x", $0) }.joined()
+            sizeBytes: identity.sizeBytes,
+            sha256: identity.sha256
         )
         let readyURL = readyURL(for: audioURL)
         // A final pathname is visible only once the complete JSON has been written.

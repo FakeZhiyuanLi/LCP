@@ -3,6 +3,7 @@ import AppKit
 import LCPContextCore
 import LCPContextServices
 
+/// Local agent grants and BYOK providers: the Agents part of the merged Connections page.
 struct AgentConnectionsView: View {
     @ObservedObject var model: WorkspaceModel
     @State private var providerProfiles: [AgentProviderProfile] = []
@@ -15,12 +16,17 @@ struct AgentConnectionsView: View {
     }
 
     var body: some View {
-        ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Agent Connections").workspacePageTitle()
+                    Text("Agents").font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
                     Text("Connect a chat provider or choose which classes a local agent can access.")
                         .font(.callout).foregroundStyle(WorkspacePalette.muted)
+                }
+                HStack {
+                    Text("To share classes with a remote agent through LCP Sync, use \(SettingsSection.agentSharing.path).")
+                        .font(.callout).foregroundStyle(WorkspacePalette.muted)
+                    Spacer()
+                    Button("Open Settings → Agents…") { model.openRemoteAgentSharing() }
                 }
                 HStack(spacing: 10) {
                     Button("New Local Agent Grant…", systemImage: "plus") { model.presentedEditor = .newAgentGrant }
@@ -75,8 +81,7 @@ struct AgentConnectionsView: View {
                 .padding(16)
                 .workspacePanel()
                 Text("Revocation prevents future local tool requests. It cannot recall context already sent to an external agent. Connection secrets are not included in exports; the local stdio bridge does not require provider credentials.").font(.caption).foregroundStyle(.secondary)
-            }.workspacePage()
-        }.navigationTitle("Agent Connections")
+            }
             .onAppear(perform: refreshProviderProfiles)
             .onChange(of: model.rootURL) { _, _ in refreshProviderProfiles() }
             .onDisappear { providerTask?.cancel() }
@@ -488,60 +493,69 @@ struct NewAgentGrantView: View {
     }
 }
 
+/// Proposals from agents (formerly the Review Proposals page), shown at the top of the
+/// Connections page while any are pending. Accepting and rejecting work as before.
 struct ProposalReviewView: View {
+    static let acceptTitle = "Accept into Class Notes"
     @ObservedObject var model: WorkspaceModel
-    @State private var includeReviewed = false
+    @Binding var includeReviewed: Bool
     var proposals: [AgentProposal] { model.state.proposals.filter { includeReviewed || $0.state == "pending" }.sorted { $0.createdAt > $1.createdAt } }
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            HStack {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Review Proposals").workspacePageTitle()
-                    Text("Review suggested notes and corrections before adding them to class history.").font(.callout).foregroundStyle(WorkspacePalette.muted)
+                    HStack(spacing: 8) {
+                        Text("Proposals to review").font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                        if model.pendingProposalCount > 0 {
+                            Text(model.pendingProposalCount.formatted()).font(.caption.monospacedDigit().weight(.semibold))
+                                .padding(.horizontal, 7).padding(.vertical, 3)
+                                .foregroundStyle(WorkspacePalette.accent)
+                                .background(WorkspacePalette.tintSurface, in: Capsule())
+                                .accessibilityLabel("\(model.pendingProposalCount) waiting")
+                        }
+                    }
+                    Text("Review suggested notes and corrections before adding them to class notes.").font(.callout).foregroundStyle(WorkspacePalette.muted)
                 }
                 Spacer(); Toggle("Show Reviewed", isOn: $includeReviewed).toggleStyle(.checkbox)
             }
             if proposals.isEmpty {
-                ContentUnavailableView("No Proposals to Review", systemImage: "checkmark.bubble", description: Text("A connection with proposal permission can suggest a note or study log. You can also manually save a selected agent answer in class history."))
-                    .frame(maxWidth: .infinity)
-                    .workspacePanel()
-            } else {
-                List(proposals) { proposal in
-                    VStack(alignment: .leading, spacing: 12) {
-                        HStack {
-                            Text(model.state.classes.first { $0.id == proposal.classID }?.shortLabel ?? "Unknown Class").font(.caption.bold()).foregroundStyle(.tint)
-                            Label(proposal.agentIdentity, systemImage: "sparkles").font(.caption).foregroundStyle(WorkspacePalette.accent)
-                            Spacer(); Text(proposal.state.capitalized).font(.caption).foregroundStyle(.secondary)
-                        }
-                        Text(proposal.title).font(.headline)
-                        AgentOutputView(source: proposal.body)
-                        if proposal.targetID != nil {
-                            Text("Proposed correction · requires target version \(proposal.expectedVersion.map(String.init) ?? "unknown")").font(.caption).foregroundStyle(.orange)
-                            if let target = model.state.activities.first(where: { $0.id == proposal.targetID }) {
-                                GroupBox("Current entry · version \(target.version)") {
-                                    if target.agentIdentity != nil { AgentOutputView(source: target.body) }
-                                    else { Text(verbatim: target.body).textSelection(.enabled) }
-                                }
+                Text("No proposals are waiting for review.").font(.callout).foregroundStyle(WorkspacePalette.muted)
+            }
+            ForEach(proposals) { proposal in
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack {
+                        Text(model.state.classes.first { $0.id == proposal.classID }?.shortLabel ?? "Unknown Class").font(.caption.bold()).foregroundStyle(.tint)
+                        Label(proposal.agentIdentity, systemImage: "sparkles").font(.caption).foregroundStyle(WorkspacePalette.accent)
+                        Spacer(); Text(proposal.state.capitalized).font(.caption).foregroundStyle(.secondary)
+                    }
+                    Text(proposal.title).font(.headline)
+                    AgentOutputView(source: proposal.body)
+                    if proposal.targetID != nil {
+                        Text("Proposed correction · requires target version \(proposal.expectedVersion.map(String.init) ?? "unknown")").font(.caption).foregroundStyle(.orange)
+                        if let target = model.state.activities.first(where: { $0.id == proposal.targetID }) {
+                            GroupBox("Current entry · version \(target.version)") {
+                                if target.agentIdentity != nil { AgentOutputView(source: target.body) }
+                                else { Text(verbatim: target.body).textSelection(.enabled) }
                             }
                         }
-                        FlowCitationLinks(citations: proposal.citations, open: { model.presentedCitation = $0 })
-                        HStack {
-                            Text(proposal.createdAt.formatted()).font(.caption).foregroundStyle(.secondary)
-                            Spacer()
-                            if proposal.state == "pending" {
-                                Button("Reject", role: .destructive) { model.rejectProposal(proposal.id) }
-                                    .accessibilityLabel("Reject proposal \(proposal.title) from \(proposal.agentIdentity), \(classIdentity(proposal.classID))")
-                                Button("Accept into Class History") { model.acceptProposal(proposal.id) }.buttonStyle(.borderedProminent)
-                                    .accessibilityLabel("Accept proposal \(proposal.title) from \(proposal.agentIdentity) into \(classIdentity(proposal.classID)) history")
-                            }
+                    }
+                    FlowCitationLinks(citations: proposal.citations, open: { model.presentedCitation = $0 })
+                    HStack {
+                        Text(proposal.createdAt.formatted()).font(.caption).foregroundStyle(.secondary)
+                        Spacer()
+                        if proposal.state == "pending" {
+                            Button("Reject", role: .destructive) { model.rejectProposal(proposal.id) }
+                                .accessibilityLabel("Reject proposal \(proposal.title) from \(proposal.agentIdentity), \(classIdentity(proposal.classID))")
+                            Button(Self.acceptTitle) { model.acceptProposal(proposal.id) }.buttonStyle(.borderedProminent)
+                                .accessibilityLabel("Accept proposal \(proposal.title) from \(proposal.agentIdentity) into \(classIdentity(proposal.classID)) notes")
                         }
-                    }.workspaceListRow()
-                }.listStyle(.plain).scrollContentBackground(.hidden)
+                    }
+                }
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .workspacePanel()
             }
         }
-        .frame(maxHeight: .infinity, alignment: .top)
-        .workspacePage()
-        .navigationTitle("Review Proposals")
     }
     private func classIdentity(_ id: UUID) -> String {
         guard let enrollment = model.state.classes.first(where: { $0.id == id }) else { return "unavailable class" }

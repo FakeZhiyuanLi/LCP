@@ -1,8 +1,10 @@
+import AVFoundation
 import Combine
 import Foundation
 
 public enum CaptureState: String, Codable, Sendable {
-    case idle, requestingPermission, recording, finalizing, blocked
+    /// `awaitingDecision`: a deferred recording is closed and waits for save or discard.
+    case idle, requestingPermission, recording, finalizing, awaitingDecision, blocked
 }
 
 public struct CaptureDestination: Identifiable, Equatable, Codable, Sendable {
@@ -10,6 +12,10 @@ public struct CaptureDestination: Identifiable, Equatable, Codable, Sendable {
     public let name: String
     public let courseCode: String
     public let driveFolderID: String?
+
+    public init(name: String, courseCode: String, driveFolderID: String?) {
+        self.name = name; self.courseCode = courseCode; self.driveFolderID = driveFolderID
+    }
 }
 
 public struct CaptureSession: Identifiable, Equatable, Codable, Sendable {
@@ -18,6 +24,11 @@ public struct CaptureSession: Identifiable, Equatable, Codable, Sendable {
     public let destination: CaptureDestination
     public let startedAt: Date
     public let timeZoneIdentifier: String
+
+    public init(id: UUID, academicClassID: UUID?, destination: CaptureDestination, startedAt: Date, timeZoneIdentifier: String) {
+        self.id = id; self.academicClassID = academicClassID; self.destination = destination
+        self.startedAt = startedAt; self.timeZoneIdentifier = timeZoneIdentifier
+    }
 }
 
 public struct FinalizedCapture: Identifiable, Equatable, Codable, Sendable {
@@ -28,6 +39,26 @@ public struct FinalizedCapture: Identifiable, Equatable, Codable, Sendable {
     public let sha256: String
     public let audioURL: URL
     public let readyURL: URL
+}
+
+/// A closed, complete recording whose ready marker waits for the host's decision.
+public struct PendingCapture: Identifiable, Equatable, Codable, Sendable {
+    public var id: UUID { session.id }
+    public let session: CaptureSession
+    public let filename: String
+    public let sizeBytes: UInt64
+    public let sha256: String
+    public let audioURL: URL
+    public let duration: TimeInterval
+    /// The loudest level the recorder measured, when it meters (the live microphone does).
+    public let peakLevelDBFS: Float?
+    public let finalizedAt: Date
+
+    public init(session: CaptureSession, filename: String, sizeBytes: UInt64, sha256: String, audioURL: URL,
+                duration: TimeInterval, peakLevelDBFS: Float?, finalizedAt: Date) {
+        self.session = session; self.filename = filename; self.sizeBytes = sizeBytes; self.sha256 = sha256
+        self.audioURL = audioURL; self.duration = duration; self.peakLevelDBFS = peakLevelDBFS; self.finalizedAt = finalizedAt
+    }
 }
 
 public struct CaptureConfiguration: Sendable {
@@ -41,6 +72,12 @@ public struct CaptureConfiguration: Sendable {
         self.catalogURL = catalogURL
         self.leaseURL = leaseURL
         self.legacyBundleURLs = legacyBundleURLs
+    }
+
+    /// Small records of deferred recordings, beside the lease. A record is written only
+    /// after the audio is closed and hashed, so a half-written file is never claimed.
+    public var pendingRecordsDirectory: URL {
+        leaseURL.deletingLastPathComponent().appendingPathComponent("Pending Recordings", isDirectory: true)
     }
 
     public static var live: Self {
@@ -68,6 +105,8 @@ public struct CaptureConfiguration: Sendable {
 public enum CaptureError: LocalizedError, Equatable {
     case invalidConfiguration, captureInUse, leaseUnavailable, invalidDestination, destinationChanged, permissionDenied, cancelled
     case incompatibleRecorder(String)
+    case noPendingRecording, recordingChanged
+    case destinationOccupied(String)
 
     public var errorDescription: String? {
         switch self {
@@ -79,6 +118,9 @@ public enum CaptureError: LocalizedError, Equatable {
         case .permissionDenied: return "Allow microphone access in System Settings > Privacy & Security > Microphone."
         case .cancelled: return "Recording start was cancelled."
         case .incompatibleRecorder(let reason): return reason
+        case .noPendingRecording: return "There is no recording waiting to be saved or discarded."
+        case .recordingChanged: return "The recording changed or moved after it was stopped. It was left as it is."
+        case .destinationOccupied(let name): return "A recording named \(name) already exists at that destination."
         }
     }
 }
@@ -102,6 +144,14 @@ public final class CaptureCoordinator: ObservableObject {
     @Published public private(set) var compatibilityIssue: String?
     @Published public private(set) var activeSession: CaptureSession?
     @Published public private(set) var lastFinalized: FinalizedCapture?
+    /// Set while a deferred recording waits for save or discard. The lease stays held.
+    @Published public private(set) var pendingDecision: PendingCapture?
+    /// Opt-in: stop closes the audio but writes no ready marker until the host saves.
+    /// Read at start. The default publishes on stop, as the standalone recorder expects.
+    public var defersPublication = false
+    /// Discard moves audio to the Trash; injectable for tests. Never a hard delete.
+    var trashItem: (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }
+    private var sessionPeakDBFS: Float?
 
     // Keep the coordinator/lease alive through asynchronous encoder closure,
     // including when a window closes. Hosts must use deferred termination.
@@ -196,6 +246,8 @@ public final class CaptureCoordinator: ObservableObject {
                                          startedAt: now(), timeZoneIdentifier: TimeZone.current.identifier)
             activeSession = session
             Self.retainedSessions[sessionID] = self
+            sessionPeakDBFS = nil
+            engine.writesManifestOnFinish = !defersPublication
             engine.courseCode = destination.courseCode
             try engine.startRecording(at: try localOutput?(session))
             state = .recording
@@ -217,6 +269,9 @@ public final class CaptureCoordinator: ObservableObject {
 
     public func refreshLevels() {
         let sample = engine.sampleAudioLevels()
+        if state == .recording, activeSession != nil, let sample {
+            sessionPeakDBFS = max(sessionPeakDBFS ?? -.infinity, sample.peakDBFS)
+        }
         if levels != sample { levels = sample }
     }
 
@@ -332,6 +387,30 @@ public final class CaptureCoordinator: ObservableObject {
     }
 
     private func sessionEnded(url: URL, published: Bool) {
+        if published, let session = activeSession, !engine.writesManifestOnFinish {
+            do {
+                let identity = try RecordingManifest.identity(of: url)
+                let pending = PendingCapture(session: session, filename: url.lastPathComponent, sizeBytes: identity.sizeBytes,
+                                             sha256: identity.sha256, audioURL: url, duration: duration,
+                                             peakLevelDBFS: sessionPeakDBFS, finalizedAt: now())
+                pendingDecision = pending
+                if monitoringID == nil { stopLevelTimer() }
+                do {
+                    try writeRecord(pending)
+                    statusMessage = nil
+                } catch {
+                    statusMessage = "The recording is waiting for your decision, but its recovery record could not be saved: \(error.localizedDescription)"
+                }
+                state = .awaitingDecision
+                // The lease stays held: the decision is part of finalization.
+                return
+            } catch {
+                statusMessage = "Audio was closed, but it could not be read: \(error.localizedDescription)"
+                state = .blocked
+                releaseSession()
+                return
+            }
+        }
         if published, let session = activeSession {
             do {
                 let ready = RecordingManifest.readyURL(for: url)
@@ -354,6 +433,156 @@ public final class CaptureCoordinator: ObservableObject {
         releaseSession()
     }
 
+    // MARK: Deferred decision
+
+    /// Writes the ready marker where the recording is and continues as an immediate stop would.
+    public func savePendingCapture() throws {
+        guard let pending = pendingDecision else { throw CaptureError.noPendingRecording }
+        try publish(pending)
+    }
+
+    /// Moves the recording to another class's synced inbox, validated exactly as a start
+    /// (current catalog, 24-hour freshness, exact Drive folder), then writes its marker there.
+    public func savePendingCapture(toDestinationID destinationID: String, academicClassID: UUID?,
+                                   expectedDriveFolderID: String? = nil) throws {
+        try relocatePending(academicClassID: academicClassID, resolve: {
+            try currentDestination(id: destinationID, expectedDriveFolderID: expectedDriveFolderID)
+        }, output: { session in
+            let ingest = try IngestManager(stagingDirectory: self.configuration.stagingDirectory)
+            return ingest.makeOutputFileURL(courseCode: session.destination.courseCode, startedAt: session.startedAt)
+        })
+    }
+
+    /// Moves the recording into another class's local Recordings folder, then writes its marker there.
+    public func savePendingCaptureLocally(academicClassID: UUID, className: String, recordingsDirectory: URL) throws {
+        let destination = CaptureDestination(name: className, courseCode: className, driveFolderID: nil)
+        try relocatePending(academicClassID: academicClassID, resolve: { destination }, output: { session in
+            try IngestManager.localRecordingURL(in: recordingsDirectory, excluding: self.configuration.stagingDirectory,
+                                                academicClassID: academicClassID, session: session)
+        })
+    }
+
+    /// Moves the audio to the Trash and writes no marker. Returns the recording's filename.
+    @discardableResult
+    public func discardPendingCapture() throws -> String {
+        guard let pending = pendingDecision else { throw CaptureError.noPendingRecording }
+        try trashItem(pending.audioURL)
+        finishDecision(pending)
+        return pending.filename
+    }
+
+    /// Deferred recordings left by an earlier process: a record whose closed audio is still
+    /// complete and unpublished. Files without a record are never claimed.
+    public static func recoverablePendingCaptures(configuration: CaptureConfiguration) -> [PendingCapture] {
+        let directory = configuration.pendingRecordsDirectory
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: directory.path) else { return [] }
+        var found: [PendingCapture] = []
+        for name in names where name.hasSuffix(".json") {
+            let url = directory.appendingPathComponent(name)
+            guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
+                  attributes[.type] as? FileAttributeType == .typeRegular,
+                  ((attributes[.size] as? NSNumber)?.intValue ?? .max) <= 65_536,
+                  let record = try? JSONDecoder().decode(PendingCaptureRecord.self, from: Data(contentsOf: url)),
+                  record.version == 1, name == record.pending.id.uuidString + ".json" else { continue }
+            if let candidate = [record.pending, record.relocation].compactMap({ $0 }).first(where: isIntact) {
+                found.append(candidate)
+            }
+        }
+        return found.sorted { ($0.session.startedAt, $0.id.uuidString) < ($1.session.startedAt, $1.id.uuidString) }
+    }
+
+    /// Takes the lease for a recovered recording so the user can decide about it.
+    public func resumePendingCapture(_ pending: PendingCapture) throws {
+        guard activeSession == nil, !startPending, pendingDecision == nil else { throw CaptureError.captureInUse }
+        guard Self.recoverablePendingCaptures(configuration: configuration).contains(pending) else {
+            throw CaptureError.noPendingRecording
+        }
+        stopMonitoring()
+        lease = try CaptureLease.acquire(at: configuration.leaseURL, sessionID: pending.session.id)
+        activeSession = pending.session
+        Self.retainedSessions[pending.session.id] = self
+        pendingDecision = pending
+        try? writeRecord(pending)
+        statusMessage = nil
+        state = .awaitingDecision
+    }
+
+    /// Test hook: drop the lease as process exit would, leaving the pending record behind.
+    func releaseLeaseAsIfTheProcessExited() {
+        lease?.release()
+        lease = nil
+    }
+
+    private func relocatePending(academicClassID: UUID?, resolve: () throws -> CaptureDestination,
+                                 output: (CaptureSession) throws -> URL) throws {
+        guard let pending = pendingDecision else { throw CaptureError.noPendingRecording }
+        try checkCompatibility()
+        let destination = try resolve()
+        let session = CaptureSession(id: pending.session.id, academicClassID: academicClassID, destination: destination,
+                                     startedAt: pending.session.startedAt, timeZoneIdentifier: pending.session.timeZoneIdentifier)
+        let target = try output(session)
+        guard Self.isIntact(pending) else { throw CaptureError.recordingChanged }
+        let moved = PendingCapture(session: session, filename: target.lastPathComponent, sizeBytes: pending.sizeBytes,
+                                   sha256: pending.sha256, audioURL: target, duration: pending.duration,
+                                   peakLevelDBFS: pending.peakLevelDBFS, finalizedAt: pending.finalizedAt)
+        if target.standardizedFileURL.path != pending.audioURL.standardizedFileURL.path {
+            guard !FileManager.default.fileExists(atPath: target.path),
+                  !FileManager.default.fileExists(atPath: RecordingManifest.readyURL(for: target).path) else {
+                throw CaptureError.destinationOccupied(target.lastPathComponent)
+            }
+            // Record the move first, so recovery finds the audio at either path.
+            try writeRecord(pending, relocation: moved)
+            do { try FileManager.default.moveItem(at: pending.audioURL, to: target) }
+            catch { try? writeRecord(pending); throw error }
+        }
+        pendingDecision = moved
+        try? writeRecord(moved)
+        try publish(moved)
+    }
+
+    private func publish(_ pending: PendingCapture) throws {
+        let identity = try RecordingManifest.identity(of: pending.audioURL)
+        guard identity.sizeBytes == pending.sizeBytes, identity.sha256 == pending.sha256 else { throw CaptureError.recordingChanged }
+        try engine.writeDeferredManifest(for: pending.audioURL)
+        let ready = RecordingManifest.readyURL(for: pending.audioURL)
+        let marker = try JSONDecoder().decode(RecordingManifest.self, from: Data(contentsOf: ready))
+        guard marker == RecordingManifest(version: 1, filename: pending.filename, sizeBytes: pending.sizeBytes, sha256: pending.sha256) else {
+            try? FileManager.default.removeItem(at: ready)
+            throw CaptureError.recordingChanged
+        }
+        lastFinalized = FinalizedCapture(session: pending.session, filename: pending.filename, sizeBytes: pending.sizeBytes,
+                                         sha256: pending.sha256, audioURL: pending.audioURL, readyURL: ready)
+        finishDecision(pending)
+    }
+
+    private func finishDecision(_ pending: PendingCapture) {
+        try? FileManager.default.removeItem(at: recordURL(for: pending.id))
+        pendingDecision = nil
+        statusMessage = nil
+        state = .idle
+        // Release only after the decision: it is part of finalization.
+        releaseSession()
+    }
+
+    private static func isIntact(_ pending: PendingCapture) -> Bool {
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: pending.audioURL.path),
+              attributes[.type] as? FileAttributeType == .typeRegular,
+              (attributes[.size] as? NSNumber)?.uint64Value == pending.sizeBytes else { return false }
+        return !FileManager.default.fileExists(atPath: RecordingManifest.readyURL(for: pending.audioURL).path)
+    }
+
+    private func recordURL(for id: UUID) -> URL {
+        configuration.pendingRecordsDirectory.appendingPathComponent(id.uuidString + ".json")
+    }
+
+    private func writeRecord(_ pending: PendingCapture, relocation: PendingCapture? = nil) throws {
+        let directory = configuration.pendingRecordsDirectory
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
+                                                attributes: [.posixPermissions: 0o700])
+        let record = PendingCaptureRecord(version: 1, pending: pending, relocation: relocation)
+        try JSONEncoder().encode(record).write(to: recordURL(for: pending.id), options: .atomic)
+    }
+
     private func releaseSession() {
         // A configuration error can happen before start() ends an existing mic check.
         if monitoringID == nil { stopLevelTimer() }
@@ -362,4 +591,46 @@ public final class CaptureCoordinator: ObservableObject {
         if let id = activeSession?.id { Self.retainedSessions.removeValue(forKey: id) }
         activeSession = nil
     }
+}
+
+private struct PendingCaptureRecord: Codable {
+    let version: Int
+    let pending: PendingCapture
+    /// Set while the audio moves to another destination.
+    let relocation: PendingCapture?
+}
+
+extension CaptureCoordinator {
+    /// Synthetic previews only. A coordinator rooted in `root` (staging, catalog and lease) whose
+    /// recorder never opens a microphone: "recording" writes a small placeholder file and reports a
+    /// fixed elapsed time and level. `catalogClasses` become fictional synced destinations.
+    public static func syntheticPreview(root: URL, catalogClasses: [String], elapsed: TimeInterval) throws -> CaptureCoordinator {
+        let configuration = CaptureConfiguration(stagingDirectory: root.appendingPathComponent("Incoming", isDirectory: true),
+            catalogURL: root.appendingPathComponent("classes.json"), leaseURL: root.appendingPathComponent("capture.lock"),
+            legacyBundleURLs: [])
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let classes = try catalogClasses.map { try LectureClass(name: $0, driveFolderID: "fictional-\($0.filter(\.isLetter).lowercased())") }
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        try encoder.encode(try LectureClassManifest(generatedAt: Date(), rootFolderID: "fictional-root", classes: classes))
+            .write(to: configuration.catalogURL, options: .atomic)
+        let engine = try AudioRecorder(ingestManager: IngestManager(stagingDirectory: configuration.stagingDirectory), dependencies: .init(
+            hasMicrophoneUsageDescription: { true }, authorizationStatus: { .authorized }, requestAccess: { true },
+            makeRecorder: { url, _ in
+                try Data("Synthetic preview recording".utf8).write(to: url)
+                return SyntheticPreviewRecording(elapsed: elapsed)
+            }))
+        return CaptureCoordinator(engine: engine, configuration: configuration, compatibilityCheck: {})
+    }
+}
+
+private final class SyntheticPreviewRecording: MeteredAudioRecording {
+    weak var delegate: (any AVAudioRecorderDelegate)?
+    let currentTime: TimeInterval
+    init(elapsed: TimeInterval) { currentTime = elapsed }
+    func sampleAudioLevels() -> CaptureLevels? { CaptureLevels(averageDBFS: -24, peakDBFS: -9) }
+    func prepareToRecord() -> Bool { true }
+    func record() -> Bool { true }
+    func stop() {}
+    func deleteRecording() -> Bool { true }
 }

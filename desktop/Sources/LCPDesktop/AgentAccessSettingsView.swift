@@ -3,11 +3,13 @@ import SwiftUI
 import LCPContextCore
 import LCPContextServices
 
-/// Settings > Agent access: share chosen classes with a remote agent through LCP Sync.
+/// Settings → Agents: share chosen classes with a remote agent through LCP Sync.
 struct AgentAccessSettingsView: View {
     @ObservedObject var agent: AgentAccessController
     @ObservedObject var sync: SyncController
     let classes: [ClassEnrollment]
+    var openLocalAgents: () -> Void = {}
+    var openSyncSignIn: () -> Void = {}
     @State private var prompt: PasswordAction?
     @State private var revoking: AgentGrantView?
 
@@ -20,12 +22,21 @@ struct AgentAccessSettingsView: View {
 
     var body: some View {
         Form {
+            Section {
+                HStack {
+                    Text("Local agent apps (MCP grants and BYOK providers) are on the Connections page.")
+                        .font(.callout).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Open Connections", action: openLocalAgents)
+                }
+            }
             if sync.isDemoProfile {
                 Section { Label("The demo profile never shares classes.", systemImage: "nosign") }
             } else if !sync.isSignedIn {
-                Section("Agent access") {
-                    Text("Sign in to LCP Sync in the Sync tab to share classes with an agent such as Grok Bot, Hermes or Claude Code.")
+                Section(SettingsSection.agentSharing.title) {
+                    Text("Sign in to LCP Sync in \(SettingsSection.lcpSync.path) to share classes with an agent such as Grok Bot, Hermes or Claude Code.")
                         .foregroundStyle(.secondary)
+                    Button("Open LCP Sync", action: openSyncSignIn)
                 }
             } else {
                 AgentDisclosureSection(agent: agent)

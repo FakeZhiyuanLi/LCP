@@ -21,19 +21,20 @@ struct UnsavedChatReply {
 final class WorkspaceModel: ObservableObject {
     @Published var state = ContextState()
     @Published var selectedClassSection: CourseSection = .materials
-    @Published var selection: WorkspaceRoute? = .welcome {
+    @Published var selection: WorkspaceRoute? = .home {
         didSet {
             if selection != oldValue {
-                if selection == .capture, case .classDetail(let id) = oldValue, !captureInProgress {
-                    captureClassID = id
-                }
-                searchResults = []; searchOmissions = []; searchHasRun = false
+                searchText = ""; searchResults = []; searchOmissions = []; searchHasRun = false
                 searchOffset = 0; searchNextOffset = nil; searchTotal = 0
                 searchSelectedMaterialIDs = []; searchMaterialsOnly = false; searchTimeLimited = false
             }
             persistPresentation()
         }
     }
+    /// The Chat page's saved-chats column (formerly the Chat History page).
+    @Published var chatHistoryShown = false
+    /// Where the Connections page scrolls when it opens (formerly separate pages).
+    @Published var connectionsFocus: ConnectionsFocus?
     @Published var editingTermID: UUID?
     @Published var presentedEditor: WorkspaceEditor?
     @Published var presentedCitation: SourceCitation?
@@ -66,6 +67,32 @@ final class WorkspaceModel: ObservableObject {
     @Published var driveFolderFeedback: [UUID: String] = [:]
     var driveFolderRetryAfter: [UUID: Date] = [:]
     @Published var capture: CaptureCoordinator?
+    /// The recording shown in the confirmation sheet. Closing the sheet never discards it.
+    @Published var captureConfirmation: PendingCapture?
+    /// The Recording Options sheet (formerly the Capture page).
+    @Published var recordingOptions: RecordingOptionsRequest?
+    /// A confirmation that waits for the options sheet to finish closing.
+    var queuedCaptureConfirmation: PendingCapture?
+    var afterRecordingOptionsDismiss: [@MainActor () -> Void] = []
+    @Published var captureDiscardConfirmationShown = false
+    var captureDiscardArmedFor: UUID?
+    /// Deferred recordings found at launch, waiting their turn for the sheet.
+    @Published var recoveredCaptures: [PendingCapture] = []
+    /// Quit was requested with a recording unconfirmed; quit continues after the decision.
+    @Published var quitAfterCaptureDecision = false
+    var quitConfirmedWithPendingCapture = false
+    var captureConfiguration = CaptureConfiguration.live
+    /// The Settings window's tab, and which part of Accounts it shows.
+    @Published var settingsTab: SettingsTab = .general
+    @Published var accountsPart: SettingsSection = .lcpSync
+    /// Set by the workspace window to SwiftUI's `openSettings` action (macOS 14 opens
+    /// Settings only through it); tests replace it.
+    var showSettingsWindow: @MainActor () -> Void = {}
+    /// Synthetic previews only: show the toolbar Record control in a fixed state.
+    @Published var previewToolbarPhase: ToolbarRecordState.Phase?
+    /// Synthetic previews only: open the toolbar Record popover.
+    @Published var previewShowsRecordPopover = false
+    var terminateApp: @MainActor () -> Void = { NSApp.terminate(nil) }
     var captureInProgress: Bool { captureIsRecording || capture?.state == .requestingPermission }
     @Published var canvasSyncInterval: CanvasSyncInterval = .hourly
     @Published private(set) var canvasSyncStatus = "Canvas coursework refresh is waiting for setup."
@@ -170,7 +197,15 @@ final class WorkspaceModel: ObservableObject {
             refreshCanvasReviewQueue()
             configureSync()
             if allowsSyntheticDiagnostics, arguments.contains("--render-preview"), arguments.contains("--preview-overview") {
-                selection = .welcome
+                selection = .home
+            }
+            if allowsSyntheticDiagnostics, let index = arguments.firstIndex(of: "--preview-class-section"), arguments.indices.contains(index + 1),
+               let section = CourseSection(rawValue: arguments[index + 1]), let course = activeClasses.first {
+                showClassSection(section, for: course.id)
+                if let queryIndex = arguments.firstIndex(of: "--preview-class-search"), arguments.indices.contains(queryIndex + 1) {
+                    searchText = arguments[queryIndex + 1]
+                    runSearch()
+                }
             }
             if allowsSyntheticDiagnostics, arguments.contains("--review-context-share"), let classID = selectedClassID {
                 presentedContextExportClassID = classID
@@ -539,7 +574,7 @@ final class WorkspaceModel: ObservableObject {
         let panel = NSSavePanel()
         panel.title = "Back Up LCP Library"
         panel.nameFieldStringValue = "LCP-Backup-\(Date.now.formatted(.iso8601.year().month().day().dateSeparator(.dash)))"
-        panel.message = "Choose a new folder for your class history, original materials, and saved citations."
+        panel.message = "Choose a new folder for your class notes, original materials, and saved citations."
         let audioOption = NSButton(checkboxWithTitle: "Include linked lecture audio", target: nil, action: nil)
         audioOption.state = .off
         audioOption.setAccessibilityHelp("Copies linked recordings into this backup for offline playback after restore.")
@@ -588,7 +623,7 @@ final class WorkspaceModel: ObservableObject {
     func openRecoveredLibrary(_ recovered: ContextRepository) {
         let newRoot = recovered.rootURL
         repository = recovered; rootURL = newRoot; state = recovered.state; missingPayloadCount = recovered.unavailablePayloads.count
-        isReady = true; selection = .welcome; errorMessage = nil
+        isReady = true; selection = .home; errorMessage = nil
         lastImportedFeedIndex = nil; lastAttemptedFeedIndex = nil
         if usesPersistentProfilePreference { UserDefaults.standard.set(newRoot.path, forKey: "LCPDesktopLibraryRoot") }
     }
@@ -618,7 +653,7 @@ final class WorkspaceModel: ObservableObject {
             resetAgentSessions()
             state = repository.state
             missingPayloadCount = repository.unavailablePayloads.count
-            selection = .welcome
+            selection = .home
             lastImportedFeedIndex = nil
             lastAttemptedFeedIndex = nil
             notice = "Library restored after full payload validation. Agent grants require renewed setup."
@@ -632,8 +667,8 @@ final class WorkspaceModel: ObservableObject {
 
     private func verifyRestoreCaptureIdle() throws {
         switch capture?.state {
-        case .requestingPermission, .recording, .finalizing:
-            throw DesktopUIError.message("Finish the current recording or microphone request before restoring your library.")
+        case .requestingPermission, .recording, .finalizing, .awaitingDecision:
+            throw DesktopUIError.message("Finish the current recording or microphone request, and confirm any stopped recording, before restoring your library.")
         default: break
         }
     }
@@ -693,9 +728,7 @@ final class WorkspaceModel: ObservableObject {
         let target = classID ?? selectedClassID
         inWorkspace(target == nil ? "Open Study Planner" : "Open Class Planner") { [self] in
             if let target {
-                guard state.classes.contains(where: { $0.id == target }) else { return }
-                selectedClassSection = .planner
-                selection = .classDetail(target)
+                showClassSection(.planner, for: target)
             } else {
                 selection = .planner
             }
@@ -800,14 +833,13 @@ final class WorkspaceModel: ObservableObject {
     func openClassChat(for classID: UUID) {
         guard state.classes.contains(where: { $0.id == classID }) else { return }
         inWorkspace("Open Class Chat") { [self] in
-            selectedClassSection = .chat
-            selection = .classDetail(classID)
+            showClassSection(.chat, for: classID)
         }
     }
 
     func openUniversityChat() {
         inWorkspace("Open University Chat") { [self] in
-            selection = .universityChat
+            showChat()
         }
     }
 
@@ -822,8 +854,9 @@ final class WorkspaceModel: ObservableObject {
         return state.classes.first(where: { $0.id == classID })?.displayLabel ?? "Class unavailable"
     }
 
+    /// Formerly the Chat History page: the Chat page with its saved chats shown.
     func openChatHistory() {
-        selection = .chatHistory
+        showChat(savedChats: true)
     }
 
     /// Opens a saved thread in the same scope where it was created.
@@ -838,10 +871,9 @@ final class WorkspaceModel: ObservableObject {
         }
         guard selectChat(classID: thread.classID, threadID: thread.id) else { return false }
         if let classID = thread.classID {
-            selectedClassSection = .chat
-            selection = .classDetail(classID)
+            showClassSection(.chat, for: classID)
         } else {
-            selection = .universityChat
+            selection = .chat
         }
         return true
     }
@@ -1023,7 +1055,7 @@ final class WorkspaceModel: ObservableObject {
         }
         let trimmedPlan = plan.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedPlan.isEmpty, trimmedPlan.utf8.count <= 262_144 else {
-            errorMessage = "The generated plan is empty or exceeds the class-history size limit."
+            errorMessage = "The generated plan is empty or exceeds the note size limit."
             return
         }
         let request = objective.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1034,7 +1066,7 @@ final class WorkspaceModel: ObservableObject {
         }
         let historyBody = "Request\n\(request)\n\nGenerated plan\n\(trimmedPlan)"
         guard historyBody.utf8.count <= 262_144 else {
-            errorMessage = "The planning request and generated plan exceed the class-history size limit."
+            errorMessage = "The planning request and generated plan exceed the note size limit."
             return
         }
         let selectedIDs = Set(classIDs)
@@ -1061,7 +1093,7 @@ final class WorkspaceModel: ObservableObject {
         }
         if state.revision != revisionBeforeSave {
             let labels = entries.map(\.label)
-            let destination = labels.count == 1 ? "\(labels[0])'s history" : "\(labels.count) class histories"
+            let destination = labels.count == 1 ? "\(labels[0])'s notes" : "the notes of \(labels.count) classes"
             notice = "Saved the reviewed plan to \(destination)."
         }
     }
@@ -1098,26 +1130,31 @@ final class WorkspaceModel: ObservableObject {
     }
     func acceptProposal(_ id: UUID) {
         guard let repository else { return }
-        perform { _ = try ProposalService(repository: repository).accept(id); notice = "Reviewed proposal saved to class history." }
+        perform { _ = try ProposalService(repository: repository).accept(id); notice = "Reviewed proposal saved to class notes." }
     }
     func rejectProposal(_ id: UUID) {
         guard let repository else { return }
         perform { try ProposalService(repository: repository).reject(id) }
     }
-    func initializeCapture(makeCoordinator: @MainActor () throws -> CaptureCoordinator = { try CaptureCoordinator() }) {
+    func initializeCapture(makeCoordinator: (@MainActor () throws -> CaptureCoordinator)? = nil) {
         guard capture == nil else { return }
         perform {
-            let coordinator = try makeCoordinator()
+            let coordinator = try makeCoordinator?() ?? CaptureCoordinator(configuration: captureConfiguration)
+            // Every stop waits for the user's save-or-discard decision before publishing.
+            coordinator.defersPublication = true
             coordinator.$state.sink { [weak self] state in self?.captureIsRecording = state == .recording || state == .finalizing }.store(in: &captureSubscriptions)
             coordinator.$lastFinalized.compactMap { $0 }.sink { [weak self] finalized in self?.saveFinalizedCapture(finalized) }.store(in: &captureSubscriptions)
+            coordinator.$pendingDecision.dropFirst().sink { [weak self] pending in self?.pendingCaptureChanged(pending) }.store(in: &captureSubscriptions)
             capture = coordinator
         }
     }
+    /// Every former Capture-page entry point: opens Recording Options over the current page.
     func openCapture() {
-        inWorkspace("Open Capture") { self.selection = .capture }
+        inWorkspace("Recording Options") { self.showRecordingOptions() }
     }
     func startLectureCapture(for classID: UUID, route: LectureCaptureRoute) async throws {
         guard !restorePending, !captureInProgress, let capture else { throw CaptureError.captureInUse }
+        guard capture.pendingDecision == nil else { throw DesktopUIError.message("Confirm the last recording first.") }
         guard let course = state.classes.first(where: { $0.id == classID }) else {
             throw DesktopUIError.message("This class is no longer in your library.")
         }
@@ -1304,9 +1341,16 @@ final class WorkspaceModel: ObservableObject {
         let url = rootURL.appendingPathComponent("window-context.json")
         guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path), attributes[.type] as? FileAttributeType == .typeRegular,
               let size = attributes[.size] as? NSNumber, size.uint64Value <= 4096,
-              let data = try? Data(contentsOf: url), let route = try? JSONDecoder().decode(WorkspaceRoute.self, from: data) else { return }
-        if case .classDetail(let id) = route, !state.classes.contains(where: { $0.id == id }) { return }
-        selection = route
+              let data = try? Data(contentsOf: url), let saved = try? JSONDecoder().decode(SavedWorkspaceRoute.self, from: data) else { return }
+        if case .classDetail(let id) = saved.route, !state.classes.contains(where: { $0.id == id }) { return }
+        // Routes saved before the four-row sidebar open on their merged page.
+        switch saved.focus {
+        case .savedChats: chatHistoryShown = true
+        case .proposals: connectionsFocus = .proposals
+        case nil: break
+        }
+        selection = saved.route
+        persistPresentation() // rewrite an old value in the new form
     }
 
     private func seedDemo() throws {
@@ -1389,10 +1433,11 @@ extension ClassEnrollment {
     }
 }
 
-enum WorkspaceRoute: Hashable, Codable { case welcome, capture, universityConnections, planner, universityChat, chatHistory, classDetail(UUID), connections, review }
 enum WorkspaceEditor: Hashable, Identifiable {
     case newTerm, editTerm, newClass, newActivity, newCoursework, newAgentGrant, newBYOKProvider
     case editClass(UUID)
+    /// New Class… from a term header in the sidebar.
+    case newClassInTerm(UUID)
     case webLink(classID: UUID, revisionID: UUID?)
     case universityServices(classID: UUID, source: UniversitySource = .canvas)
 

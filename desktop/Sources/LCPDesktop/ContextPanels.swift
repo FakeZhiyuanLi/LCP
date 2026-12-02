@@ -9,13 +9,12 @@ struct ClassDriveFolderActions: View {
 
     var body: some View {
         if let id = course.driveFolder?.folderID {
-            if id.range(of: #"\A[A-Za-z0-9_-]+\z"#, options: .regularExpression) != nil,
-               let url = URL(string: "https://drive.google.com/drive/folders/" + id) {
+            if let url = ClassDriveFolderLine.folderURL(id) {
                 Link(destination: url) { Label("Open Google Drive Folder", systemImage: "arrow.up.right.square") }
             }
         } else if course.driveFolder != nil {
             Button("Retry Folder Setup") { model.requestDriveFolder(for: course.id) }
-            Button("Manage Connections") { model.selection = .universityConnections }
+            Button("Manage Connections") { model.showConnections(.university) }
         } else {
             Button("Set Up Google Drive Folder", systemImage: "folder.badge.plus") {
                 model.requestDriveFolder(for: course.id)
@@ -31,6 +30,9 @@ struct MaterialLibraryView: View {
     @State private var courseworkReview: CourseworkImportReview?
     @Binding var filter: String
     @FocusState private var filterFocused: Bool
+    @State private var hoveredMaterial: UUID?
+
+    static func readLabel(for title: String) -> String { "Read \(title)" }
 
     private var materials: [SourceMaterial] {
         model.state.materials.filter { $0.classID == classID }.sorted { $0.createdAt > $1.createdAt }
@@ -45,26 +47,21 @@ struct MaterialLibraryView: View {
             return [material.title, material.origin, filename ?? ""].contains { $0.localizedStandardContains(query) }
         }
         VStack(alignment: .leading, spacing: 14) {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 12) {
-                    filterField.frame(minWidth: 150, maxWidth: 340)
-                    Spacer(minLength: 4)
-                    importActions
-                }
-                VStack(alignment: .leading, spacing: 8) {
-                    filterField
-                    importActions
-                }
+            let course = model.state.classes.first(where: { $0.id == classID })
+            HStack(spacing: 12) {
+                filterField.frame(minWidth: 150, maxWidth: 340)
+                Spacer(minLength: 4)
+                if let course { addMenu(for: course) }
             }
-            if let course = model.state.classes.first(where: { $0.id == classID }) {
+            if let course, let line = ClassDriveFolderLine(course: course, status: model.driveFolderStatus(for: course)) {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 12) {
-                        folderStatus(for: course)
+                        folderStatus(line)
                         Spacer(minLength: 8)
                         ClassDriveFolderActions(model: model, course: course)
                     }
                     VStack(alignment: .leading, spacing: 6) {
-                        folderStatus(for: course)
+                        folderStatus(line)
                         HStack { ClassDriveFolderActions(model: model, course: course) }
                     }
                 }
@@ -106,11 +103,20 @@ struct MaterialLibraryView: View {
         .sheet(item: $courseworkReview) { CourseworkReviewView(model: model, review: $0) }
     }
 
-    private func folderStatus(for course: ClassEnrollment) -> some View {
-        Label(model.driveFolderStatus(for: course), systemImage: "folder")
-            .font(.callout)
-            .foregroundStyle(WorkspacePalette.muted)
-            .fixedSize(horizontal: false, vertical: true)
+    private func folderStatus(_ line: ClassDriveFolderLine) -> some View {
+        Group {
+            switch line {
+            case .linked(let name, _):
+                Label(name, systemImage: "folder").foregroundStyle(WorkspacePalette.muted)
+            case .needsAttention(let status):
+                Label(status, systemImage: "folder.badge.questionmark").foregroundStyle(.orange)
+            }
+        }
+        .font(.callout)
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityLabel(Text("Google Drive folder: ") + Text({
+            switch line { case .linked(let name, _): name; case .needsAttention(let status): status }
+        }()))
     }
 
     private var filterField: some View {
@@ -136,20 +142,27 @@ struct MaterialLibraryView: View {
         }
     }
 
-    private var importActions: some View {
-        HStack(spacing: 8) {
-            Button("University Services…", systemImage: "building.columns") {
-                model.presentedEditor = .universityServices(classID: classID)
+    /// One menu for every way to add material, including the class's Drive folder setup.
+    private func addMenu(for course: ClassEnrollment) -> some View {
+        Menu {
+            ForEach(MaterialAddAction.actions(for: course), id: \.title) { action in
+                if action == .setUpDriveFolder || action == .retryDriveFolder { Divider() }
+                Button(action.title, systemImage: action.symbol) { perform(action) }
             }
-            Menu {
-                Button("Import Files…", systemImage: "doc.badge.plus") { model.importMaterials() }
-                Button("Add Web Link…", systemImage: "link") {
-                    model.presentedEditor = .webLink(classID: classID, revisionID: nil)
-                }
-            } label: {
-                Label("Add Material", systemImage: "plus")
-            }
-            .fixedSize()
+        } label: {
+            Label("Add", systemImage: "plus")
+        }
+        .fixedSize()
+        .accessibilityLabel("Add material")
+        .help("Import files, add a web link, choose from University Services, or set up Google Drive")
+    }
+
+    private func perform(_ action: MaterialAddAction) {
+        switch action {
+        case .importFiles: model.importMaterials(for: classID)
+        case .addWebLink: model.presentedEditor = .webLink(classID: classID, revisionID: nil)
+        case .universityServices: model.presentedEditor = .universityServices(classID: classID)
+        case .setUpDriveFolder, .retryDriveFolder: model.requestDriveFolder(for: classID)
         }
     }
 
@@ -157,26 +170,39 @@ struct MaterialLibraryView: View {
         let isWebLink = material.kind == MaterialService.webLinkKind
         return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 13) {
-                Image(systemName: isWebLink ? "link" : "doc.text")
-                    .font(.system(size: 17, weight: .medium))
-                    .foregroundStyle(WorkspacePalette.accent)
-                    .frame(width: 36, height: 40)
-                    .background(WorkspacePalette.tintSurface, in: RoundedRectangle(cornerRadius: 9))
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(material.title)
-                        .font(.system(.body, weight: .semibold))
-                        .foregroundStyle(WorkspacePalette.ink)
-                        .lineLimit(2)
-                    Text(sourceDetails(material, revision: current))
-                        .font(.caption)
-                        .foregroundStyle(WorkspacePalette.muted)
+                // Clicking the row reads the current revision (formerly the Read button).
+                Button {
+                    if let current { model.presentedCitation = citation(material, current) }
+                } label: {
+                    HStack(spacing: 13) {
+                        Image(systemName: isWebLink ? "link" : "doc.text")
+                            .font(.system(size: 17, weight: .medium))
+                            .foregroundStyle(WorkspacePalette.accent)
+                            .frame(width: 36, height: 40)
+                            .background(WorkspacePalette.tintSurface, in: RoundedRectangle(cornerRadius: 9))
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(material.title)
+                                .font(.system(.body, weight: .semibold))
+                                .foregroundStyle(hoveredMaterial == material.id && current != nil ? WorkspacePalette.accent : WorkspacePalette.ink)
+                                .lineLimit(2)
+                            Text(sourceDetails(material, revision: current))
+                                .font(.caption)
+                                .foregroundStyle(WorkspacePalette.muted)
+                        }
+                        Spacer(minLength: 4)
+                    }
+                    .contentShape(Rectangle())
                 }
-                Spacer(minLength: 4)
-                if let current {
-                    Button("Read") { model.presentedCitation = citation(material, current) }
-                        .accessibilityLabel("Read \(material.title), revision \(current.sequence)")
+                .buttonStyle(.plain)
+                .disabled(current == nil)
+                .onHover { inside in
+                    if inside { hoveredMaterial = material.id } else if hoveredMaterial == material.id { hoveredMaterial = nil }
                 }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Self.readLabel(for: material.title))
+                .accessibilityValue(sourceDetails(material, revision: current))
+                .accessibilityAddTraits(.isButton)
+                .help(current.map { "Read \(material.title), revision \($0.sequence)" } ?? "No readable revision")
                 MoreActionsMenu(title: "Actions for material \(material.title)") {
                     if let current {
                         if isWebLink {
@@ -375,8 +401,8 @@ struct ActivityHistoryView: View {
     var entries: [ActivityEntry] { model.state.activities.filter { $0.classID == classID }.sorted { $0.eventAt == $1.eventAt ? $0.id.uuidString < $1.id.uuidString : $0.eventAt > $1.eventAt } }
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack { Text(entries.count == 1 ? "1 entry" : "\(entries.count) entries").font(.callout).foregroundStyle(WorkspacePalette.muted); Spacer(); Button("Log an Entry…") { model.presentedEditor = .newActivity } }
-            if entries.isEmpty { ContentUnavailableView("Build Your Class History", systemImage: "square.and.pencil", description: Text("Log a lecture topic, study session, open question, or selected agent answer. Sources and authorship stay visible.")) }
+            HStack { Text(entries.count == 1 ? "1 note" : "\(entries.count) notes").font(.callout).foregroundStyle(WorkspacePalette.muted); Spacer(); Button("New Note…", systemImage: "square.and.pencil") { model.presentedEditor = .newActivity } }
+            if entries.isEmpty { ContentUnavailableView("No Notes Yet", systemImage: "note.text", description: Text("Write down a lecture topic, study session, open question, or saved agent answer. Sources and authorship stay visible.")) }
             else {
                 List(entries) { entry in
                     VStack(alignment: .leading, spacing: 10) {
@@ -385,7 +411,7 @@ struct ActivityHistoryView: View {
                             if let agent = entry.agentIdentity { Text(agent).font(.caption).foregroundStyle(.secondary) }
                             Spacer()
                             Text(entry.eventAt.formatted(date: .abbreviated, time: .shortened)).font(.caption).foregroundStyle(.secondary)
-                            Button("Correct") { editing = entry }.accessibilityLabel("Correct history entry \(entry.title), revision \(entry.version)")
+                            Button("Correct") { editing = entry }.accessibilityLabel("Correct note \(entry.title), revision \(entry.version)")
                         }
                         Text(entry.title).font(.headline)
                         if entry.agentIdentity != nil || entry.kind == "agent_artifact" {
@@ -428,78 +454,167 @@ struct ActivityHistoryView: View {
     }
 }
 
-struct CourseworkListView: View {
+/// The class Plan tab's coursework (formerly the Coursework tab). Each item appears once:
+/// what the planner focuses on first, then the rest of the class's coursework.
+struct ClassCourseworkPanel: View {
     @ObservedObject var model: WorkspaceModel
     let classID: UUID
+    let focus: [PlannerSource]
+    let refreshFocus: () -> Void
     @State private var editing: CourseworkItem?
     @State private var sourceReview: CourseworkImportReview?
-    var entries: [CourseworkItem] { model.state.coursework.filter { $0.classID == classID }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending } }
+
+    private var items: [CourseworkItem] {
+        model.state.coursework.filter { $0.classID == classID }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+    }
+
     var body: some View {
+        let items = items
+        let list = ClassCourseworkList(items: items, focus: focus)
         let pendingReviews = model.canvasSyncPendingReviews.filter { $0.proposed.classID == classID }
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text(entries.count == 1 ? "1 coursework item" : "\(entries.count) coursework items").font(.callout).foregroundStyle(WorkspacePalette.muted)
-                Spacer()
-                Button("Refresh Canvas", systemImage: "arrow.clockwise") { model.syncCanvasNow() }
-                    .disabled(model.canvasSyncInProgress)
-                Button("University Services…") { model.presentedEditor = .universityServices(classID: classID) }
-                Button("Add Coursework…") { model.presentedEditor = .newCoursework }
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline) { title(count: items.count); Spacer(); actions }
+                VStack(alignment: .leading, spacing: 8) { title(count: items.count); HStack { actions } }
             }
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 8) {
-                    Image(systemName: model.canvasSyncInProgress ? "arrow.triangle.2.circlepath" : "graduationcap")
-                        .foregroundStyle(WorkspacePalette.accent)
-                    Text("Canvas coursework refresh").font(.headline)
-                    Spacer()
-                    if model.canvasSyncInProgress { ProgressView().controlSize(.small) }
+            canvasStatus(pendingReviews)
+            if items.isEmpty && list.focused.isEmpty {
+                Text("Keep coursework in context: save official dates, submission links, and progress. Date-only deadlines stay date-only. You can still plan a review using your readings, notes, and lectures.")
+                    .font(.callout).foregroundStyle(WorkspacePalette.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                if list.focused.isEmpty {
+                    Text("No upcoming or outstanding coursework found here. You can still plan a review using your readings, notes, and lectures.")
+                        .font(.callout).foregroundStyle(WorkspacePalette.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    group("In focus for your plan", rows: list.focused)
                 }
+                if !list.others.isEmpty {
+                    group(list.focused.isEmpty ? "All coursework" : "Other coursework", rows: list.others)
+                }
+            }
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(WorkspacePalette.tintSurface, in: RoundedRectangle(cornerRadius: 14))
+        .sheet(item: $editing) { CourseworkEditor(model: model, existing: $0) }
+        .sheet(item: $sourceReview) { CourseworkReviewView(model: model, review: $0) }
+    }
+
+    private func title(count: Int) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Label("Coursework", systemImage: "checklist").font(.headline).accessibilityAddTraits(.isHeader)
+            Text(count == 1 ? "1 item" : "\(count) items").font(.callout).foregroundStyle(WorkspacePalette.muted)
+        }
+    }
+
+    @ViewBuilder private var actions: some View {
+        ForEach(ClassCourseworkAction.allCases, id: \.self) { action in
+            switch action {
+            case .refreshCanvas:
+                Button(action.title, systemImage: action.symbol) {
+                    model.refreshIfChanged()
+                    refreshFocus()
+                    model.syncCanvasNow()
+                }
+                .disabled(model.canvasSyncInProgress)
+            case .addCoursework:
+                Button(action.title, systemImage: action.symbol) { model.presentedEditor = .newCoursework }
+            case .universityServices:
+                Button(action.title, systemImage: action.symbol) { model.presentedEditor = .universityServices(classID: classID) }
+            }
+        }
+    }
+
+    private func canvasStatus(_ pendingReviews: [CourseworkImportReview]) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Image(systemName: model.canvasSyncInProgress ? "arrow.triangle.2.circlepath" : "graduationcap")
+                    .foregroundStyle(WorkspacePalette.accent)
+                    .accessibilityHidden(true)
                 Text(model.canvasSyncStatus).font(.callout).foregroundStyle(.secondary)
-                if let lastRun = model.canvasSyncLastRun {
-                    Text("Last successful refresh \(lastRun.formatted(date: .abbreviated, time: .shortened))")
-                        .font(.caption).foregroundStyle(.tertiary)
-                }
-                if !pendingReviews.isEmpty {
-                    HStack {
-                        Text("\(pendingReviews.count) Canvas item(s) are ready for review.")
-                            .font(.callout)
-                        Spacer()
-                        Button("Review next") {
-                            model.presentedCanvasCourseworkReview = pendingReviews.first
-                        }
+                Spacer()
+                if model.canvasSyncInProgress { ProgressView().controlSize(.small) }
+            }
+            if let lastRun = model.canvasSyncLastRun {
+                Text("Last successful Canvas refresh \(lastRun.formatted(date: .abbreviated, time: .shortened))")
+                    .font(.caption).foregroundStyle(.tertiary)
+            }
+            if !pendingReviews.isEmpty {
+                HStack {
+                    Text("\(pendingReviews.count) Canvas item(s) are ready for review.")
+                        .font(.callout)
+                    Spacer()
+                    Button("Review next") {
+                        model.presentedCanvasCourseworkReview = pendingReviews.first
                     }
                 }
             }
-            .padding(12)
-            .background(WorkspacePalette.tintSurface, in: RoundedRectangle(cornerRadius: 12))
-            if entries.isEmpty { ContentUnavailableView("Keep Coursework in Context", systemImage: "checklist", description: Text("Save official dates, submission links, and progress. Date-only deadlines stay date-only.")) }
-            else {
-                List(entries) { entry in
-                    HStack(alignment: .top, spacing: 12) {
-                        Image(systemName: ["completed", "submitted", "graded"].contains(entry.status) ? "checkmark.circle.fill" : "circle").foregroundStyle(["completed", "submitted", "graded"].contains(entry.status) ? Color.green : Color.secondary)
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text(entry.title).font(.headline)
-                            Text("\(entry.kind.capitalized) · \(entry.status.replacingOccurrences(of: "_", with: " "))").font(.caption).foregroundStyle(.secondary)
-                            Text(entry.due?.label ?? "No official deadline recorded").font(.callout)
-                            if let citation = entry.sourceCitation {
-                                Text("Reviewed Canvas source").font(.caption).foregroundStyle(.secondary)
-                                FlowCitationLinks(citations: [citation], open: { model.presentedCitation = $0 })
-                                Button("Review Saved Canvas Facts…") { reviewSource(citation.sourceID) }
-                                    .font(.caption)
-                                    .accessibilityLabel("Review saved Canvas facts for \(entry.title)")
-                            }
-                            if let related = entry.relatedCitations, !related.isEmpty {
-                                Text("Related class materials").font(.caption).foregroundStyle(.secondary)
-                                FlowCitationLinks(citations: related, open: { model.presentedCitation = $0 })
-                            }
-                            if let text = entry.submissionURL, let url = URL(string: text), ["https", "http"].contains(url.scheme?.lowercased() ?? "") { Link("Submission Link", destination: url).font(.caption).accessibilityLabel("Submission link for \(entry.title)") }
-                        }
-                        Spacer(); Button("Edit") { editing = entry }.accessibilityLabel("Edit coursework \(entry.title)")
-                    }.workspaceListRow()
-                }.listStyle(.plain).scrollContentBackground(.hidden)
-            }
-        }.sheet(item: $editing) { CourseworkEditor(model: model, existing: $0) }
-            .sheet(item: $sourceReview) { CourseworkReviewView(model: model, review: $0) }
+        }
+        .padding(12)
+        .background(WorkspacePalette.surface, in: RoundedRectangle(cornerRadius: 10))
     }
+
+    private func group(_ heading: String, rows: [ClassCourseworkList.Row]) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(heading).font(.subheadline.weight(.semibold)).foregroundStyle(WorkspacePalette.muted)
+                .padding(.bottom, 6)
+                .accessibilityAddTraits(.isHeader)
+            ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                if index > 0 { Divider() }
+                self.row(row).padding(.vertical, 9)
+            }
+        }
+    }
+
+    private func row(_ row: ClassCourseworkList.Row) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            if let entry = row.item {
+                let done = ["completed", "submitted", "graded"].contains(entry.status)
+                Image(systemName: done ? "checkmark.circle.fill" : "circle").foregroundStyle(done ? Color.green : Color.secondary)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(entry.title).font(.headline)
+                    Text("\(entry.kind.capitalized) · \(entry.status.replacingOccurrences(of: "_", with: " "))").font(.caption).foregroundStyle(.secondary)
+                    Text(entry.due?.label ?? "No official deadline recorded").font(.callout)
+                    if let focus = row.focus { focusLine(focus) }
+                    if let citation = entry.sourceCitation {
+                        Text("Reviewed Canvas source").font(.caption).foregroundStyle(.secondary)
+                        FlowCitationLinks(citations: [citation], open: { model.presentedCitation = $0 })
+                        Button("Review Saved Canvas Facts…") { reviewSource(citation.sourceID) }
+                            .font(.caption)
+                            .accessibilityLabel("Review saved Canvas facts for \(entry.title)")
+                    }
+                    if let related = entry.relatedCitations, !related.isEmpty {
+                        Text("Related class materials").font(.caption).foregroundStyle(.secondary)
+                        FlowCitationLinks(citations: related, open: { model.presentedCitation = $0 })
+                    }
+                    if let text = entry.submissionURL, let url = URL(string: text), ["https", "http"].contains(url.scheme?.lowercased() ?? "") { Link("Submission Link", destination: url).font(.caption).accessibilityLabel("Submission link for \(entry.title)") }
+                }
+                Spacer()
+                Button("Edit") { editing = entry }.accessibilityLabel("Edit coursework \(entry.title)")
+            } else if let focus = row.focus {
+                Image(systemName: "graduationcap").foregroundStyle(WorkspacePalette.accent).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(verbatim: focus.title).font(.headline)
+                    Text("From Canvas · not saved as coursework").font(.caption).foregroundStyle(.secondary)
+                    focusLine(focus)
+                }
+                Spacer()
+                if let citation = focus.citation {
+                    Button("View source") { model.presentedCitation = citation }
+                        .accessibilityLabel("View source for \(focus.title)")
+                }
+            }
+        }
+    }
+
+    private func focusLine(_ focus: PlannerSource) -> some View {
+        Label([focus.timing, focus.progress].compactMap { $0 }.joined(separator: " · "), systemImage: "scope")
+            .font(.caption.weight(.medium)).foregroundStyle(WorkspacePalette.accent)
+    }
+
     private func reviewSource(_ materialID: UUID) {
         guard let repository = model.repository else { return }
         do { sourceReview = try CourseworkService(repository: repository).reviewCanvasMaterial(materialID) }
@@ -507,6 +622,7 @@ struct CourseworkListView: View {
     }
 }
 
+/// Results for the class search field above the tabs (formerly the Search Sources tab).
 struct ClassSearchView: View {
     @ObservedObject var model: WorkspaceModel
     let classID: UUID
@@ -514,12 +630,21 @@ struct ClassSearchView: View {
     private var materials: [SourceMaterial] {
         model.state.materials.filter { $0.classID == classID }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
     }
+    private var scopeIsValid: Bool { !model.searchMaterialsOnly || !model.searchSelectedMaterialIDs.isEmpty }
+    private struct SearchKey: Equatable {
+        let text: String; let materialsOnly: Bool; let materials: Set<UUID>
+        let timeLimited: Bool; let from: Date; let until: Date
+    }
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("Search this class's materials, notes, and lectures", text: $model.searchText).textFieldStyle(.roundedBorder).onSubmit { model.runSearch() }
-                Button("Search") { model.runSearch() }.keyboardShortcut(.return, modifiers: [])
+                Text("Searching materials, lectures, and notes for “\(model.searchText.trimmingCharacters(in: .whitespacesAndNewlines))”")
+                    .font(.headline).lineLimit(1).truncationMode(.middle)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button("Done") { model.clearClassSearch() }
+                    .accessibilityLabel("Close class search")
+                    .help("Clear the search and return to \(model.selectedClassSection.rawValue)")
             }
             DisclosureGroup(isExpanded: $showScope) {
                 SourceScopeControls(state: model.state, materials: materials, materialsOnly: $model.searchMaterialsOnly, selectedMaterialIDs: $model.searchSelectedMaterialIDs,
@@ -542,7 +667,11 @@ struct ClassSearchView: View {
             if model.searchHasRun && model.searchResults.isEmpty {
                 ContentUnavailableView.search(text: model.searchText)
             } else if model.searchResults.isEmpty {
-                ContentUnavailableView("Ask the Sources First", systemImage: "text.magnifyingglass", description: Text("Search returns class-scoped source passages with exact revision citations. Your external agent can use the same retrieval service."))
+                if scopeIsValid {
+                    ProgressView("Searching this class’s sources…").frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    ContentUnavailableView("Choose a Material", systemImage: "text.magnifyingglass", description: Text("Select at least one material in Scope, or search all class context."))
+                }
             } else {
                 List(Array(model.searchResults.enumerated()), id: \.offset) { _, result in
                     Button { model.presentedCitation = result.citation } label: {
@@ -555,16 +684,21 @@ struct ClassSearchView: View {
                     }.buttonStyle(.plain).workspaceListRow()
                 }.listStyle(.plain).scrollContentBackground(.hidden)
             }
-        }.onChange(of: classID) { _, _ in invalidateResults(); showScope = false }
-            .onChange(of: model.searchMaterialsOnly) { _, _ in invalidateResults() }
-            .onChange(of: model.searchSelectedMaterialIDs) { _, _ in invalidateResults() }
-            .onChange(of: model.searchTimeLimited) { _, _ in invalidateResults() }
-            .onChange(of: model.searchEventFrom) { _, _ in invalidateResults() }
-            .onChange(of: model.searchEventUntil) { _, _ in invalidateResults() }
-    }
-    private func invalidateResults() {
-        model.searchResults = []; model.searchHasRun = false; model.searchOmissions = []
-        model.searchTotal = 0; model.searchOffset = 0; model.searchNextOffset = nil
+        }
+        .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
+        .onChange(of: classID) { _, _ in model.resetSearchResults(); showScope = false }
+        .onChange(of: model.searchMaterialsOnly) { _, _ in model.resetSearchResults() }
+        .onChange(of: model.searchSelectedMaterialIDs) { _, _ in model.resetSearchResults() }
+        .onChange(of: model.searchTimeLimited) { _, _ in model.resetSearchResults() }
+        .onChange(of: model.searchEventFrom) { _, _ in model.resetSearchResults() }
+        .onChange(of: model.searchEventUntil) { _, _ in model.resetSearchResults() }
+        // Search as the query or scope settles; Return in the field searches at once.
+        .task(id: SearchKey(text: model.searchText, materialsOnly: model.searchMaterialsOnly, materials: model.searchSelectedMaterialIDs,
+                            timeLimited: model.searchTimeLimited, from: model.searchEventFrom, until: model.searchEventUntil)) {
+            do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
+            guard scopeIsValid, !model.searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+            model.runSearch()
+        }
     }
 }
 

@@ -12,9 +12,9 @@ The preview has an ad-hoc signature and has not been notarized by Apple. If Gate
 
 ## Set up your first class
 
-1. **Create the class.** In **Class Library**, choose **New Class…**, enter a **Class Name** such as *Data Structures*, and choose **Save**. Use **Optional details** to add a term or course code now, or add them later under **Class actions → Edit Class**.
-2. **Add one reading.** Open the class and choose **Materials → Add Material → Import Files…**. Pick a syllabus or reading with selectable text, such as a PDF or a plain-text file.
-3. **Find a passage.** In **Search Sources**, enter a distinctive word from the reading and choose **Search → Open Exact Source**. When you see the matching passage, choose **Retain Citation** to keep that version for later.
+1. **Create the class.** On **Home**, choose **New Class…**, enter a **Class Name** such as *Data Structures*, and choose **Save**. Use **Optional details** to add a term or course code now, or add them later from the class’s **⋯** (Class actions) menu → **Edit Class…**.
+2. **Add one reading.** Open the class and choose **Materials → Add → Import Files…**. Pick a syllabus or reading with selectable text, such as a PDF or a plain-text file.
+3. **Find a passage.** In the class’s search field (⌘F), enter a distinctive word from the reading and choose **Open Exact Source** on a result. Press Escape to return to the tab you were on. When you see the matching passage, choose **Retain Citation** to keep that version for later.
 
 **Class folders in Google Drive.** Saving a new class also asks LCP to find or create its folder under **School Lectures**. LCP uses the course code when you enter one, or the class name otherwise. Open **Materials** to see the status or open the folder. You can save classes offline and LCP will retry. For a class you created before this feature, choose **Materials → Set Up Google Drive Folder**.
 
@@ -27,12 +27,12 @@ Open **Connections** in the sidebar to set up a university account. Choose **Man
 - **Enable Drive folder creation.** If you previously connected Drive for reading, open **Connections → Google Drive → Manage… → Enable Folder Creation…** and approve access in Google. Existing matching folders can be linked with read access.
 - **Gradescope.** Under **Gradescope & UCI → Gradescope**, save the assignment link or import a submission PDF you downloaded from Gradescope.
 
-**To share with an agent**, open **Class actions → Export Class Context**, choose the materials to share, and review the exported `context.md` before attaching it in your agent’s chat. Try asking “What does the syllabus say about late work? Cite the passage.”
+**To share with an agent**, open the class’s **⋯** (Class actions) menu → **Export Class Context…**, choose the materials to share, and review the exported `context.md` before attaching it in your agent’s chat. Try asking “What does the syllabus say about late work? Cite the passage.”
 
-**To record a lecture**, open **Capture**, choose your class, and select **Start Recording**. Allow microphone access when prompted. Every class has an **On this Mac** destination. Choose **Stop and Finalize** to save the audio under that class’s **Lectures** tab. For server transcription, select a synced recording destination and save its mapping before recording.
+**To record a lecture**, open the class’s **Lectures** tab and choose **Record** (or choose **Record** in the window toolbar and pick the class; **More Recording Options…** opens the Recording Options sheet with the destination, microphone and mic test). Allow microphone access when prompted. Every class has an **On this Mac** destination. Choose **Stop and Finalize** to save the audio under that class’s **Lectures** tab. For server transcription, select a synced recording destination and save its mapping before recording.
 
 **To transcribe a recording**, open **Connections → ElevenLabs → Set Up…**, paste your ElevenLabs API key, and choose **Test and Save Key**. In the class’s **Lectures** tab, select a recording and choose **Transcribe Locally**. ElevenLabs processes the selected audio using your account and may charge for the transcription. LCP saves the transcript in your class library.
 
 If an earlier transcription failed to save, select its recording and choose **Recover Existing Transcript…**. Enter the matching ElevenLabs transcription ID or import its JSON export. **Recover Saved Response** retries a response already on this Mac. Both recovery paths avoid another audio upload. LCP labels text that lacks reliable timestamps as a whole-recording transcript.
 
-**To back up your work**, open **Settings → Library → Back Up Library** and choose a new folder.
+**To back up your work**, open **Settings → General → Back Up Library…** and choose a new folder.

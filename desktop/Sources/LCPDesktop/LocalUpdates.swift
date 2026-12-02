@@ -266,8 +266,8 @@ extension LocalUpdateMonitor.Configuration {
 extension WorkspaceModel {
     /// Shared by the sidebar button and the app menu command.
     func restartToUpdate() {
-        guard !captureInProgress else {
-            errorMessage = "Restart to Update is available after the recording finishes."
+        guard !holdsCaptureLease else {
+            errorMessage = "Restart to Update is available after the recording finishes and is saved or discarded."
             return
         }
         do { try LocalUpdateMonitor.shared.restartToUpdate() } catch { errorMessage = error.localizedDescription }

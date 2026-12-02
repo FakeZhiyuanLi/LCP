@@ -41,9 +41,10 @@ final class ClassCaptureTests: XCTestCase {
             try await model.startLectureCapture(for: syncedClass.id, route: .classDefault)
             XCTFail("Another class took over an active recording")
         } catch { XCTAssertEqual(error as? CaptureError, .captureInUse) }
-        model.selection = .capture
+        model.showRecordingOptions() // formerly the Capture page; shows the recording's class
         XCTAssertEqual(model.captureClassID, localClass.id)
         coordinator.stop()
+        try model.savePendingCapture() // every stop now waits for the user's save decision
         XCTAssertEqual(model.state.recordings.map(\.classID), [localClass.id])
         let first = try XCTUnwrap(coordinator.lastFinalized)
         XCTAssertTrue(first.audioURL.path.hasPrefix(model.rootURL.appendingPathComponent("Recordings").path + "/"))
@@ -51,6 +52,7 @@ final class ClassCaptureTests: XCTestCase {
         try await model.startLectureCapture(for: syncedClass.id, route: .classDefault)
         XCTAssertEqual(coordinator.activeSession?.destination.driveFolderID, mapping.driveFolderID)
         coordinator.stop()
+        try model.savePendingCapture() // every stop now waits for the user's save decision
         XCTAssertEqual(coordinator.lastFinalized?.audioURL.deletingLastPathComponent().path, config.stagingDirectory.path)
         XCTAssertEqual(coordinator.lastFinalized?.session.academicClassID, syncedClass.id)
 
@@ -59,6 +61,7 @@ final class ClassCaptureTests: XCTestCase {
         try await model.startLectureCapture(for: syncedClass.id, route: .classDefault)
         XCTAssertNil(coordinator.activeSession?.destination.driveFolderID)
         coordinator.stop()
+        try model.savePendingCapture() // every stop now waits for the user's save decision
         XCTAssertEqual(coordinator.lastFinalized?.session.academicClassID, syncedClass.id)
         XCTAssertEqual(model.state.recordings.filter { $0.classID == syncedClass.id }.count, 2)
         XCTAssertEqual(model.state.classes.first { $0.id == syncedClass.id }?.recordingDestination, mapping)

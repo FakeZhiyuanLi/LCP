@@ -49,7 +49,7 @@ final class ChatNavigationTests: XCTestCase {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let (model, course, _) = try makeWorkspace(at: root)
-        model.selection = .universityChat
+        model.selection = .chat
         let window = NSWindow(contentViewController: NSHostingController(rootView: WorkspaceView(model: model)))
         window.isReleasedWhenClosed = false
         defer { window.close() }
@@ -69,7 +69,7 @@ final class ChatNavigationTests: XCTestCase {
         try XCTUnwrap(editor(in: content)).insertText(classDraft, replacementRange: NSRange(location: 0, length: 0))
         try await waitFor("separate class draft") { model.chatSession(for: course.id).draft == classDraft }
 
-        model.selection = .universityChat
+        model.selection = .chat
         try await waitFor("restored university composer") { self.editor(in: content)?.string == question }
         let sendKey = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
                                                      timestamp: 0, windowNumber: window.windowNumber, context: nil,
@@ -80,7 +80,7 @@ final class ChatNavigationTests: XCTestCase {
         model.selection = .classDetail(course.id)
         try await waitFor("class draft while university reply is pending") { self.editor(in: content)?.string == classDraft }
         XCTAssertNil(model.chatSession(for: course.id).generation)
-        model.selection = .universityChat
+        model.selection = .chat
         try await waitFor("university composer reattached during streaming") {
             self.textView(in: content, matching: { $0.string.isEmpty }) != nil
         }
@@ -88,12 +88,12 @@ final class ChatNavigationTests: XCTestCase {
         XCTAssertEqual(university.generation?.update?.text, "Start with stars")
         XCTAssertEqual(university.generation?.providerName, "Fictional provider")
 
-        model.selection = .review
+        model.selection = .connections
         try await waitFor("chat left the window") { self.textView(in: content, matching: { _ in true }) == nil }
         XCTAssertEqual(PausedChatStream.requests.count, 1)
         try XCTUnwrap(PausedChatStream.requests.first).finish()
         try await waitFor("turn saved in the background") { university.generation == nil && model.chatThread(classID: nil)?.messages.count == 2 }
-        model.selection = .universityChat
+        model.selection = .chat
         try await waitFor("composer available for a follow-up") { self.editor(in: content)?.string == "" }
 
         let reopened = try ContextRepository(rootURL: root)
@@ -128,7 +128,7 @@ final class ChatNavigationTests: XCTestCase {
         XCTAssertTrue(model.chatSession(for: nil).uploads.isEmpty)
         session.send(in: model, using: profile)
         try await waitFor("second stream") { session.generation?.update != nil && PausedChatStream.requests.count == 2 }
-        model.selection = .universityChat
+        model.selection = .chat
         try XCTUnwrap(PausedChatStream.requests.last).fail()
         try await waitFor("failed reply") { session.generation == nil }
         XCTAssertEqual(session.draft, "A question for class.")
@@ -148,7 +148,7 @@ final class ChatNavigationTests: XCTestCase {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let (model, _, provider) = try makeWorkspace(at: root)
-        model.selection = .universityChat
+        model.selection = .chat
         let window = NSWindow(contentViewController: NSHostingController(rootView: WorkspaceView(model: model)))
         window.isReleasedWhenClosed = false
         defer { window.close() }

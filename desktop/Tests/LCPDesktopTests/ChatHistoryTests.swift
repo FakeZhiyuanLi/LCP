@@ -68,7 +68,7 @@ final class ChatHistoryTests: XCTestCase {
         model.refresh()
 
         XCTAssertTrue(model.openChatHistoryThread(thread))
-        XCTAssertEqual(model.selection, .universityChat)
+        XCTAssertEqual(model.selection, .chat)
         XCTAssertEqual(model.chatSession(for: nil).selectedThreadID, thread.id)
     }
 

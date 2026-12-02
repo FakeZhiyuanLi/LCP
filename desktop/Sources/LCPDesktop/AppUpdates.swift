@@ -441,8 +441,9 @@ final class AppUpdater: ObservableObject {
 }
 
 extension WorkspaceModel {
-    /// LCP's own capture holds the shared lease: recording, finalizing or checking the microphone.
+    /// LCP's own capture holds the shared lease: recording, finalizing, waiting for the user's
+    /// save-or-discard decision, or checking the microphone.
     var holdsCaptureLease: Bool {
-        captureInProgress || capture?.state == .finalizing || capture?.isMonitoring == true
+        captureInProgress || capture?.state == .finalizing || capture?.pendingDecision != nil || capture?.isMonitoring == true
     }
 }

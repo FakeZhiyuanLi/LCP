@@ -1,11 +1,12 @@
 import SwiftUI
 import LCPContextCore
 
-/// A dedicated home for saved conversations across the entire library.
-/// Current drafts remain owned by ChatSession and are intentionally omitted
-/// until the first reply saves a thread.
+/// Saved conversations across the entire library: the Chat page's saved-chats column
+/// (formerly the Chat History page). Current drafts remain owned by ChatSession and
+/// are intentionally omitted until the first reply saves a thread.
 struct ChatHistoryView: View {
     @ObservedObject var model: WorkspaceModel
+    var compact = false
     @State private var searchText = ""
 
     private var filteredThreads: [ChatThread] {
@@ -19,6 +20,65 @@ struct ChatHistoryView: View {
     }
 
     var body: some View {
+        if compact { column } else { page }
+    }
+
+    private var column: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                Text("Saved chats").font(.headline).accessibilityAddTraits(.isHeader)
+                if !model.chatHistoryThreads.isEmpty {
+                    Text("\(model.chatHistoryThreads.count)")
+                        .font(.caption.monospacedDigit().weight(.semibold))
+                        .foregroundStyle(WorkspacePalette.accent)
+                        .padding(.horizontal, 7).padding(.vertical, 3)
+                        .background(WorkspacePalette.tintSurface, in: Capsule())
+                }
+                Spacer()
+                Button { model.chatHistoryShown = false } label: { Image(systemName: "sidebar.right") }
+                    .buttonStyle(.borderless)
+                    .help("Hide saved chats")
+                    .accessibilityLabel("Hide saved chats")
+            }
+            .padding(.horizontal, 14).padding(.top, 14).padding(.bottom, 10)
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass").foregroundStyle(WorkspacePalette.muted).accessibilityHidden(true)
+                TextField("Search saved chats", text: $searchText).textFieldStyle(.plain)
+                if !searchText.isEmpty {
+                    Button { searchText = "" } label: { Image(systemName: "xmark.circle.fill") }
+                        .buttonStyle(.borderless).accessibilityLabel("Clear saved chat search")
+                }
+            }
+            .padding(.horizontal, 9).frame(height: 28)
+            .background(WorkspacePalette.surface, in: RoundedRectangle(cornerRadius: 8))
+            .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(WorkspacePalette.line).allowsHitTesting(false) }
+            .padding(.horizontal, 14).padding(.bottom, 10)
+            ScrollView {
+                if filteredThreads.isEmpty {
+                    Text(searchText.isEmpty
+                         ? "Start a class or university chat. Once the first response is saved, it appears here."
+                         : "No matching chats.")
+                        .font(.callout).foregroundStyle(WorkspacePalette.muted)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(14)
+                } else {
+                    LazyVStack(spacing: 8) {
+                        ForEach(filteredThreads) { thread in
+                            ChatHistoryRow(model: model, thread: thread, compact: true)
+                        }
+                    }
+                    .padding(.horizontal, 12).padding(.bottom, 12)
+                }
+            }
+        }
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background(WorkspacePalette.canvas)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Saved chats")
+        .accessibilityIdentifier("chat-history")
+    }
+
+    private var page: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 header
@@ -81,6 +141,7 @@ struct ChatHistoryView: View {
 private struct ChatHistoryRow: View {
     @ObservedObject var model: WorkspaceModel
     let thread: ChatThread
+    var compact = false
     @State private var hovered = false
 
     private var preview: String {
@@ -126,18 +187,22 @@ private struct ChatHistoryRow: View {
                         }
                     }
                     HStack(spacing: 7) {
-                        Text(model.chatScopeLabel(for: thread))
+                        Text(compact ? (enrollment?.shortLabel ?? model.chatScopeLabel(for: thread)) : model.chatScopeLabel(for: thread))
                         Text("·")
-                        Text(thread.updatedAt.formatted(date: .abbreviated, time: .shortened))
-                        Text("·")
-                        Text("\(turnCount) \(turnCount == 1 ? "turn" : "turns")")
+                        Text(compact ? thread.updatedAt.formatted(.dateTime.month(.abbreviated).day())
+                                     : thread.updatedAt.formatted(date: .abbreviated, time: .shortened))
+                        if !compact {
+                            Text("·")
+                            Text("\(turnCount) \(turnCount == 1 ? "turn" : "turns")")
+                        }
                     }
                     .font(.caption)
                     .foregroundStyle(WorkspacePalette.muted)
+                    .lineLimit(1)
                     Text(preview)
-                        .font(.callout)
+                        .font(compact ? .caption : .callout)
                         .foregroundStyle(WorkspacePalette.muted)
-                        .lineLimit(2)
+                        .lineLimit(compact ? 1 : 2)
                         .multilineTextAlignment(.leading)
                 }
                 Spacer(minLength: 8)
@@ -147,7 +212,7 @@ private struct ChatHistoryRow: View {
                     .padding(.top, 9)
                     .accessibilityHidden(true)
             }
-            .padding(15)
+            .padding(compact ? 11 : 15)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(hovered ? WorkspacePalette.tintSurface : WorkspacePalette.surface,
                         in: RoundedRectangle(cornerRadius: 12, style: .continuous))

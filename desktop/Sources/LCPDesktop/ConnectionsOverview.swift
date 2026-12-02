@@ -1,6 +1,8 @@
 import AppKit
 import SwiftUI
 
+/// University accounts, lecture transcription and class resources: the first part of
+/// the merged Connections page.
 struct ConnectionsOverview: View {
     @ObservedObject var model: WorkspaceModel
     @ObservedObject private var elevenLabs: ElevenLabsCredentials
@@ -21,9 +23,7 @@ struct ConnectionsOverview: View {
     }
 
     var body: some View {
-        ScrollView {
             VStack(alignment: .leading, spacing: 24) {
-                Text("Connections").workspacePageTitle()
 
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
@@ -73,9 +73,6 @@ struct ConnectionsOverview: View {
                     }
                 }
             }
-            .workspacePage()
-        }
-        .navigationTitle("Connections")
         .task(id: refreshID) { await refreshUniversityAccounts() }
         .task(id: refreshID) { await elevenLabs.refreshStatus() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in refreshID = UUID() }

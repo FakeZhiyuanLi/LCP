@@ -34,11 +34,7 @@ struct CitationReaderSource {
         if let coursework { return "Canvas " + coursework.kind }
         if let serviceName { return serviceName }
         if isWebLink { return "Web link" }
-        switch citation.sourceKind {
-        case "transcript": return "Lecture transcript"
-        case "activity": return "Class history"
-        default: return "Class material"
-        }
+        return CitationSourceKind.label(for: citation.sourceKind)
     }
     var symbol: String {
         if coursework != nil { return "list.clipboard" }
@@ -164,7 +160,7 @@ struct CitationReaderView: View {
     private func readerContent(_ source: CitationReaderSource) -> some View {
         VStack(alignment: .leading, spacing: 16) {
             if hasNewerTranscript {
-                Label("A newer transcript is available. To update a saved entry, choose Correct in class history.", systemImage: "clock.arrow.circlepath")
+                Label("A newer transcript is available. To update a saved note, choose Correct in the class's Notes.", systemImage: "clock.arrow.circlepath")
                     .font(.callout).foregroundStyle(WorkspacePalette.muted)
             }
             if let failure {
@@ -340,6 +336,16 @@ private struct CourseworkFacts: View {
         case .missing: return "exclamationmark.circle"
         case .excused: return "minus.circle"
         case nil: return "questionmark.circle"
+        }
+    }
+}
+
+enum CitationSourceKind {
+    static func label(for sourceKind: String) -> String {
+        switch sourceKind {
+        case "transcript": "Lecture transcript"
+        case "activity": "Class note"
+        default: "Class material"
         }
     }
 }

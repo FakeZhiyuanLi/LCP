@@ -11,6 +11,11 @@ struct LectureLibraryView: View {
     var recordings: [LectureRecording] { model.state.recordings.filter { $0.classID == classID || (showUnassigned && $0.classID == nil) }.sorted { $0.filename.localizedStandardCompare($1.filename) == .orderedDescending } }
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
+            PendingCaptureBanner(model: model)
+            // Record for this class (formerly the class Capture tab).
+            if let enrollment = model.state.classes.first(where: { $0.id == classID }) {
+                ClassRecordBar(model: model, enrollment: enrollment)
+            }
             HStack {
                 if let generation = model.state.feedGeneration {
                     VStack(alignment: .leading, spacing: 3) {

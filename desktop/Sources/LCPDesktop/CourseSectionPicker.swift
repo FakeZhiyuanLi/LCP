@@ -1,25 +1,23 @@
 import SwiftUI
+import AppKit
 
+/// The five class tabs. Former tabs moved rather than disappeared: Coursework is part of
+/// Plan, Capture is the Lectures header, History is Notes, and Search Sources is the
+/// class search field above the tabs.
 enum CourseSection: String, CaseIterable {
     case planner = "Plan"
     case chat = "Chat"
     case materials = "Materials"
-    case history = "History"
-    case coursework = "Coursework"
-    case search = "Search Sources"
     case lectures = "Lectures"
-    case capture = "Capture"
+    case notes = "Notes"
 
     var symbol: String {
         switch self {
         case .planner: "sparkles"
         case .chat: "bubble.left.and.bubble.right"
         case .materials: "doc.on.doc"
-        case .history: "clock"
-        case .coursework: "checklist"
-        case .search: "magnifyingglass"
         case .lectures: "waveform"
-        case .capture: "mic"
+        case .notes: "note.text"
         }
     }
 }
@@ -27,6 +25,9 @@ enum CourseSection: String, CaseIterable {
 struct CourseSectionPicker: View {
     @Binding var selection: CourseSection
     @FocusState private var focused: CourseSection?
+    /// The ring shows only for focus that came from the keyboard (Tab or arrows),
+    /// not for the initial focus at launch or a click.
+    @State private var keyboardFocus = false
 
     var body: some View {
         HStack {
@@ -42,6 +43,10 @@ struct CourseSectionPicker: View {
                 .fixedSize()
             }
             Spacer(minLength: 0)
+        }
+        .focusEffectDisabled()
+        .onChange(of: focused) { _, value in
+            keyboardFocus = value != nil && NSApp.currentEvent?.type == .keyDown
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Class sections")
@@ -62,8 +67,8 @@ struct CourseSectionPicker: View {
                     .foregroundStyle(section == selection ? WorkspacePalette.accent : WorkspacePalette.ink)
                     .background(section == selection ? WorkspacePalette.tintSurface : .clear, in: Capsule())
                     .overlay {
-                        if focused == section {
-                            Capsule().strokeBorder(WorkspacePalette.accent, lineWidth: 1.5).allowsHitTesting(false)
+                        if focused == section && keyboardFocus {
+                            RoundedRectangle(cornerRadius: 40, style: .circular).strokeBorder(WorkspacePalette.accent, lineWidth: 1.5).allowsHitTesting(false)
                         }
                     }
                     .contentShape(Capsule())
@@ -79,7 +84,9 @@ struct CourseSectionPicker: View {
         }
         .fixedSize().padding(3)
         .background(WorkspacePalette.surface, in: Capsule())
-        .overlay { Capsule().strokeBorder(WorkspacePalette.line).allowsHitTesting(false) }
+        // A pill drawn as a large-radius rounded rectangle: a stroked Capsule rendered a
+        // straight sliver just past each end.
+        .overlay { RoundedRectangle(cornerRadius: 40, style: .circular).strokeBorder(WorkspacePalette.line).allowsHitTesting(false) }
     }
 
     private func move(from section: CourseSection, by offset: Int) -> KeyPress.Result {
@@ -88,6 +95,7 @@ struct CourseSectionPicker: View {
         let next = choices[(index + offset + choices.count) % choices.count]
         selection = next
         focused = next
+        keyboardFocus = true
         return .handled
     }
 }

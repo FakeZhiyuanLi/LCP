@@ -17,7 +17,7 @@ struct SyncSettingsView: View {
     var body: some View {
         Form {
             Section("LCP Sync") {
-                Text("LCP encrypts your classes and transcripts on this Mac before they leave it, so the server stores your backups only as encrypted data. Classes you share in Agent Access are the exception: the server can read those. If you lose both your password and your recovery secret, your backup cannot be recovered.")
+                Text("LCP encrypts your classes and transcripts on this Mac before they leave it, so the server stores your backups only as encrypted data. Classes you share in \(SettingsSection.agentSharing.path) are the exception: the server can read those. If you lose both your password and your recovery secret, your backup cannot be recovered.")
                     .font(.callout).foregroundStyle(.secondary)
                 if sync.isDemoProfile {
                     Label("The demo profile never syncs.", systemImage: "nosign")

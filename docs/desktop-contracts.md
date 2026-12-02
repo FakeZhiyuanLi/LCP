@@ -102,7 +102,7 @@ desktop. Revocation also applies to file tools.
 
 ## Remote agent access
 
-Settings › Agent access shares chosen classes with a remote agent through LCP Sync.
+Settings → Agents shares chosen classes with a remote agent through LCP Sync.
 It is separate from backups: the server can read a shared class. Before the first
 share, LCP names who can read it: the server operator, other services on the same
 server, and the agent's provider, whose servers receive tool results. The student
@@ -143,7 +143,17 @@ publisher. The next publish then replaces the share.
 
 Local class capture uses the academic enrollment UUID and stores audio in the
 library’s Recordings directory. Capture into the synced inbox requires an exact
-catalog-backed destination and 24-hour freshness, validated at start. A process-safe lock is held through finalization. Incompatible installed
+catalog-backed destination and 24-hour freshness, validated at start. A process-safe lock is held through finalization.
+In LCP Desktop, finalization includes the user's save-or-discard decision: stopping
+closes the audio, but LCP writes no ready marker and keeps the lock until the user
+saves (the marker is written at the chosen destination; saving to another class moves
+the audio there after validating that destination as a start would) or discards (the
+audio moves to the macOS Trash and no marker is written). There is no automatic save
+or discard. If the process exits first, the operating system releases the lock and the
+recording stays unpublished; a pending record written beside the lock, only after the
+audio is closed and hashed, lets LCP offer it again at the next launch. LCP never
+claims an audio file without that record. The standalone recorder publishes on stop
+as before. Incompatible installed
 or running recorder versions block desktop capture. Build a compatible recorder,
 keep original inactive for cold rollback; never interrupt a live recording.
 
@@ -192,13 +202,13 @@ Recording guard: the shared capture lease
 step that could replace the app. While it is held, by LCP or the standalone
 recorder, Sparkle does not proceed with an update (`shouldProceedWithUpdate`
 throws) and a relaunch is postponed (`shouldPostponeRelaunchForUpdate`). LCP's own
-recording disables the update commands; if another recorder holds the lease, a
+recording, including a stopped recording awaiting confirmation, disables the update commands; if another recorder holds the lease, a
 click explains that updates wait for the recording. A probe never creates the
 lease and treats an unexpected lease file as held, but it takes a free lease for
 an instant, and a recorder starting at that instant would fail. So the lease is
 probed only when a decision needs it (Sparkle's proceed and relaunch hooks, the
 quit decision with a prepared update, a click on Check for Updates or Check Now,
-and opening the Updates tab), and polled every 3 seconds only while a check,
+and opening Settings → General, which holds Updates), and polled every 3 seconds only while a check,
 install or quit waits for a recording; the poll stops as soon as nothing waits. Sparkle installs a prepared update when LCP exits and offers no way to
 withdraw it, so while another recorder holds the lease LCP refuses to quit and
 offers to quit when the recording ends. LCP's own recording is finalized before

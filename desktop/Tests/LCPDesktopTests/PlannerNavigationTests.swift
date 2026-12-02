@@ -30,7 +30,7 @@ final class PlannerNavigationTests: XCTestCase {
 
         model.selection = .classDetail(second.id)
         try await waitFor("second class plan") { self.containsEditor(secondObjective, in: content) }
-        model.selection = .welcome
+        model.selection = .home
         try await waitFor("left the second class") { !self.containsEditor(secondObjective, in: content) }
         model.selection = .classDetail(first.id)
         try await waitFor("returned to first class plan") { self.containsEditor(firstObjective, in: content) }
@@ -109,7 +109,7 @@ final class PlannerNavigationTests: XCTestCase {
         let individual = model.plannerSession(for: course.id)
         individual.objective = "Draft for the original class."
         old.selectClasses([])
-        model.selection = .review
+        model.selection = .connections
         model.selection = .planner
         XCTAssertTrue(model.plannerSession(for: nil).classIDs(in: model).isEmpty)
         old.selectClasses([course.id])

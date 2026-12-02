@@ -84,14 +84,21 @@ struct ClassEditor: View {
     @State private var archived = false
     @State private var showsDetails = false
 
-    init(model: WorkspaceModel, existing: ClassEnrollment?) {
+    init(model: WorkspaceModel, existing: ClassEnrollment?, editor: WorkspaceEditor = .newClass) {
         self.model = model
         self.existing = existing
         if let existing {
             _termID = State(initialValue: existing.termID)
         } else {
-            _termID = State(initialValue: model.state.terms.last(where: { !$0.archived })?.id)
+            _termID = State(initialValue: Self.initialTermID(for: editor, state: model.state))
+            _showsDetails = State(initialValue: { if case .newClassInTerm = editor { return true }; return false }())
         }
+    }
+
+    /// A term header's New Class… uses that term; otherwise the latest open term.
+    static func initialTermID(for editor: WorkspaceEditor, state: ContextState) -> UUID? {
+        if case .newClassInTerm(let id) = editor, state.terms.contains(where: { $0.id == id }) { return id }
+        return state.terms.last(where: { !$0.archived })?.id
     }
 
     private var name: String { title.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -215,28 +222,9 @@ struct ClassEditor: View {
         enrollment.archived = archived
         enrollment.sessionDetails = sessionDetails.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : sessionDetails
         enrollment.location = location.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : location
-        model.mutate { state in
-            if let index = state.classes.firstIndex(where: { $0.id == enrollment.id }) {
-                var baseline = existing
-                baseline?.driveFolder = state.classes[index].driveFolder
-                guard state.classes[index] == baseline else { throw DesktopUIError.message("This class changed while the editor was open. Reopen it before applying these changes.") }
-                enrollment.driveFolder = state.classes[index].driveFolder
-                state.classes[index] = enrollment
-            } else {
-                guard existing == nil else { throw DesktopUIError.message("This class is no longer in the library.") }
-                enrollment.driveFolder = ClassDriveFolder(for: enrollment)
-                state.classes.append(enrollment)
-            }
-        }
-        if model.errorMessage == nil {
-            if existing == nil { model.processPendingDriveFolders() }
-            if model.selection == .capture, existing == nil, !model.captureInProgress {
-                model.captureClassID = enrollment.id
-            } else {
-                model.selection = .classDetail(enrollment.id)
-            }
-            dismiss()
-        }
+        guard model.saveClass(enrollment, existing: existing) != nil else { return }
+        model.selection = .classDetail(enrollment.id)
+        dismiss()
     }
 }
 
@@ -339,7 +327,7 @@ struct ActivityEditor: View {
     @State private var editingClassID: UUID?
     private var hasAgentAttribution: Bool { kind == "agent_artifact" || existing?.agentIdentity != nil }
     var body: some View {
-        EditorFrame(title: existing == nil ? "Log Class Context" : "Correct History Entry", canSave: !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, save: save) {
+        EditorFrame(title: existing == nil ? "New Note" : "Correct Note", canSave: !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, save: save) {
             ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 TextField("Title", text: $title).textFieldStyle(.roundedBorder)
@@ -455,7 +443,7 @@ struct ActivityEditor: View {
                 state.activities[index] = entry
             }
             else {
-                guard existing == nil else { throw DesktopUIError.message("The original entry is unavailable. Reopen your class history.") }
+                guard existing == nil else { throw DesktopUIError.message("The original entry is unavailable. Reopen the class’s Notes.") }
                 state.activities.append(entry)
             }
         }

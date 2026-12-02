@@ -35,7 +35,7 @@ final class ChatWindowLayoutTests: XCTestCase {
             ])
             try repository.update { $0.chatThreads = ($0.chatThreads ?? []) + [thread] }
             model.refresh()
-            model.selection = classID.map(WorkspaceRoute.classDetail) ?? .universityChat
+            model.selection = classID.map(WorkspaceRoute.classDetail) ?? .chat
             let workspace = WorkspaceView(model: model).frame(minWidth: 980, minHeight: 660)
             let window = NSWindow(contentViewController: NSHostingController(rootView: workspace))
             window.isReleasedWhenClosed = false

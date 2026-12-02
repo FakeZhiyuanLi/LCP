@@ -61,9 +61,9 @@ Open the staged app from Mac Terminal.
 open 'desktop/build/Release/LCP Desktop.app'
 ```
 
-In **Class Library**, choose **New Class…**, enter a class name
-and save. You can add a term, course code or other details in **Class actions →
-Edit Class** at any time. Import a reading or add a study note to start using the
+On **Home**, choose **New Class…**, enter a class name
+and save. You can add a term, course code or other details from the class’s **⋯**
+(Class actions) menu → **Edit Class…** at any time. Import a reading or add a study note to start using the
 class. Context search and export use the selected class.
 An existing class can be archived without removing its sources or citations.
 
@@ -74,7 +74,7 @@ binary. Never synchronize the live SwiftData store or copy it while open. Portab
 backups validate their manifest, payload bytes and immutable cited revisions
 before restore; retain a verified backup when changing app versions.
 
-In **Settings → Library → Back Up Library**, choose a new folder. The default
+In **Settings → General → Back Up Library…**, choose a new folder. The default
 keeps your class history, original materials and saved transcript citations.
 Select **Include linked lecture audio** to take verified local recordings with
 you. After restoring, open the lecture to play its audio. Import the synced feed
@@ -83,14 +83,14 @@ again to bring back available uncited transcripts.
 ### Updates
 
 LCP Desktop updates itself from `https://lcp.betanine.dev/updates/`. Choose
-**LCP Desktop > Check for Updates…**, or **Check Now** in **Settings → Updates**.
+**LCP Desktop > Check for Updates…**, or **Check Now** in **Settings → General → Updates**.
 When a newer version is available, LCP shows its release notes and asks before
 downloading and installing it; **Install and Relaunch** replaces the app and
 reopens it. On the second launch LCP asks whether to check automatically; you
-can change this later with **Check automatically** in **Settings → Updates**,
+can change this later with **Check automatically** in **Settings → General → Updates**,
 which also shows the installed version and the time of the last check.
 
-Turn on **Receive test builds** in **Settings → Updates** to get every build
+Turn on **Receive test builds** in **Settings → General → Updates** to get every build
 the developer publishes for testing, before it reaches everyone. Turn it off to
 go back to stable builds: LCP never installs an older build, so you stay on
 your current test build until a newer stable build is released.
@@ -126,7 +126,7 @@ new revision. Saved citations can still open the earlier copy offline.
 
 ## Agent provider connections
 
-Open **Agent Connections → Add BYOK Provider…** to connect an OpenAI-compatible
+Open **Connections → Agents → Add BYOK Provider…** to connect an OpenAI-compatible
 Responses API endpoint with your own key. **Import from Codex config** reads the
 OpenAI provider section from `~/.codex/config.toml`, including the configured
 model. LCP tests the endpoint with one short request that contains no class
@@ -141,7 +141,7 @@ without requiring a personal key.
 
 ### Class planner
 
-Open a class and choose **Plan** or use **Class actions → Open Class Planner**. Enter
+Open a class and choose **Plan** or use the class’s **⋯** (Class actions) menu → **Open Class Planner**. The Plan tab also lists the class’s coursework with **Refresh Canvas**, **Add Coursework…** and **University Services…**. Enter
 what you want to accomplish and choose an enabled provider. LCP builds a fresh,
 bounded snapshot from that class's current materials, reviewed coursework,
 class-history entries, and available accepted lecture transcripts. Raw audio,
@@ -149,11 +149,12 @@ credentials, connection grants, and other classes are excluded. Source text is
 quoted as untrusted study data so it cannot change LCP permissions or records.
 
 The generated answer stays in the planner until you review it. **Save to Class
-History** creates an attributed, citation-backed `agent_plan` entry. Generating
+Notes** creates an attributed, citation-backed `agent_plan` note in the class’s
+**Notes** tab. Generating
 or saving a plan does not edit Canvas, Drive, Gmail, Gradescope, deadlines,
 grades, or recordings.
 
-Use **Study Planner** in the sidebar or **View → Study Planner** for
+Use **Planner** in the sidebar or **View → Planner** for
 a cross-class plan. LCP selects all active classes by default, and you can clear
 the selection or choose a smaller set before reviewing the context snapshot.
 Saving a cross-class answer creates one class-scoped history entry per selected
@@ -163,7 +164,7 @@ are excluded from the default selection.
 ### Persistent class and university chat
 
 Open a class and choose **Chat** to keep a conversation grounded only in that
-class's current library. **University Chat** in the sidebar or main menu keeps
+class's current library. **Chat** in the sidebar or **View → Chat** (its **Saved Chats** button lists saved chats from every scope) keeps
 one persistent conversation across your active classes for questions such as
 weekly priorities, deadline conflicts, and study planning. Both conversations
 survive relaunch, library backup, and restore.
@@ -193,7 +194,7 @@ provider identity, library revision, and exact immutable source citations used
 for that turn. Select a source under **Sources** to open the saved revision in
 LCP's reader.
 
-Chat uses the same enabled BYOK provider configured under **Agent Connections**.
+Chat uses the same enabled BYOK provider configured under **Connections → Agents**.
 If no provider is configured, LCP shows setup actions instead of sending a
 request. The conversations are local library data, and LCP does not let a chat
 turn change classes, coursework, Canvas, Drive, Gmail, Gradescope, deadlines,
@@ -227,7 +228,7 @@ with the copied diagnostic ID.
   discussions and calendar data your account can read. A
   deployment for other students needs a developer key approved by the Canvas
   administrator. [Canvas token documentation](https://canvas.eee.uci.edu/doc/api/file.oauth.html)
-- **Automatic Canvas refresh.** Open **Settings → Canvas**, choose a refresh
+- **Automatic Canvas refresh.** Open **Settings → Classes → Canvas refresh**, choose a refresh
   interval, and connect UCI Canvas. Then open each class's **Materials →
   University Services → UCI Canvas**, load your active courses, select the
   matching Canvas course. The **Automatically import new Canvas updates** switch
@@ -244,7 +245,7 @@ with the copied diagnostic ID.
   for the service you want and sign in through the browser. Each connection
   requests its own read permission. Drive also offers permission to create class folders. A managed UCI account may require
   Workspace administrator approval. [Google desktop OAuth guide](https://developers.google.com/identity/protocols/oauth2/native-app) · [Google API Library](https://console.cloud.google.com/apis/library)
-- **Class folders in Drive.** New classes automatically look for a matching folder directly under **School Lectures**, using the course code or, if omitted, the class name. LCP reuses a match and creates a missing folder when Drive allows it. An offline class saves immediately and folder setup can resume later. Open **Materials** for the folder link or setup status. Older classes can opt in with **Set Up Google Drive Folder**. If Drive was connected for reading, choose **Connections → Google Drive → Manage… → Enable Folder Creation…** to authorize creation. To send recordings for server processing, set the class’s synced folder in the sidebar’s **Capture** workspace.
+- **Class folders in Drive.** New classes automatically look for a matching folder directly under **School Lectures**, using the course code or, if omitted, the class name. LCP reuses a match and creates a missing folder when Drive allows it. An offline class saves immediately and folder setup can resume later. Open **Materials** for the folder link or setup status. Older classes can opt in with **Set Up Google Drive Folder**. If Drive was connected for reading, choose **Connections → Google Drive → Manage… → Enable Folder Creation…** to authorize creation. To send recordings for server processing, set the class’s synced folder in the Record options on its **Lectures** tab, or in the Recording Options sheet (**Record → More Recording Options…**, or **View → Recording Options…**).
 - **Drive materials.** Search for a file by name or text. LCP downloads the
   selected file or exports supported Google Workspace documents, slides and
   sheets as PDFs. **Gmail materials.** Use a Gmail search such as
@@ -328,7 +329,7 @@ emphasis, lists, tables, code, and source links. Ask “Show a timeline for
 reviewing these topics” or “Compare my estimated study minutes in a bar chart.”
 Saved agent plans, chat replies, and reviewed proposals retain their graphics.
 
-External agents connect using **Agent Connections → MCP JSON**. With an active
+External agents connect using **Connections → Agents → MCP JSON**. With an active
 read grant, `tools/list` advertises `render_bar_chart` and `render_timeline`.
 Call a display tool with the values you want the student to see. For example,
 this call compares two fictional estimates.
@@ -340,14 +341,14 @@ this call compares two fictional estimates.
 The result contains `markdown` and a versioned `visual` object. To show it in
 LCP, include the returned Markdown in the body of `propose_note` or
 `propose_study_log` using a grant with that capability. The student previews it
-in **Review Proposals** and can accept it into class history. Built-in providers
+at the top of **Connections** (the sidebar row shows how many are waiting) and can accept it into class history. Built-in providers
 can call the same tools directly while answering. Their completed calls render
 beneath the answer, including when the provider replies with just a graphic.
 
 
 ## Lecture feed and capture
 
-Open a class, choose **Capture**, and click **Start Recording**. The recording appears in that class’s **Lectures** tab. LCP uses the class’s saved synced folder when available. Otherwise it saves the audio in the library’s `Recordings` folder on this Mac. To configure a class’s synced folder, use **Capture** in the sidebar.
+Open a class, choose **Lectures**, and click **Record**. The recording appears in that class’s **Lectures** tab. The options button beside **Record** sets the class’s default destination and microphone. When you stop, LCP asks before saving: check the class, destination and length, then choose **Save to <class>**, **Save to Another Class…** or **Discard Recording** (the audio moves to the Trash). **Decide Later** keeps it waiting; a “recordings to confirm” banner, and the next launch, offer it again. LCP uses the class’s saved synced folder when available. Otherwise it saves the audio in the library’s `Recordings` folder on this Mac. To configure a class’s synced folder, use the options beside **Record**, or **Record → More Recording Options…** in the toolbar.
 
 Expand **Recording options** to select a microphone or view its live input level. **Test microphone** lets you check the level before recording. Closing the options or leaving Capture ends the mic test. An ongoing lecture continues recording when you navigate elsewhere.
 

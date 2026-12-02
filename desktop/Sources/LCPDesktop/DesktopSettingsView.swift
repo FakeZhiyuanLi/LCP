@@ -3,104 +3,23 @@ import AppKit
 import LCPContextCore
 import LCPContextServices
 
+/// Settings: General, Classes, Accounts and Agents (formerly eight tabs).
 struct DesktopSettingsView: View {
     @ObservedObject var model: WorkspaceModel
-    @State private var selectedTab = "library"
     var body: some View {
-        TabView(selection: $selectedTab) {
-            Form {
-                Section("Local Context Library") {
-                    LabeledContent("Location") { Text(model.rootURL.path).font(.caption).textSelection(.enabled) }
-                    LabeledContent("Schema", value: String(model.state.schemaVersion))
-                    LabeledContent("Repository Revision", value: String(model.state.revision))
-                    Button("Show Library in Finder") { NSWorkspace.shared.open(model.rootURL) }
-                    Text("Original materials and immutable cited payloads are stored separately from the versioned context database. Opening the app does not start recording, networking, or transcription.").font(.caption).foregroundStyle(.secondary)
-                }
-                Section("Backup and Recovery") {
-                    HStack { Button("Back Up Library…") { model.exportBackup() }; Button("Restore Verified Backup…") { model.chooseRestore() } }
-                        .disabled(model.libraryTransfer != nil)
-                    Text("Backups keep your class history, original materials, and saved citations. Select Include linked lecture audio when saving to keep recordings for offline playback. Other external files may need relinking.").font(.caption).foregroundStyle(.secondary)
-                }
-            }.formStyle(.grouped).tabItem { Label("Library", systemImage: "externaldrive") }.tag("library")
-            Form {
-                Section("Academic Terms") {
-                    ForEach(model.state.terms) { term in
-                        HStack {
-                            VStack(alignment: .leading, spacing: 5) {
-                                Text(term.name).font(.headline)
-                                Text(term.timeZoneID).font(.caption).foregroundStyle(.secondary)
-                                if let starts = term.startDate, let ends = term.endDate { Text("\(starts.label) – \(ends.label)").font(.caption).foregroundStyle(.secondary) }
-                            }
-                            Spacer()
-                            Button("Edit…") { model.inWorkspace("Edit Term") { model.editingTermID = term.id; model.presentedEditor = .editTerm } }
-                                .accessibilityLabel("Edit academic term \(term.name)")
-                            Toggle("Archived", isOn: Binding(get: { term.archived }, set: { value in model.mutate { state in if let i = state.terms.firstIndex(where: { $0.id == term.id }) { state.terms[i].archived = value } } })).toggleStyle(.checkbox)
-                                .accessibilityLabel("Archive academic term \(term.name)")
-                        }.padding(.vertical, 5)
-                    }
-                    Button("Create a Term…") { model.inWorkspace("Create a Term") { model.presentedEditor = .newTerm } }
-                    Text("Archiving hides terms from the main sidebar until Show Archived is enabled. Context and source identities remain available.").font(.caption).foregroundStyle(.secondary)
-                }
-            }.formStyle(.grouped).tabItem { Label("Terms", systemImage: "graduationcap") }.tag("terms")
-            Form {
-                Section("Canvas coursework refresh") {
-                    Picker("Refresh interval", selection: Binding(get: { model.canvasSyncInterval }, set: model.setCanvasSyncInterval)) {
-                        ForEach(CanvasSyncInterval.allCases) { interval in
-                            Text(interval.label).tag(interval)
-                        }
-                    }
-                    LabeledContent("Status") { Text(model.canvasSyncStatus).multilineTextAlignment(.trailing) }
-                    if let lastRun = model.canvasSyncLastRun {
-                        LabeledContent("Last successful refresh", value: lastRun.formatted(date: .abbreviated, time: .shortened))
-                    } else {
-                        LabeledContent("Last successful refresh", value: "Not yet")
-                    }
-                    LabeledContent("Pending reviews", value: String(model.canvasSyncPendingReviews.count))
-                    HStack {
-                        Button("Refresh Canvas Now", systemImage: "arrow.clockwise") { model.syncCanvasNow() }
-                            .disabled(model.canvasSyncInProgress)
-                        Button("Review Next Item") { model.presentNextCanvasReview() }
-                            .disabled(model.canvasSyncPendingReviews.isEmpty)
-                    }
-                }
-                Section("How automatic refresh works") {
-                    Text("Each class subscribes to one Canvas course that you select in that class's University Services view. LCP imports read-only snapshots of assignments, quizzes, announcements, and course calendar events for subscribed classes only.")
-                    Text("New or changed official deadlines are placed in the review queue. They never overwrite your progress, submission links, citations, or reviewed Coursework until you approve the saved Canvas source.")
-                    Text("Connect UCI Canvas in Connections, open a class, choose University Services → UCI Canvas, load your courses, and select a course. The Automatically import new Canvas updates switch is on by default and can pause future imports for that class. Classes without an explicit subscription are skipped. Archived classes are skipped.")
-                }
-            }.formStyle(.grouped).tabItem { Label("Canvas", systemImage: "arrow.triangle.2.circlepath") }.tag("canvas")
-            Form {
-                Section("Optional Lecture Feed") {
-                    Text("Read-only, one-way snapshot delivery").font(.headline)
-                    LabeledContent("Local Folder") { Text(model.rootURL.appendingPathComponent("Feed").path).font(.caption).textSelection(.enabled) }
-                    if let feed = model.state.feedGeneration {
-                        LabeledContent("Producer", value: feed.producer)
-                        LabeledContent("Environment", value: feed.environment)
-                        LabeledContent("Exported", value: feed.exportedAt.formatted())
-                        LabeledContent("Imported", value: feed.importedAt.formatted())
-                    } else { Text("No generation imported. Set up the dedicated receive-only feed separately, or choose a feed folder from a class's Lectures tab.").foregroundStyle(.secondary) }
-                    HStack {
-                        Button("Import Latest Synced Feed") { model.inWorkspace("Import Latest Synced Feed") { model.importFeed(from: model.rootURL.appendingPathComponent("Feed", isDirectory: true)) } }
-                        Button("Clear Unpinned Transcript Cache…", role: .destructive) { model.confirmUnpinnedCacheCleanup() }
-                    }
-                    Text("An incomplete or corrupt generation never replaces the last verified one. Feed browsing cannot resume paid work or publish to Drive. No server credentials are needed here.").font(.caption).foregroundStyle(.secondary)
-                }
-                Section("Capture") {
-                    Text("The existing synced catalog and finalized v1 audio markers remain the capture contract. The desktop checks the installed recorder and uses a shared process lease before recording. Capture setup is explicit in a class's Capture tab.").font(.caption).foregroundStyle(.secondary)
-                }
-            }.formStyle(.grouped).tabItem { Label("Lectures", systemImage: "waveform") }.tag("lectures")
-            TranscriptionSettingsTab(model: model)
-                .tabItem { Label("Transcription", systemImage: "waveform.and.mic") }
-                .tag("transcription")
-            SyncSettingsTab(model: model)
-                .tabItem { Label("Sync", systemImage: "lock.icloud") }
-                .tag("sync")
+        TabView(selection: $model.settingsTab) {
+            GeneralSettingsTab(model: model, updates: AppUpdater.shared)
+                .tabItem { Label(SettingsTab.general.title, systemImage: SettingsTab.general.symbol) }
+                .tag(SettingsTab.general)
+            ClassesSettingsTab(model: model)
+                .tabItem { Label(SettingsTab.classes.title, systemImage: SettingsTab.classes.symbol) }
+                .tag(SettingsTab.classes)
+            AccountsSettingsTab(model: model)
+                .tabItem { Label(SettingsTab.accounts.title, systemImage: SettingsTab.accounts.symbol) }
+                .tag(SettingsTab.accounts)
             AgentAccessSettingsTab(model: model)
-                .tabItem { Label("Agent Access", systemImage: "person.badge.key") }
-                .tag("agent-access")
-            UpdatesSettingsTab(model: model, updates: AppUpdater.shared)
-                .tabItem { Label("Updates", systemImage: "arrow.down.circle") }
-                .tag("updates")
+                .tabItem { Label(SettingsTab.agents.title, systemImage: SettingsTab.agents.symbol) }
+                .tag(SettingsTab.agents)
         }
         .tint(WorkspacePalette.accent)
         .scrollContentBackground(.hidden)
@@ -110,24 +29,163 @@ struct DesktopSettingsView: View {
     }
 }
 
-// The toolbar-style Settings TabView labels every tab whose root view carries
-// the same explicit identity with the first such tab's label, so these tabs keep
-// `.id(model.rootURL)` on their content inside a plain container, never on the
-// view that receives `.tabItem`.
-private struct TranscriptionSettingsTab: View {
+/// Library, Backup and Recovery, and Updates.
+private struct GeneralSettingsTab: View {
     @ObservedObject var model: WorkspaceModel
+    @ObservedObject var updates: AppUpdater
+
     var body: some View {
-        VStack(spacing: 0) {
-            ElevenLabsSettingsView(credentials: .forLibrary(model.rootURL)).id(model.rootURL)
+        let state = updates.settingsState(recording: model.holdsCaptureLease)
+        Form {
+            Section(SettingsSection.library.title) {
+                LabeledContent("Location") { Text(model.rootURL.path).font(.caption).textSelection(.enabled) }
+                Button("Show Library in Finder") { NSWorkspace.shared.open(model.rootURL) }
+                DisclosureGroup("Details") {
+                    LabeledContent("Schema", value: String(model.state.schemaVersion))
+                    LabeledContent("Repository Revision", value: String(model.state.revision))
+                }
+                Text("Originals are kept apart from the versioned library, and opening LCP never starts recording or networking.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section(SettingsSection.backupAndRecovery.title) {
+                HStack { Button("Back Up Library…") { model.exportBackup() }; Button("Restore Verified Backup…") { model.chooseRestore() } }
+                    .disabled(model.libraryTransfer != nil)
+                Text("Backups keep notes, originals and citations; choose Include linked lecture audio to keep recordings too.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section(SettingsSection.updates.title) {
+                LabeledContent("Installed", value: state.version)
+                    .accessibilityIdentifier("updates-version")
+                LabeledContent("Last checked", value: state.lastCheck)
+                    .accessibilityIdentifier("updates-last-check")
+                HStack {
+                    Button("Check Now", systemImage: "arrow.down.circle") {
+                        updates.checkNow(recording: model.holdsCaptureLease)
+                    }
+                    .disabled(!state.canCheckNow)
+                    .help("If local updates already have this build ready, use Restart to Update instead.")
+                    .accessibilityIdentifier("updates-check-now")
+                    if let note = state.note {
+                        Text(note).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                Toggle("Check automatically", isOn: Binding(get: { updates.checksAutomatically },
+                                                            set: { updates.checksAutomatically = $0 }))
+                    .disabled(updates.updater == nil)
+                Toggle("Receive test builds", isOn: $updates.receiveTestBuilds)
+                    .disabled(updates.updater == nil)
+                    .help("Test builds arrive before the stable channel. Turn this off to return to stable builds with the next stable release.")
+                Text("LCP checks about once a day, asks before installing, and never updates during a recording.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
         }
+        .formStyle(.grouped)
+        .onAppear { updates.updatesTabAppeared() }
     }
 }
 
-private struct SyncSettingsTab: View {
+/// Terms, Canvas refresh and the Lecture feed.
+private struct ClassesSettingsTab: View {
     @ObservedObject var model: WorkspaceModel
+
+    var body: some View {
+        Form {
+            Section(SettingsSection.terms.title) {
+                ForEach(model.state.terms) { term in
+                    HStack {
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(term.name).font(.headline)
+                            Text(term.timeZoneID).font(.caption).foregroundStyle(.secondary)
+                            if let starts = term.startDate, let ends = term.endDate { Text("\(starts.label) – \(ends.label)").font(.caption).foregroundStyle(.secondary) }
+                        }
+                        Spacer()
+                        Button("Edit…") { model.inWorkspace("Edit Term") { model.editingTermID = term.id; model.presentedEditor = .editTerm } }
+                            .accessibilityLabel("Edit academic term \(term.name)")
+                        Toggle("Archived", isOn: Binding(get: { term.archived }, set: { value in model.mutate { state in if let i = state.terms.firstIndex(where: { $0.id == term.id }) { state.terms[i].archived = value } } })).toggleStyle(.checkbox)
+                            .accessibilityLabel("Archive academic term \(term.name)")
+                    }.padding(.vertical, 5)
+                }
+                Button("Create a Term…") { model.inWorkspace("Create a Term") { model.presentedEditor = .newTerm } }
+                Text("Archived terms are hidden from the sidebar until Show Archived is on; their context stays available.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section(SettingsSection.canvasRefresh.title) {
+                Picker("Refresh interval", selection: Binding(get: { model.canvasSyncInterval }, set: model.setCanvasSyncInterval)) {
+                    ForEach(CanvasSyncInterval.allCases) { interval in
+                        Text(interval.label).tag(interval)
+                    }
+                }
+                LabeledContent("Status") { Text(model.canvasSyncStatus).multilineTextAlignment(.trailing) }
+                if let lastRun = model.canvasSyncLastRun {
+                    LabeledContent("Last successful refresh", value: lastRun.formatted(date: .abbreviated, time: .shortened))
+                } else {
+                    LabeledContent("Last successful refresh", value: "Not yet")
+                }
+                LabeledContent("Pending reviews", value: String(model.canvasSyncPendingReviews.count))
+                HStack {
+                    Button("Refresh Canvas Now", systemImage: "arrow.clockwise") { model.syncCanvasNow() }
+                        .disabled(model.canvasSyncInProgress)
+                    Button("Review Next Item") { model.presentNextCanvasReview() }
+                        .disabled(model.canvasSyncPendingReviews.isEmpty)
+                }
+                Text("LCP brings in Canvas updates for classes you subscribe, and new deadlines wait for your review.")
+                    .font(.caption).foregroundStyle(.secondary)
+                DisclosureGroup("How it works") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Each class subscribes to one Canvas course, chosen in that class's University Services view. LCP imports read-only snapshots of assignments, quizzes, announcements and calendar events for subscribed classes only.")
+                        Text("New or changed official deadlines go to the review queue. They never overwrite your progress, submission links, citations or reviewed coursework until you approve the saved Canvas source.")
+                        Text("Connect UCI Canvas in Connections, open a class, choose University Services → UCI Canvas, load your courses and select one. Automatically import new Canvas updates is on by default and can pause future imports for that class. Classes without a subscription, and archived classes, are skipped.")
+                    }
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Section(SettingsSection.lectureFeed.title) {
+                LabeledContent("Local Folder") { Text(model.rootURL.appendingPathComponent("Feed").path).font(.caption).textSelection(.enabled) }
+                if let feed = model.state.feedGeneration {
+                    LabeledContent("Producer", value: feed.producer)
+                    LabeledContent("Environment", value: feed.environment)
+                    LabeledContent("Exported", value: feed.exportedAt.formatted())
+                    LabeledContent("Imported", value: feed.importedAt.formatted())
+                } else { Text("No generation imported. Set up the receive-only feed separately, or choose a feed folder from a class's Lectures tab.").foregroundStyle(.secondary) }
+                HStack {
+                    Button("Import Latest Synced Feed") { model.inWorkspace("Import Latest Synced Feed") { model.importFeed(from: model.rootURL.appendingPathComponent("Feed", isDirectory: true)) } }
+                    Button("Clear Unpinned Transcript Cache…", role: .destructive) { model.confirmUnpinnedCacheCleanup() }
+                }
+                Text("A read-only, one-way snapshot: an incomplete generation never replaces the last verified one. Record from a class's Lectures tab or the toolbar.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+    }
+}
+
+/// LCP Sync and Transcription. Each keeps its own complete form (with its sheets and
+/// dialogs); a switch at the top chooses which one shows.
+private struct AccountsSettingsTab: View {
+    @ObservedObject var model: WorkspaceModel
+
     var body: some View {
         VStack(spacing: 0) {
-            if let sync = model.sync {
+            HStack(spacing: 12) {
+                Picker("Account", selection: $model.accountsPart) {
+                    Text(SettingsSection.lcpSync.title).tag(SettingsSection.lcpSync)
+                    Text(SettingsSection.transcription.title).tag(SettingsSection.transcription)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
+                Spacer()
+                Button("University Accounts in Connections…") { model.openUniversityAccounts() }
+                    .buttonStyle(.link)
+                    .foregroundStyle(WorkspacePalette.accent)
+                    .help("Canvas and Google accounts are on the Connections page.")
+            }
+            .padding(.horizontal, 20).padding(.top, 14).padding(.bottom, 2)
+            // `.id` stays on content inside a plain container (see below).
+            if model.accountsPart == .transcription {
+                ElevenLabsSettingsView(credentials: .forLibrary(model.rootURL)).id(model.rootURL)
+            } else if let sync = model.sync {
                 SyncSettingsView(sync: sync).id(model.rootURL)
             } else {
                 Form { Text("Open a library to use LCP Sync.").foregroundStyle(.secondary) }.formStyle(.grouped)
@@ -136,12 +194,18 @@ private struct SyncSettingsTab: View {
     }
 }
 
+// The toolbar-style Settings TabView labels every tab whose root view carries
+// the same explicit identity with the first such tab's label, so these tabs keep
+// `.id(model.rootURL)` on their content inside a plain container, never on the
+// view that receives `.tabItem`.
 private struct AgentAccessSettingsTab: View {
     @ObservedObject var model: WorkspaceModel
     var body: some View {
         VStack(spacing: 0) {
             if let sync = model.sync {
-                AgentAccessSettingsView(agent: sync.agentAccess, sync: sync, classes: model.activeClasses).id(model.rootURL)
+                AgentAccessSettingsView(agent: sync.agentAccess, sync: sync, classes: model.activeClasses,
+                                        openLocalAgents: { model.openLocalAgentConnections() },
+                                        openSyncSignIn: { model.openSettings(.lcpSync) }).id(model.rootURL)
             } else {
                 Form { Text("Open a library to share classes with an agent.").foregroundStyle(.secondary) }.formStyle(.grouped)
             }
