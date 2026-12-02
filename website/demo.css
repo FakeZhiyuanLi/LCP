@@ -451,7 +451,7 @@
   position: absolute;
   left: 16px;
   right: 16px;
-  bottom: 4px;
+  bottom: 5px;
   height: 2px;
   overflow: hidden;
   border-radius: 2px;
@@ -479,7 +479,7 @@
   align-items: center;
   justify-content: center;
   gap: 7px;
-  padding: 8px 14px;
+  padding: 10px 14px 14px;
   border: 0;
   border-radius: 999px;
   background: transparent;
@@ -562,7 +562,7 @@
   .demo[data-step="cite"] .tab-chat,
   .demo[data-step="share"] .tab-materials { display: inline; }
   .lec { flex-wrap: wrap; }
-  .step { padding: 7px 10px; font-size: 13px; }
+  .step { padding: 8px 10px 12px; font-size: 13px; }
   .step-n { display: none; }
   .steps-progress { left: 12px; right: 12px; }
 }
