@@ -72,6 +72,12 @@ struct LCPDesktopApp: App {
                 if let course = workspace.selectedClass {
                     Divider()
                     Button("Class Planner", systemImage: "sparkles") { workspace.openPlanner(for: course.id) }
+                    Button("Move Class Up", systemImage: "arrow.up") { workspace.moveClass(course.id, by: -1) }
+                        .keyboardShortcut(.upArrow, modifiers: [.command, .option])
+                        .disabled(!workspace.canMoveClass(course.id, by: -1))
+                    Button("Move Class Down", systemImage: "arrow.down") { workspace.moveClass(course.id, by: 1) }
+                        .keyboardShortcut(.downArrow, modifiers: [.command, .option])
+                        .disabled(!workspace.canMoveClass(course.id, by: 1))
                 }
             }
             CommandGroup(after: .saveItem) {
@@ -107,6 +113,15 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
         Self.active = self
         workspace = workspace ?? Self.launchWorkspace
         Self.launchWorkspace = nil
+        if let workspace {
+            workspace.previewOwnsAppearance = workspace.previewColorScheme != nil
+            let arguments = ProcessInfo.processInfo.arguments
+            if workspace.allowsSyntheticDiagnostics, let index = arguments.firstIndex(of: "--preview-appearance"),
+               arguments.indices.contains(index + 1), let forced = AppAppearance(rawValue: arguments[index + 1]) {
+                workspace.appearancePreference = forced
+            }
+            workspace.applyAppearance()
+        }
         LocalUpdateMonitor.shared.start()
         AppUpdater.shared.start()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
@@ -215,6 +230,17 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
             // current-process content, which needs no screen-recording permission.
             // `--preview-wait N` gives slow synthetic content (such as measuring audio) time to finish.
             let wait = arguments.firstIndex(of: "--preview-wait").flatMap { arguments.indices.contains($0 + 1) ? Double(arguments[$0 + 1]) : nil } ?? 0
+            // `--preview-context-menu "FICT 101"`: right-clicks that sidebar class row (through LCP's own
+            // accessibility tree, in this window only) so the capture shows its context menu.
+            if let menuIndex = arguments.firstIndex(of: "--preview-context-menu"), arguments.indices.contains(menuIndex + 1) {
+                let label = arguments[menuIndex + 1]
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2.5 + min(max(wait, 0), 30)) {
+                    // The menu's tracking loop holds the main thread, so this capture runs on its own queue.
+                    Self.captureMenuInBackground(output: output) { self.finishSyntheticPreview() }
+                    Self.syntheticRightClick(rowLabelPrefix: label)
+                }
+                return
+            }
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.5 + min(max(wait, 0), 30)) {
                 Task { @MainActor in
                     do {
@@ -223,9 +249,13 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
                         guard let main, let window = content.windows.first(where: { CGWindowID(main.windowNumber) == $0.windowID }) else {
                             throw DesktopUIError.message("The workspace window was not available for capture.")
                         }
-                        // Include this app's sheet and popover windows over the workspace window.
-                        let ours = Set(NSApp.windows.filter { $0.isVisible && ($0 === main || $0.sheetParent === main
+                        // Include this app's sheet and popover windows over the workspace window, and
+                        // with `--preview-context-menu`, its open menu windows.
+                        var ours = Set(NSApp.windows.filter { $0.isVisible && ($0 === main || $0.sheetParent === main
                             || String(describing: type(of: $0)).contains("Popover")) }.map { CGWindowID($0.windowNumber) })
+                        if arguments.contains("--preview-context-menu") {
+                            ours.formUnion(content.windows.filter { $0.windowLayer >= Int(CGWindowLevelForKey(.popUpMenuWindow)) && $0.isOnScreen }.map(\.windowID))
+                        }
                         let filter: SCContentFilter
                         let configuration = SCStreamConfiguration()
                         var area = window.frame
@@ -290,6 +320,65 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
             }
         }
     }
+    /// Synthetic previews only: after the menu opens, captures the workspace window and this app's menu
+    /// windows from a background queue, closes the menu, then finishes on the main thread.
+    @available(macOS 14.4, *)
+    private static func captureMenuInBackground(output: URL, finish: @escaping @MainActor () -> Void) {
+        guard let main = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil && $0.frame.width >= 900 }) else { return }
+        let mainID = CGWindowID(main.windowNumber)
+        DispatchQueue.global().asyncAfter(deadline: .now() + 1.6) {
+            SCShareableContent.getCurrentProcessShareableContent { content, error in
+                func done(_ message: String) {
+                    FileHandle.standardOutput.write(Data(message.utf8))
+                    DispatchQueue.main.async { trackedMenu?.cancelTracking() }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { MainActor.assumeIsolated { finish() } }
+                }
+                guard let content, let window = content.windows.first(where: { $0.windowID == mainID }),
+                      let display = content.displays.first(where: { $0.frame.intersects(window.frame) }) else {
+                    return done("LCP compositor preview failed: \(error?.localizedDescription ?? "no window")\n")
+                }
+                let menus = content.windows.filter { $0.windowLayer >= Int(CGWindowLevelForKey(.popUpMenuWindow)) && $0.isOnScreen }
+                let included = [window] + menus
+                let area = included.reduce(window.frame) { $0.union($1.frame) }.intersection(display.frame)
+                let configuration = SCStreamConfiguration()
+                configuration.sourceRect = area.offsetBy(dx: -display.frame.minX, dy: -display.frame.minY)
+                configuration.width = Int(area.width * 2)
+                configuration.height = Int(area.height * 2)
+                configuration.showsCursor = false
+                SCScreenshotManager.captureImage(contentFilter: SCContentFilter(display: display, including: included), configuration: configuration) { image, error in
+                    guard let image, let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else {
+                        return done("LCP compositor preview failed: \(error?.localizedDescription ?? "no image")\n")
+                    }
+                    try? FileManager.default.createDirectory(at: output.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    try? png.write(to: output, options: .atomic)
+                    done("LCP synthetic compositor preview: \(output.path) (windows: \(included.count))\n")
+                }
+            }
+        }
+    }
+
+    nonisolated(unsafe) private static var trackedMenu: NSMenu?
+
+    /// Synthetic previews only: sends a right click to the first element in the workspace window whose
+    /// accessibility label starts with `rowLabelPrefix`. Runs the menu's tracking loop until the capture ends.
+    private static func syntheticRightClick(rowLabelPrefix: String) {
+        guard let window = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil && $0.frame.width >= 900 }),
+              let root = window.contentView else { return }
+        guard let frame = DesktopAppDelegate.active?.workspace?.previewRowFrames[rowLabelPrefix] else {
+            FileHandle.standardError.write(Data("LCP preview: no row labelled \(rowLabelPrefix)\n".utf8))
+            return
+        }
+        // SwiftUI's global frame is top-left in the content view; events use bottom-left window points.
+        let height = root.bounds.height
+        let point = root.convert(NSPoint(x: frame.midX, y: root.isFlipped ? frame.midY : height - frame.midY), to: nil)
+        guard let event = NSEvent.mouseEvent(with: .rightMouseDown, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                             windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { return }
+        NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: .main) { note in
+            if trackedMenu == nil { trackedMenu = note.object as? NSMenu }
+        }
+        window.sendEvent(event)
+    }
+
     private func finishSyntheticPreview() {
         // Dismiss this fixture's source sheet before requesting normal native
         // termination; an attached modal sheet can otherwise defer Quit.
@@ -328,6 +417,32 @@ extension WorkspaceModel {
                                                     catalogClasses: classes.map(\.shortLabel), elapsed: 754)
         }
         if arguments.contains("--preview-synthetic-capture") { initializeCapture(makeCoordinator: syntheticCapture) }
+        // `--preview-sidebar-order`: a fictional reorder of the demo's first term (build 123).
+        if arguments.contains("--preview-sidebar-order") {
+            let code = { (code: String) in self.state.classes.first { $0.courseCode == code }?.id }
+            if let mus = code("MUS 30"), let phil = code("PHIL 104"), let bio = code("BIO 140") {
+                moveClass(mus, by: -4)
+                moveClass(phil, by: -2)
+                moveClass(bio, by: 3)
+            }
+        }
+        // `--preview-collapse-term first|first-selected`: collapse the demo's first term, optionally
+        // with one of its classes selected.
+        if let collapseIndex = arguments.firstIndex(of: "--preview-collapse-term"), arguments.indices.contains(collapseIndex + 1),
+           let term = state.terms.first {
+            setTermCollapsed(term.id, true)
+            if arguments[collapseIndex + 1] == "first-selected",
+               let course = Self.fixtureOrder(activeClasses).first(where: { $0.termID == term.id }) {
+                showClassSection(.materials, for: course.id)
+            } else {
+                showHome()
+            }
+        }
+        // `--preview-drop-indicator`: shows the sidebar's insertion line for a fictional drag in progress.
+        if arguments.contains("--preview-drop-indicator"),
+           let target = state.classes.first(where: { $0.courseCode == "LIT 109" }) {
+            previewDropIndicator = ClassDropIndicator(classID: target.id, after: false)
+        }
         // `--preview-high-contrast`: render the Increase Contrast palette.
         if arguments.contains("--preview-high-contrast") { WorkspacePalette.highContrastOverride = true }
         // `--preview-quiet-recording`: a fictional recording whose level stays very low.
@@ -828,6 +943,8 @@ private extension WorkspaceModel {
     var previewColorScheme: ColorScheme? {
         guard allowsSyntheticDiagnostics else { return nil }
         let arguments = ProcessInfo.processInfo.arguments
+        // `--preview-appearance light|dark`: exercise the Appearance setting instead of a fixed scheme.
+        if arguments.contains("--preview-appearance") { return nil }
         return arguments.contains("--render-preview") && arguments.contains("--preview-dark") ? .dark : .light
     }
 }

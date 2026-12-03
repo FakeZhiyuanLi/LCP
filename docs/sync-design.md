@@ -18,7 +18,7 @@ An explicit, versioned **sync projection** with an allow-listed DTO per kind. It
 | --- | --- |
 | Term | id, name, startDate, endDate, timeZoneID, archived |
 | Course | id, code, title |
-| Class | id, termID, courseID, courseCode, title, section, instructor, archived, credits, sessionDetails, location, color (optional, build 122: only when the student chose one) |
+| Class | id, termID, courseID, courseCode, title, section, instructor, archived, credits, sessionDetails, location, color (optional, build 122: only when the student chose one), sidebarPosition (optional, build 123: only in a term the student reordered) |
 | Recording | id, classID (current association only), acceptedJobID, filename, sizeBytes, sha256, capturedAt, timeZoneID, legacyLocalTimestamp (the time read from an older recording's filename), retired, currentTranscriptRevisionID |
 | Transcript revision | id, recordingID, acceptedJobID, createdAt, duration, payload digest and byte count; the cues and events come from the payload |
 | Transcript payload | the exact payload bytes (at most 32 MiB each) |

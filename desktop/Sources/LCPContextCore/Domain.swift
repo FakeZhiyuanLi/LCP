@@ -115,6 +115,10 @@ public struct ClassEnrollment: Codable, Equatable, Identifiable, Sendable {
     /// `ClassColor.assignments`, which is computed, never stored. Optional so classes saved
     /// before build 122 still decode; older apps ignore the key.
     public var color: String?
+    /// The class's place in its term's list when the student has reordered the term (build 123).
+    /// Nil keeps A to Z after the positioned classes. Optional so older libraries decode; older
+    /// apps ignore the key. Reordering never reorders `ContextState.classes` (default colours).
+    public var sidebarPosition: Int?
     public var shortLabel: String {
         let code = courseCode.trimmingCharacters(in: .whitespacesAndNewlines)
         return code.isEmpty ? title : code

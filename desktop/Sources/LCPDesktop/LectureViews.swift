@@ -503,9 +503,8 @@ private struct RecordingClassAssociationEditor: View {
         selectedClassID == nil || model.state.classes.contains { $0.id == selectedClassID }
     }
     private var classes: [ClassEnrollment] {
-        model.state.classes.sorted {
-            lectureAcademicClassLabel($0.id, state: model.state).localizedStandardCompare(lectureAcademicClassLabel($1.id, state: model.state)) == .orderedAscending
-        }
+        // The student's class order (build 123), archived classes included.
+        model.state.sortedClasses(includingArchived: true)
     }
     var body: some View {
         EditorFrame(title: "Review Lecture Class Association", canSave: sourceAssociationIsCurrent && selectionIsValid && selectedClassID != previousClassID,

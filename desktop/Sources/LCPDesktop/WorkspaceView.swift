@@ -143,6 +143,9 @@ private struct WorkspaceSidebar: View {
     @Environment(\.colorScheme) private var colorScheme
     @FocusState private var focusedRoute: WorkspaceRoute?
     @State private var hoveredRoute: WorkspaceRoute?
+    /// The class row being dragged and where it would land (build 123).
+    @State private var draggingClassID: UUID?
+    @State private var dropIndicator: ClassDropIndicator?
     /// The ring shows only for keyboard focus, not the initial focus at launch or a click.
     @State private var keyboardFocus = false
 
@@ -173,11 +176,8 @@ private struct WorkspaceSidebar: View {
                         }
                         ForEach(model.visibleClassGroups) { group in
                             termHeader(group)
-                            ForEach(group.classes) { course in
-                                row(.classDetail(course.id), title: course.shortLabel,
-                                    subtitle: course.displayLabel == course.title ? nil : course.title, icon: "book.closed",
-                                    iconColor: classColors[course.id])
-                                    .contextMenu { ClassMenuItems(model: model, enrollment: course, includeOpen: true) }
+                            ForEach(model.sidebarRows(in: group)) { course in
+                                classRow(course, color: classColors[course.id])
                             }
                         }
                     }
@@ -251,12 +251,33 @@ private struct WorkspaceSidebar: View {
     }
 
     private func termHeader(_ group: WorkspaceClassGroup) -> some View {
-        HStack(spacing: 4) {
-            Text(group.title)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(WorkspacePalette.muted)
-                .accessibilityAddTraits(.isHeader)
-            Spacer(minLength: 4)
+        let collapsed = model.isTermCollapsed(group.term?.id)
+        let count = group.classes.count
+        return HStack(spacing: 4) {
+            Button { model.setTermCollapsed(group.term?.id, !collapsed) } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 9, weight: .bold))
+                        .rotationEffect(.degrees(collapsed ? 0 : 90))
+                        .foregroundStyle(WorkspacePalette.muted)
+                        .frame(width: 10)
+                    Text(group.title)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(WorkspacePalette.muted)
+                    if collapsed {
+                        Text("\(count)").font(.system(size: 10, weight: .semibold).monospacedDigit())
+                            .foregroundStyle(WorkspacePalette.muted)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(collapsed ? "Expand \(group.title)" : "Collapse \(group.title)")
+            .accessibilityLabel(group.title)
+            .accessibilityValue(collapsed ? "Collapsed, \(count) \(count == 1 ? "class" : "classes")" : "Expanded")
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityHint(collapsed ? "Shows this term's classes" : "Hides this term's classes")
             if let term = group.term {
                 Button { model.newClass(inTerm: term.id) } label: {
                     Image(systemName: "plus").font(.system(size: 10, weight: .semibold))
@@ -269,8 +290,14 @@ private struct WorkspaceSidebar: View {
                 .accessibilityLabel("New Class in \(term.name)")
             }
         }
-        .padding(.leading, 9).padding(.trailing, 4).padding(.top, 20).padding(.bottom, 4)
+        .padding(.leading, 5).padding(.trailing, 4).padding(.top, 20).padding(.bottom, 4)
         .contextMenu {
+            Button(collapsed ? "Expand Term" : "Collapse Term", systemImage: collapsed ? "chevron.down" : "chevron.right") {
+                model.setTermCollapsed(group.term?.id, !collapsed)
+            }
+            Button("Sort Term A to Z", systemImage: "arrow.up.arrow.down") { model.sortTermAToZ(group.term?.id) }
+                .disabled(!model.termHasCustomOrder(group.term?.id))
+            Divider()
             if let term = group.term {
                 Button("New Class…", systemImage: "plus") { model.newClass(inTerm: term.id) }
                 Divider()
@@ -286,6 +313,62 @@ private struct WorkspaceSidebar: View {
                 Button("New Class…", systemImage: "plus") { model.presentedEditor = .newClass }
             }
         }
+    }
+
+    /// A class row: select, context menu, drag to reorder within its term, VoiceOver move actions.
+    private func classRow(_ course: ClassEnrollment, color: ClassColor?) -> some View {
+        let subtitle = course.displayLabel == course.title ? nil : course.title
+        let shown = dropIndicator ?? model.previewDropIndicator
+        let indicator = shown?.classID == course.id ? shown : nil
+        return row(.classDetail(course.id), title: course.shortLabel, subtitle: subtitle, icon: "book.closed", iconColor: color)
+            .contextMenu { ClassMenuItems(model: model, enrollment: course, includeOpen: true) }
+            .onDrag {
+                draggingClassID = course.id
+                let provider = NSItemProvider()
+                // App-internal and this-process only: Finder, other apps and LCP's file and text
+                // drop targets don't accept this type.
+                provider.registerDataRepresentation(forTypeIdentifier: ClassRowDrag.type.identifier, visibility: .ownProcess) { completion in
+                    completion(Data(course.id.uuidString.utf8), nil)
+                    return nil
+                }
+                return provider
+            } preview: {
+                ClassBadge(course, color: color, font: .system(size: 13, weight: .semibold))
+                    .padding(.horizontal, 10).padding(.vertical, 6)
+                    .background(WorkspacePalette.surface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            }
+            .onDrop(of: [ClassRowDrag.type], delegate: ClassRowDropDelegate(
+                target: course, rowHeight: subtitle == nil ? 34 : 46, model: model,
+                dragging: $draggingClassID, indicator: $dropIndicator))
+            .overlay(alignment: indicator?.after == true ? .bottom : .top) {
+                if indicator != nil {
+                    HStack(spacing: 0) {
+                        Circle().strokeBorder(WorkspacePalette.accent, lineWidth: 2).frame(width: 8, height: 8)
+                        Rectangle().fill(WorkspacePalette.accent).frame(height: 2)
+                    }
+                    .offset(y: indicator?.after == true ? 2 : -2)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                }
+            }
+            .background {
+                if model.recordsPreviewRowFrames {
+                    GeometryReader { proxy in
+                        Color.clear.onAppear { model.previewRowFrames[course.shortLabel] = proxy.frame(in: .global) }
+                    }
+                }
+            }
+            .accessibilityActions {
+                if model.canMoveClass(course.id, by: -1) {
+                    Button("Move Up") { model.moveClass(course.id, by: -1) }
+                }
+                if model.canMoveClass(course.id, by: 1) {
+                    Button("Move Down") { model.moveClass(course.id, by: 1) }
+                }
+                if model.termHasCustomOrder(course.termID) {
+                    Button("Sort Term A to Z") { model.sortTermAToZ(course.termID) }
+                }
+            }
     }
 
     private func row(_ route: WorkspaceRoute, title: String, subtitle: String? = nil,
@@ -569,6 +652,16 @@ private struct ClassMenuItems: View {
         Button("Import Material…", systemImage: "square.and.arrow.down") { model.importMaterials(for: enrollment.id) }
         ClassDriveFolderActions(model: model, course: enrollment)
         Button("Export Class Context…", systemImage: "square.and.arrow.up") { model.exportContextBundle(for: enrollment.id) }
+        Divider()
+        Button("Move Up", systemImage: "arrow.up") { model.moveClass(enrollment.id, by: -1) }
+            .keyboardShortcut(.upArrow, modifiers: [.command, .option])
+            .disabled(!model.canMoveClass(enrollment.id, by: -1))
+        Button("Move Down", systemImage: "arrow.down") { model.moveClass(enrollment.id, by: 1) }
+            .keyboardShortcut(.downArrow, modifiers: [.command, .option])
+            .disabled(!model.canMoveClass(enrollment.id, by: 1))
+        Button("Sort Term A to Z", systemImage: "arrow.up.arrow.down") { model.sortTermAToZ(enrollment.termID) }
+            .disabled(!model.termHasCustomOrder(enrollment.termID))
+        ClassColorMenu(model: model, enrollment: enrollment)
         Divider()
         Button("Edit Class…", systemImage: "pencil") { model.presentedEditor = .editClass(enrollment.id) }
         Button(enrollment.archived ? "Unarchive Class" : "Archive Class", systemImage: "archivebox") {

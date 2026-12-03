@@ -136,7 +136,7 @@ extension WorkspaceModel {
 
     /// The order arrow keys walk in the sidebar.
     var sidebarRoutes: [WorkspaceRoute] {
-        WorkspaceSidebarItem.primary.map(\.route) + visibleClassGroups.flatMap { $0.classes.map { .classDetail($0.id) } }
+        WorkspaceSidebarItem.primary.map(\.route) + visibleClassGroups.flatMap { sidebarRows(in: $0).map { .classDetail($0.id) } }
     }
 
     func showHome() { selection = .home }
@@ -169,8 +169,12 @@ extension WorkspaceModel {
             if let index = state.classes.firstIndex(where: { $0.id == enrollment.id }) {
                 var baseline = existing
                 baseline?.driveFolder = state.classes[index].driveFolder
+                // Reordering the sidebar while the editor is open isn't a conflicting edit.
+                baseline?.sidebarPosition = state.classes[index].sidebarPosition
                 guard state.classes[index] == baseline else { throw DesktopUIError.message("This class changed while the editor was open. Reopen it before applying these changes.") }
                 enrollment.driveFolder = state.classes[index].driveFolder
+                // Moving to another term clears the place, so the class lands at the end of its new term.
+                enrollment.sidebarPosition = enrollment.termID == state.classes[index].termID ? state.classes[index].sidebarPosition : nil
                 state.classes[index] = enrollment
             } else {
                 guard existing == nil else { throw DesktopUIError.message("This class is no longer in the library.") }

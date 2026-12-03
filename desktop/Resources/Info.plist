@@ -23,4 +23,17 @@
 <key>SUEnableSystemProfiling</key><false/>
 <key>SUAllowsAutomaticUpdates</key><false/>
 <key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>org.lcp.Desktop.citation</string><key>CFBundleURLSchemes</key><array><string>lcp</string></array></dict></array>
+<key>UTExportedTypeDeclarations</key>
+<array>
+<dict>
+<key>UTTypeConformsTo</key>
+<array>
+<string>public.data</string>
+</array>
+<key>UTTypeDescription</key>
+<string>LCP class row</string>
+<key>UTTypeIdentifier</key>
+<string>org.lcp.desktop.class-row</string>
+</dict>
+</array>
 </dict></plist>

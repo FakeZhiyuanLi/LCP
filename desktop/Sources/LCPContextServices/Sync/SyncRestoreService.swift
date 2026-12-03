@@ -145,6 +145,7 @@ public final class SyncRestoreService: @unchecked Sendable {
                                              section: $0.section, instructor: $0.instructor, credits: $0.credits, archived: $0.archived,
                                              sessionDetails: $0.sessionDetails, location: $0.location)
                 course.color = $0.color
+                course.sidebarPosition = $0.sidebarPosition
                 return course
             }($0)
         }

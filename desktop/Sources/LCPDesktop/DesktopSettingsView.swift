@@ -37,6 +37,14 @@ private struct GeneralSettingsTab: View {
     var body: some View {
         let state = updates.settingsState(recording: model.holdsCaptureLease)
         Form {
+            Section(SettingsSection.appearance.title) {
+                Picker("Appearance", selection: Binding(get: { model.appearancePreference }, set: { model.appearancePreference = $0 })) {
+                    ForEach(AppAppearance.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                Text("Match System follows your Mac. Light and Dark apply to every LCP window right away.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             Section(SettingsSection.library.title) {
                 LabeledContent("Location") { Text(model.rootURL.path).font(.caption).textSelection(.enabled) }
                 Button("Show Library in Finder") { NSWorkspace.shared.open(model.rootURL) }

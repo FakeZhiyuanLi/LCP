@@ -29,14 +29,14 @@ enum SettingsTab: String, CaseIterable, Hashable {
 }
 
 enum SettingsSection: String, CaseIterable, Hashable {
-    case library, backupAndRecovery, updates
+    case appearance, library, backupAndRecovery, updates
     case terms, canvasRefresh, lectureFeed, transcriptSections
     case lcpSync, transcription
     case agentSharing
 
     var tab: SettingsTab {
         switch self {
-        case .library, .backupAndRecovery, .updates: .general
+        case .appearance, .library, .backupAndRecovery, .updates: .general
         case .terms, .canvasRefresh, .lectureFeed, .transcriptSections: .classes
         case .lcpSync, .transcription: .accounts
         case .agentSharing: .agents
@@ -45,6 +45,7 @@ enum SettingsSection: String, CaseIterable, Hashable {
 
     var title: String {
         switch self {
+        case .appearance: "Appearance"
         case .library: "Library"
         case .backupAndRecovery: "Backup and Recovery"
         case .updates: "Updates"
@@ -66,6 +67,7 @@ enum SettingsSection: String, CaseIterable, Hashable {
     /// The controls each section holds (the move table for the former tabs).
     var controls: [String] {
         switch self {
+        case .appearance: ["Appearance", "Match System", "Light", "Dark"]
         case .library: ["Location", "Show Library in Finder", "Details", "Schema", "Repository Revision"]
         case .backupAndRecovery: ["Back Up Library…", "Restore Verified Backup…"]
         case .updates: ["Installed", "Last checked", "Check Now", "Check automatically", "Receive test builds"]

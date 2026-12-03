@@ -68,6 +68,23 @@ final class SyncProjectionTests: XCTestCase {
         XCTAssertEqual(decoded.classes.map(\.color), [nil, nil])
     }
 
+    /// Build 123: the class order is backed up only where the student reordered; older manifests decode.
+    func testClassOrderIsBackedUpOnlyWhenSet() throws {
+        var state = ContextState()
+        var placed = ClassEnrollment(courseCode: "FICT 101", title: "Fictional Logic")
+        placed.sidebarPosition = 1
+        state.classes = [placed, ClassEnrollment(courseCode: "FICT 202", title: "Fictional Literature")]
+        let data = try SyncProjection.encode(SyncProjection(state: state))
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let classes = try XCTUnwrap(object["classes"] as? [[String: Any]])
+        XCTAssertEqual(classes[0]["sidebarPosition"] as? Int, 1)
+        XCTAssertNil(classes[1]["sidebarPosition"])
+        XCTAssertEqual(try JSONDecoder().decode(SyncProjection.self, from: data).classes.map(\.sidebarPosition), [1, nil])
+        var older = object
+        older["classes"] = classes.map { $0.filter { $0.key != "sidebarPosition" } }
+        XCTAssertEqual(try JSONDecoder().decode(SyncProjection.self, from: JSONSerialization.data(withJSONObject: older)).classes.map(\.sidebarPosition), [nil, nil])
+    }
+
     func testPinsOnlyCoverBackedUpTranscriptsAndPurgedRevisionsStayOut() throws {
         let fixture = SentinelFixture()
         let projection = SyncProjection(state: fixture.state)

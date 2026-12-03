@@ -360,6 +360,21 @@ order, a class takes the first palette colour no other class in the term uses,
 so adding a class never changes existing colours. LCP Sync's agent projection
 does not include the colour.
 
+`ClassEnrollment.sidebarPosition` (build 123) is an optional place in the class's
+term, set when the student reorders a term. Every list of classes uses one order:
+terms in library order; within a term, positioned classes first in position order,
+then the rest A to Z by short label; classes without a term last. A term nobody
+reordered is therefore A to Z, and a class added later appears at the end of its
+term. Moving a class to another term clears its position. Archived classes keep
+theirs. Reordering writes positions for one term in one save and never reorders
+`ContextState.classes`, whose order sets the default colours. Like `color`, the
+field is optional within schema v1: older libraries and backups decode, and earlier
+app versions ignore the key.
+
+Collapsed terms and the Appearance setting are device preferences in UserDefaults
+(collapsed terms keyed per library and term), not library data, and are not backed
+up. Demo and temporary libraries keep them in memory.
+
 ## Reviewed lecture association corrections
 
 A recording can move between academic classes or become unassigned without

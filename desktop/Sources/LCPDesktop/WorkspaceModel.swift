@@ -122,6 +122,21 @@ final class WorkspaceModel: ObservableObject {
     private let usesPersistentProfilePreference: Bool
     /// The --demo profile holds fictional classes only and never syncs.
     let isDemoProfile: Bool
+    /// Device preferences (collapsed terms). Tests inject their own suite.
+    var devicePreferences: UserDefaults = .standard
+    /// Collapsed terms for demo and temporary libraries, never written to defaults.
+    var memoryCollapsedTerms: [String: Set<String>] = [:]
+    /// The Appearance setting for demo and temporary libraries, never written to defaults.
+    var memoryAppearance: AppAppearance?
+    /// Synthetic previews fix their own colour scheme (set by the app for `--demo` captures).
+    var previewOwnsAppearance = false
+    /// Synthetic previews only: an insertion line to show in the sidebar.
+    var previewDropIndicator: ClassDropIndicator?
+    /// Synthetic previews only (`--preview-context-menu`): sidebar class row frames in window points.
+    var previewRowFrames: [String: CGRect] = [:]
+    var recordsPreviewRowFrames: Bool {
+        allowsSyntheticDiagnostics && ProcessInfo.processInfo.arguments.contains("--preview-context-menu")
+    }
     /// LCP Sync for the open library; replaced when another library opens.
     @Published var sync: SyncController?
     private var lastImportedFeedIndex: Data?
@@ -1474,7 +1489,17 @@ final class WorkspaceModel: ObservableObject {
             ClassEnrollment(termID: term.id, courseCode: "BIO 140", title: "Cell Biology", instructor: "Dr. Specimen"),
             ClassEnrollment(termID: term.id, courseCode: "MUS 30", title: "Music Theory", instructor: "Prof. Example"),
         ]
-        try repository.update { $0.classes.append(contentsOf: more) }
+        // A second, upcoming term (build 123), so terms can be collapsed.
+        let winter = AcademicTerm(name: "Fictional Winter Term", timeZoneID: "America/Los_Angeles")
+        let upcoming = [
+            ClassEnrollment(termID: winter.id, courseCode: "ART 12", title: "Drawing Studio", instructor: "Prof. Sketch"),
+            ClassEnrollment(termID: winter.id, courseCode: "CHEM 8", title: "Lab Safety", instructor: "Dr. Beaker"),
+        ]
+        try repository.update { state in
+            state.classes.append(contentsOf: more)
+            state.terms.append(winter)
+            state.classes.append(contentsOf: upcoming)
+        }
         try repository.update { state in
             state.activities.append(ActivityEntry(classID: classes[0].id, kind: "study_log", title: "Review collision strategies", body: "Compared chaining and open addressing. Open question: how does clustering affect expected lookup time?"))
             state.coursework.append(CourseworkItem(classID: classes[0].id, title: "Hash Table Practice", kind: "assignment", due: .dateOnly(LocalDate(year: 2026, month: 11, day: 24)), status: "in_progress"))
@@ -1485,12 +1510,10 @@ final class WorkspaceModel: ObservableObject {
 }
 
 extension ContextState {
-    fileprivate func sortedClasses(includingArchived: Bool) -> [ClassEnrollment] {
-        classes.filter { includingArchived || !$0.archived }.sorted {
-            let order = $0.shortLabel.localizedStandardCompare($1.shortLabel)
-            if order != .orderedSame { return order == .orderedAscending }
-            return $0.id.uuidString < $1.id.uuidString
-        }
+    /// Every list of classes uses this order (build 123): terms in order, then each term's saved
+    /// order with unpositioned classes A to Z after it. See `ClassOrder`.
+    func sortedClasses(includingArchived: Bool) -> [ClassEnrollment] {
+        ClassOrder.sorted(classes.filter { includingArchived || !$0.archived }, terms: terms)
     }
 
     func visibleClassGroups(includingArchived: Bool) -> [WorkspaceClassGroup] {
