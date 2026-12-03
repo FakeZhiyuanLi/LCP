@@ -62,8 +62,11 @@ struct ClassPlannerView: View {
         }
         .task(id: ObjectIdentifier(session)) { await refreshProfiles() }
         .onAppear { refreshCoursework() }
-        .onChange(of: activeClassIDs) { _, _ in refreshCoursework() }
-        .onChange(of: model.state.revision) { _, _ in refreshCoursework() }
+        // Coursework doesn't depend on class order: a reorder, or the save of one, doesn't re-rank it (build 127).
+        .onChange(of: Set(activeClassIDs)) { _, _ in refreshCoursework() }
+        .onChange(of: model.state.revision) { old, new in
+            if !model.isClassOrderSave(from: old, to: new) { refreshCoursework() }
+        }
         .task(id: session.objective) {
             do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
             refreshCoursework()

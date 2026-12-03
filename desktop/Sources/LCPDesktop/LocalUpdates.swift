@@ -297,6 +297,15 @@ struct SidebarVersionFooter: View {
     @ObservedObject var updates: LocalUpdateMonitor
     let appVersion: AppVersionInfo
 
+    /// The running build's details don't change, so they're formatted once, not on every update (build 127).
+    @MainActor private static var tooltips: [String: String] = [:]
+    @MainActor static func tooltip(for version: AppVersionInfo) -> String {
+        if let cached = tooltips[version.label] { return cached }
+        let text = version.tooltip()
+        tooltips[version.label] = text
+        return text
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             if let ready = updates.ready {
@@ -324,7 +333,7 @@ struct SidebarVersionFooter: View {
                 .foregroundStyle(WorkspacePalette.muted)
                 .lineLimit(1).truncationMode(.middle)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .help(appVersion.tooltip())
+                .help(Self.tooltip(for: appVersion))
                 .accessibilityLabel(appVersion.accessibilityLabel)
                 .accessibilityIdentifier("workspace-version")
         }

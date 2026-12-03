@@ -361,11 +361,19 @@ private struct WorkspaceSidebar: View {
     /// still needs the ID. `performDrop` clears it, and the next `onDrag` replaces it. A stale ID
     /// after a cancelled drag is harmless: the drop delegate also requires the app-internal class-row
     /// type, which only LCP's own `onDrag` provides, and `onDrag` sets the ID before that drag starts.
+    ///
+    /// Build 127: on macOS 26 and later the session's real end is reported (`ClassRowDragSource`),
+    /// so this polling runs only on earlier systems.
     private func watchForDragEnd() {
+        guard !ClassRowDragSource.reportsSessionEnd else { return }
+        let model = model
         let timer = Timer(timeInterval: 0.15, repeats: true) { timer in
             guard NSEvent.pressedMouseButtons & 1 == 0 else { return }
             timer.invalidate()
-            Task { @MainActor in dropGap = nil }
+            Task { @MainActor in
+                ClassDragLog.log(.mouseUp, ms: model.classDragStartedAt.map(ClassDragLog.ms(since:)))
+                dropGap = nil
+            }
         }
         RunLoop.main.add(timer, forMode: .common)
     }
@@ -377,6 +385,7 @@ private struct WorkspaceSidebar: View {
             .contextMenu { ClassMenuItems(model: model, enrollment: course, includeOpen: true) }
             .onDrag {
                 draggingClassID = course.id
+                model.classDragStarted()
                 watchForDragEnd()
                 let provider = NSItemProvider()
                 // App-internal and this-process only: Finder, other apps and LCP's file and text
@@ -391,6 +400,10 @@ private struct WorkspaceSidebar: View {
                     .padding(.horizontal, 10).padding(.vertical, 6)
                     .background(WorkspacePalette.surface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
+            .modifier(ClassRowDragSource { operation in
+                dropGap = nil
+                model.classDragSessionEnded(operation)
+            })
             .background {
                 if model.recordsPreviewRowFrames {
                     GeometryReader { proxy in

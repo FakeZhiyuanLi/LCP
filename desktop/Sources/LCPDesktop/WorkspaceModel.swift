@@ -135,6 +135,24 @@ final class WorkspaceModel: ObservableObject {
     /// Reorders shown in the sidebar and waiting to save, oldest first (build 125).
     var pendingClassOrders: [PendingClassOrder] = []
     var classOrderSaveTask: Task<Void, Never>?
+    /// A save is scheduled and hasn't started, so later reorders join it (build 127).
+    var classOrderSaveQueued = false
+    /// Class order saves made (tests and the demo timing check).
+    var classOrderSaveCount = 0
+    /// A dropped order waiting for the drag session to end (build 127).
+    var queuedClassDrop: QueuedClassDrop?
+    /// When the current class drag began, for the drag log.
+    var classDragStartedAt: CFTimeInterval?
+    /// How long the last order change took to draw: from the change to the end of that run-loop turn.
+    var lastOrderRenderMilliseconds: Double?
+    /// The main thread's CPU time over the same span.
+    var lastOrderRenderCPUMilliseconds: Double?
+    /// How long the last class order save took on the main actor.
+    var lastOrderSaveMilliseconds: Double?
+    /// The revisions before and after the last class order save, when it saved order only.
+    var lastClassOrderSaveRevisions: (before: UInt64, after: UInt64)?
+    /// `allowsSyntheticDiagnostics` for the open library.
+    private var syntheticDiagnosticsCache: (root: URL, allowed: Bool)?
     /// Tests only: makes the next class order save fail.
     var classOrderSaveFault: (() throws -> Void)?
     /// Synthetic previews only (`--preview-context-menu`): sidebar class row frames in window points.
@@ -621,6 +639,14 @@ final class WorkspaceModel: ObservableObject {
     var allowsSyntheticDiagnostics: Bool {
         let arguments = ProcessInfo.processInfo.arguments
         guard arguments.contains("--profile-root"), arguments.contains("--demo") || arguments.contains("--synthetic-fixture") else { return false }
+        // Resolving the paths touches the disk; views ask on every update (build 127).
+        if let cached = syntheticDiagnosticsCache, cached.root == rootURL { return cached.allowed }
+        let allowed = Self.isTemporaryLibrary(rootURL)
+        syntheticDiagnosticsCache = (rootURL, allowed)
+        return allowed
+    }
+
+    private static func isTemporaryLibrary(_ rootURL: URL) -> Bool {
         let path = rootURL.resolvingSymlinksInPath().standardizedFileURL.path
         let allowedRoots = [URL(fileURLWithPath: "/tmp", isDirectory: true), URL(fileURLWithPath: "/private/tmp", isDirectory: true), FileManager.default.temporaryDirectory]
             .map { $0.resolvingSymlinksInPath().standardizedFileURL.path }

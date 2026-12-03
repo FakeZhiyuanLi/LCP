@@ -9,15 +9,16 @@ import ScreenCaptureKit
 
 @main
 struct LCPDesktopApp: App {
-    @StateObject private var workspace: WorkspaceModel
+    /// Held, not observed (build 127): the scenes don't depend on the library, so a change such as a
+    /// class reorder doesn't rebuild every scene and the menu bar item. The windows, the commands
+    /// that change state and the menu bar label observe what they show themselves.
+    @State private var workspace: WorkspaceModel
     @NSApplicationDelegateAdaptor(DesktopAppDelegate.self) private var appDelegate
-    @ObservedObject private var localUpdates = LocalUpdateMonitor.shared
-    @ObservedObject private var appUpdates = AppUpdater.shared
 
     init() {
         syntheticLifecycle("app-init")
         let model = WorkspaceModel()
-        _workspace = StateObject(wrappedValue: model)
+        _workspace = State(initialValue: model)
         DesktopAppDelegate.launchWorkspace = model
         syntheticLifecycle("model-initialized")
     }
@@ -44,59 +45,97 @@ struct LCPDesktopApp: App {
         }
         .defaultSize(width: 1260, height: 820)
         .commands {
-            CommandGroup(after: .appInfo) {
-                Button("Restart to Update…") { workspace.restartToUpdate() }
-                    .disabled(localUpdates.ready == nil || workspace.holdsCaptureLease)
-                Button("Check for Updates…") { appUpdates.checkNow(recording: workspace.holdsCaptureLease) }
-                    .disabled(!appUpdates.canCheckNow(recording: workspace.holdsCaptureLease))
-            }
-            CommandGroup(after: .newItem) {
-                Button("New Class…", systemImage: "plus") { workspace.inWorkspace("New Class") { workspace.presentedEditor = .newClass } }
-                    .keyboardShortcut("n", modifiers: [.command, .shift])
-                Button("New Term…", systemImage: "calendar.badge.plus") { workspace.inWorkspace("New Term") { workspace.presentedEditor = .newTerm } }
-                Button("New Note…", systemImage: "square.and.pencil") {
-                    workspace.inWorkspace("New Note") { if let classID = workspace.selectedClassID { workspace.newNote(for: classID) } }
-                }
-                    .keyboardShortcut("j", modifiers: .command)
-                    .disabled(workspace.selectedClassID == nil)
-                Button("Import Material…", systemImage: "square.and.arrow.down") { workspace.importMaterials() }
-                    .keyboardShortcut("i", modifiers: .command)
-                    .disabled(workspace.selectedClassID == nil)
-            }
-            CommandGroup(after: .sidebar) {
-                Divider()
-                // Former items merged: Class Library → Home, University Chat and Chat History → Chat,
-                // Study Planner → Planner, Agent Connections and Review Proposals → Connections.
-                ForEach(WorkspaceViewMenuItem.allCases, id: \.self) { item in
-                    Button(item.title, systemImage: item.symbol) { workspace.openViewMenuItem(item) }
-                }
-                if let course = workspace.selectedClass {
-                    Divider()
-                    Button("Class Planner", systemImage: "sparkles") { workspace.openPlanner(for: course.id) }
-                    Button("Move Class Up", systemImage: "arrow.up") { workspace.moveClass(course.id, by: -1) }
-                        .keyboardShortcut(.upArrow, modifiers: [.command, .option])
-                        .disabled(!workspace.canMoveClass(course.id, by: -1))
-                    Button("Move Class Down", systemImage: "arrow.down") { workspace.moveClass(course.id, by: 1) }
-                        .keyboardShortcut(.downArrow, modifiers: [.command, .option])
-                        .disabled(!workspace.canMoveClass(course.id, by: 1))
-                }
-            }
-            CommandGroup(after: .saveItem) {
-                Button("Back Up Library…") { workspace.exportBackup() }
-                Button("Export Class Context…") { workspace.exportContextBundle() }
-                    .disabled(workspace.selectedClassID == nil)
-            }
+            CommandGroup(after: .appInfo) { WorkspaceUpdateCommands(model: workspace) }
+            CommandGroup(after: .newItem) { WorkspaceNewItemCommands(model: workspace) }
+            CommandGroup(after: .sidebar) { WorkspaceViewCommands(model: workspace) }
+            CommandGroup(after: .saveItem) { WorkspaceSaveCommands(model: workspace) }
         }
         Settings { DesktopSettingsView(model: workspace).disclosureGroupStyle(.rowToggle).preferredColorScheme(workspace.previewColorScheme) }
         MenuBarExtra {
             DesktopMenuBarView(model: workspace)
         } label: {
-            let icon = workspace.captureIsRecording
-                ? Image(systemName: "record.circle.fill")
-                : Image(nsImage: LCPMenuBarIcon.image)
-            icon.renderingMode(.template)
-                .accessibilityLabel(workspace.captureIsRecording ? "LCP Desktop, recording" : "LCP Desktop")
+            MenuBarStatusLabel(model: workspace)
         }
+    }
+}
+
+// MARK: Commands (build 127: views that observe the model, so the App's scenes don't)
+
+struct WorkspaceUpdateCommands: View {
+    @ObservedObject var model: WorkspaceModel
+    @ObservedObject private var localUpdates = LocalUpdateMonitor.shared
+    @ObservedObject private var appUpdates = AppUpdater.shared
+
+    var body: some View {
+        Button("Restart to Update…") { model.restartToUpdate() }
+            .disabled(localUpdates.ready == nil || model.holdsCaptureLease)
+        Button("Check for Updates…") { appUpdates.checkNow(recording: model.holdsCaptureLease) }
+            .disabled(!appUpdates.canCheckNow(recording: model.holdsCaptureLease))
+    }
+}
+
+struct WorkspaceNewItemCommands: View {
+    @ObservedObject var model: WorkspaceModel
+
+    var body: some View {
+        Button("New Class…", systemImage: "plus") { model.inWorkspace("New Class") { model.presentedEditor = .newClass } }
+            .keyboardShortcut("n", modifiers: [.command, .shift])
+        Button("New Term…", systemImage: "calendar.badge.plus") { model.inWorkspace("New Term") { model.presentedEditor = .newTerm } }
+        Button("New Note…", systemImage: "square.and.pencil") {
+            model.inWorkspace("New Note") { if let classID = model.selectedClassID { model.newNote(for: classID) } }
+        }
+            .keyboardShortcut("j", modifiers: .command)
+            .disabled(model.selectedClassID == nil)
+        Button("Import Material…", systemImage: "square.and.arrow.down") { model.importMaterials() }
+            .keyboardShortcut("i", modifiers: .command)
+            .disabled(model.selectedClassID == nil)
+    }
+}
+
+struct WorkspaceViewCommands: View {
+    @ObservedObject var model: WorkspaceModel
+
+    var body: some View {
+        Divider()
+        // Former items merged: Class Library → Home, University Chat and Chat History → Chat,
+        // Study Planner → Planner, Agent Connections and Review Proposals → Connections.
+        ForEach(WorkspaceViewMenuItem.allCases, id: \.self) { item in
+            Button(item.title, systemImage: item.symbol) { model.openViewMenuItem(item) }
+        }
+        if let course = model.selectedClass {
+            Divider()
+            Button("Class Planner", systemImage: "sparkles") { model.openPlanner(for: course.id) }
+            Button("Move Class Up", systemImage: "arrow.up") { model.moveClass(course.id, by: -1) }
+                .keyboardShortcut(.upArrow, modifiers: [.command, .option])
+                .disabled(!model.canMoveClass(course.id, by: -1))
+            Button("Move Class Down", systemImage: "arrow.down") { model.moveClass(course.id, by: 1) }
+                .keyboardShortcut(.downArrow, modifiers: [.command, .option])
+                .disabled(!model.canMoveClass(course.id, by: 1))
+        }
+    }
+}
+
+struct WorkspaceSaveCommands: View {
+    @ObservedObject var model: WorkspaceModel
+
+    var body: some View {
+        Button("Back Up Library…") { model.exportBackup() }
+        Button("Export Class Context…") { model.exportContextBundle() }
+            .disabled(model.selectedClassID == nil)
+    }
+}
+
+/// The menu bar item's icon: the LCP mark, or a record symbol while recording. It follows only
+/// the recording state, so other changes don't redraw the menu bar item.
+struct MenuBarStatusLabel: View {
+    let model: WorkspaceModel
+    @State private var recording = false
+
+    var body: some View {
+        let icon = recording ? Image(systemName: "record.circle.fill") : Image(nsImage: LCPMenuBarIcon.image)
+        icon.renderingMode(.template)
+            .accessibilityLabel(recording ? "LCP Desktop, recording" : "LCP Desktop")
+            .onReceive(model.$captureIsRecording.removeDuplicates()) { recording = $0 }
     }
 }
 
@@ -516,6 +555,17 @@ extension WorkspaceModel {
             settingsTab = tab
             showSettingsWindow()
         }
+        // `--preview-materials N`: N more fictional materials in the first demo class (build 127).
+        if let countIndex = arguments.firstIndex(of: "--preview-materials"), arguments.indices.contains(countIndex + 1),
+           let count = Int(arguments[countIndex + 1]), let course = classes.first {
+            seedSyntheticMaterials(count, for: course)
+        }
+        // `--preview-reorder-timing N`: N fictional drops, timed (build 127).
+        if let roundsIndex = arguments.firstIndex(of: "--preview-reorder-timing"), arguments.indices.contains(roundsIndex + 1),
+           let rounds = Int(arguments[roundsIndex + 1]) {
+            let page = arguments[index + 1]
+            Task { @MainActor in await runSyntheticReorderTiming(rounds: rounds, page: page) }
+        }
         switch arguments[index + 1] {
         case "home":
             showHome()
@@ -651,6 +701,57 @@ extension WorkspaceModel {
         default:
             break
         }
+    }
+
+    /// Synthetic previews only: `count` short fictional handouts in one demo class.
+    func seedSyntheticMaterials(_ count: Int, for course: ClassEnrollment) {
+        guard allowsSyntheticDiagnostics, let repository, count > 0 else { return }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("LCP-Demo-Many-" + UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        performSave {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let service = MaterialService(repository: repository)
+            for index in 1...count {
+                let file = folder.appendingPathComponent(String(format: "Fictional-Handout-%03d.md", index))
+                try Data("# Fictional handout \(index)\n\nSample notes on topic \(index) for a fictional class.".utf8).write(to: file)
+                _ = try service.importMaterial(from: file, classID: course.id)
+            }
+        }
+    }
+
+    /// Synthetic previews only (`--preview-reorder-timing N`): N fictional drops in the demo's first
+    /// term, through the same path as a real drop (recorded, then shown after the session ends),
+    /// printing how long each order change took to draw and to save.
+    func runSyntheticReorderTiming(rounds: Int, page: String) async {
+        guard allowsSyntheticDiagnostics, let term = state.terms.first else { return }
+        try? await Task.sleep(for: .seconds(2.5))
+        var renders: [Double] = [], cpu: [Double] = [], saves: [Double] = []
+        for round in 0..<rounds {
+            let rows = activeClasses.filter { $0.termID == term.id && !isTermCollapsed(term.id) }
+            guard rows.count > 2 else { break }
+            let (id, gap) = round % 2 == 0 ? (rows[rows.count - 1].id, 0) : (rows[0].id, rows.count)
+            lastOrderRenderMilliseconds = nil
+            lastOrderSaveMilliseconds = nil
+            guard queueClassDrop(id, toGap: gap, termID: term.id) else { continue }
+            classDragSessionEnded(.move)
+            while lastOrderRenderMilliseconds == nil || lastOrderSaveMilliseconds == nil {
+                try? await Task.sleep(for: .milliseconds(5))
+            }
+            renders.append(lastOrderRenderMilliseconds ?? 0)
+            cpu.append(lastOrderRenderCPUMilliseconds ?? 0)
+            saves.append(lastOrderSaveMilliseconds ?? 0)
+            try? await Task.sleep(for: .milliseconds(200))
+        }
+        func summary(_ values: [Double]) -> String {
+            guard !values.isEmpty else { return "none" }
+            let sorted = values.sorted()
+            return String(format: "median %.1f ms (min %.1f, max %.1f)", sorted[sorted.count / 2], sorted[0], sorted[sorted.count - 1])
+        }
+        let materials = state.materials.filter { $0.classID == selectedClassID }.count
+        FileHandle.standardOutput.write(Data(("LCP reorder timing: page \(page), \(materials) materials on the open class, \(renders.count) drops\n" +
+            "LCP reorder timing: order change drawn: \(summary(renders))\n" +
+            "LCP reorder timing: main thread cpu for it: \(summary(cpu))\n" +
+            "LCP reorder timing: save on the main actor: \(summary(saves))\n").utf8))
     }
 
     /// Synthetic previews only (`--demo` in a temporary library): fictional coursework, a fictional

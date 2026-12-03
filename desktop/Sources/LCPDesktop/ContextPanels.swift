@@ -28,7 +28,6 @@ struct MaterialLibraryView: View {
     let classID: UUID
     @Binding var expandedMaterial: UUID?
     @State private var courseworkReview: CourseworkImportReview?
-    @State private var hoveredMaterial: UUID?
 
     static func readLabel(for title: String) -> String { "Read \(title)" }
 
@@ -67,8 +66,16 @@ struct MaterialLibraryView: View {
             } else {
                 List {
                     ForEach(Array(matches.enumerated()), id: \.element.id) { index, material in
-                        materialRow(material, current: material.currentRevisionID.flatMap { revisions[$0] },
-                                    showsDivider: index < matches.count - 1)
+                        let expanded = expandedMaterial == material.id
+                        MaterialLibraryRow(
+                            model: model, classID: classID, material: material,
+                            current: material.currentRevisionID.flatMap { revisions[$0] },
+                            history: expanded ? model.state.materialRevisions.filter { $0.materialID == material.id }.sorted { $0.sequence > $1.sequence } : [],
+                            isExpanded: expanded, showsDivider: index < matches.count - 1,
+                            actions: MaterialLibraryRow.Actions(
+                                toggleHistory: { expandedMaterial = expandedMaterial == material.id ? nil : material.id },
+                                reviewCoursework: reviewCoursework, revise: revise, relink: relink))
+                            .equatable()
                             .listRowSeparator(.hidden)
                             .listRowBackground(Color.clear)
                             .listRowInsets(EdgeInsets())
@@ -129,13 +136,61 @@ struct MaterialLibraryView: View {
         }
     }
 
-    private func materialRow(_ material: SourceMaterial, current: MaterialRevision?, showsDivider: Bool) -> some View {
+    private func reviewCoursework(_ materialID: UUID) {
+        guard let repository = model.repository else { return }
+        do { courseworkReview = try CourseworkService(repository: repository).reviewCanvasMaterial(materialID) }
+        catch { model.errorMessage = error.localizedDescription }
+    }
+    static func citation(classID: UUID, _ material: SourceMaterial, _ revision: MaterialRevision) -> SourceCitation {
+        SourceCitation(classID: classID, sourceKind: "material", sourceID: material.id, revisionID: revision.id, payloadSHA256: revision.text?.sha256 ?? revision.original.sha256, label: "\(material.title) · revision \(revision.sequence)")
+    }
+    private func revise(_ material: SourceMaterial) {
+        guard let repository = model.repository else { return }; let panel = NSOpenPanel(); panel.title = "Add Revised Material"; panel.canChooseDirectories = false
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        model.performSave { _ = try MaterialService(repository: repository).reviseMaterial(materialID: material.id, from: url) }
+    }
+    private func relink(_ revision: MaterialRevision) {
+        guard let repository = model.repository else { return }; let panel = NSOpenPanel(); panel.title = "Relink Exact Original"; panel.message = "The selected file must match this revision's original digest. A changed document belongs in a new revision."; panel.canChooseDirectories = false
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        model.perform { try MaterialService(repository: repository).relinkOriginal(revisionID: revision.id, from: url) }
+    }
+}
+
+/// One material in the Materials list (build 127). Equatable on its data, so a change elsewhere in
+/// the library (a class reorder, say) doesn't rebuild every row. It holds the model only for
+/// actions and doesn't observe it.
+struct MaterialLibraryRow: View, Equatable {
+    struct Actions {
+        let toggleHistory: () -> Void
+        let reviewCoursework: (UUID) -> Void
+        let revise: (SourceMaterial) -> Void
+        let relink: (MaterialRevision) -> Void
+    }
+
+    let model: WorkspaceModel
+    let classID: UUID
+    let material: SourceMaterial
+    let current: MaterialRevision?
+    /// The material's revisions, newest first, while its history is shown; otherwise empty.
+    let history: [MaterialRevision]
+    let isExpanded: Bool
+    let showsDivider: Bool
+    let actions: Actions
+    @State private var hovered = false
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.classID == rhs.classID && lhs.material == rhs.material && lhs.current == rhs.current
+            && lhs.history == rhs.history && lhs.isExpanded == rhs.isExpanded && lhs.showsDivider == rhs.showsDivider
+            && lhs.model === rhs.model
+    }
+
+    var body: some View {
         let isWebLink = material.kind == MaterialService.webLinkKind
-        return VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 13) {
                 // Clicking the row reads the current revision (formerly the Read button).
                 Button {
-                    if let current { model.presentedCitation = citation(material, current) }
+                    if let current { model.presentedCitation = MaterialLibraryView.citation(classID: classID, material, current) }
                 } label: {
                     HStack(spacing: 13) {
                         Image(systemName: isWebLink ? "link" : "doc.text")
@@ -146,7 +201,7 @@ struct MaterialLibraryView: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(material.title)
                                 .font(.system(.body, weight: .semibold))
-                                .foregroundStyle(hoveredMaterial == material.id && current != nil ? WorkspacePalette.accent : WorkspacePalette.ink)
+                                .foregroundStyle(hovered && current != nil ? WorkspacePalette.accent : WorkspacePalette.ink)
                                 .lineLimit(2)
                             Text(sourceDetails(material, revision: current))
                                 .font(.caption)
@@ -159,10 +214,10 @@ struct MaterialLibraryView: View {
                 .buttonStyle(.plain)
                 .disabled(current == nil)
                 .onHover { inside in
-                    if inside { hoveredMaterial = material.id } else if hoveredMaterial == material.id { hoveredMaterial = nil }
+                    hovered = inside
                 }
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(Self.readLabel(for: material.title))
+                .accessibilityLabel(MaterialLibraryView.readLabel(for: material.title))
                 .accessibilityValue(sourceDetails(material, revision: current))
                 .accessibilityAddTraits(.isButton)
                 .help(current.map { "Read \(material.title), revision \($0.sequence)" } ?? "No readable revision")
@@ -175,7 +230,7 @@ struct MaterialLibraryView: View {
                                 .accessibilityLabel("Open original of \(material.title), revision \(current.sequence)")
                         }
                         if current.courseworkContext != nil {
-                            Button("Review Coursework…") { reviewCoursework(material.id) }
+                            Button("Review Coursework…") { actions.reviewCoursework(material.id) }
                         }
                         Divider()
                     }
@@ -186,17 +241,15 @@ struct MaterialLibraryView: View {
                     } else if MaterialService.isUniversityMaterial(material) {
                         Button("Reimport from University Services…") { model.presentedEditor = .universityServices(classID: classID) }
                     } else {
-                        Button("Add Revised File…") { revise(material) }
+                        Button("Add Revised File…") { actions.revise(material) }
                             .accessibilityLabel("Add revised file for \(material.title)")
                     }
-                    Button(expandedMaterial == material.id ? "Hide Revision History" : "Show Revision History") {
-                        expandedMaterial = expandedMaterial == material.id ? nil : material.id
-                    }
+                    Button(isExpanded ? "Hide Revision History" : "Show Revision History") { actions.toggleHistory() }
                 }
             }
-            if expandedMaterial == material.id {
+            if isExpanded {
                 Divider()
-                ForEach(model.state.materialRevisions.filter { $0.materialID == material.id }.sorted { $0.sequence > $1.sequence }) { revision in
+                ForEach(history) { revision in
                     ViewThatFits(in: .horizontal) {
                         HStack { revisionLabel(revision); Spacer(); revisionActions(material, revision) }
                         VStack(alignment: .leading, spacing: 6) { revisionLabel(revision); revisionActions(material, revision) }
@@ -238,37 +291,20 @@ struct MaterialLibraryView: View {
 
     private func revisionActions(_ material: SourceMaterial, _ revision: MaterialRevision) -> some View {
         HStack {
-            Button("Read Exact Revision") { model.presentedCitation = citation(material, revision) }
+            Button("Read Exact Revision") { model.presentedCitation = MaterialLibraryView.citation(classID: classID, material, revision) }
                 .accessibilityLabel("Read \(material.title), exact revision \(revision.sequence), digest \(revision.original.sha256.prefix(12))")
             if material.kind != MaterialService.webLinkKind {
-                Button("Relink Original…") { relink(revision) }
+                Button("Relink Original…") { actions.relink(revision) }
                     .accessibilityLabel("Relink original of \(material.title), revision \(revision.sequence)")
             }
         }
         .controlSize(.small)
     }
-    private func reviewCoursework(_ materialID: UUID) {
-        guard let repository = model.repository else { return }
-        do { courseworkReview = try CourseworkService(repository: repository).reviewCanvasMaterial(materialID) }
-        catch { model.errorMessage = error.localizedDescription }
-    }
-    private func citation(_ material: SourceMaterial, _ revision: MaterialRevision) -> SourceCitation {
-        SourceCitation(classID: classID, sourceKind: "material", sourceID: material.id, revisionID: revision.id, payloadSHA256: revision.text?.sha256 ?? revision.original.sha256, label: "\(material.title) · revision \(revision.sequence)")
-    }
-    private func revise(_ material: SourceMaterial) {
-        guard let repository = model.repository else { return }; let panel = NSOpenPanel(); panel.title = "Add Revised Material"; panel.canChooseDirectories = false
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        model.performSave { _ = try MaterialService(repository: repository).reviseMaterial(materialID: material.id, from: url) }
-    }
-    private func relink(_ revision: MaterialRevision) {
-        guard let repository = model.repository else { return }; let panel = NSOpenPanel(); panel.title = "Relink Exact Original"; panel.message = "The selected file must match this revision's original digest. A changed document belongs in a new revision."; panel.canChooseDirectories = false
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        model.perform { try MaterialService(repository: repository).relinkOriginal(revisionID: revision.id, from: url) }
-    }
 }
 
 struct OpenWebsiteButton: View {
-    @ObservedObject var model: WorkspaceModel
+    /// Used for the action only, so a library change doesn't rebuild the button.
+    let model: WorkspaceModel
     let revision: MaterialRevision
     let title: String
     @Environment(\.openURL) private var openURL

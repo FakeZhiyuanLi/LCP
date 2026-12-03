@@ -10,43 +10,125 @@ extension WorkspaceModel {
     /// Classes shown in a term's list: archived ones only with Show Archived.
     func isListed(_ course: ClassEnrollment) -> Bool { showArchived || !course.archived }
 
-    /// Shows a new order at once, then saves it after the next frame (build 125). Saves run one at a
-    /// time in order, so the last reorder wins. A failed save puts the saved order back and shows
-    /// the error, as `mutate` does.
-    private func reorder(_ positions: [UUID: Int?], termID: UUID?) {
+    /// Shows a new order at once and saves it after SwiftUI has drawn it (builds 125 and 127).
+    /// Reorders made before the save starts are saved together, in order, so the last one wins.
+    /// A failed save puts the saved order back and shows the error, as `mutate` does.
+    private func reorder(_ positions: [UUID: Int?], termID: UUID?, trigger: ClassDragLog.Trigger? = nil) {
         let order = PendingClassOrder(termID: termID, positions: positions)
         pendingClassOrders.append(order)
+        let start = ClassDragLog.now(), cpuStart = ClassDragLog.threadCPU()
         state = order.applied(to: state)
+        ClassDragLog.log(.orderApplied, ms: ClassDragLog.ms(since: start), count: pendingClassOrders.count, trigger: trigger)
+        RenderTick.afterCommit { [weak self] in
+            let elapsed = ClassDragLog.ms(since: start), cpu = ClassDragLog.threadCPU() - cpuStart
+            self?.lastOrderRenderMilliseconds = elapsed
+            self?.lastOrderRenderCPUMilliseconds = cpu
+            ClassDragLog.log(.orderRendered, ms: elapsed, cpuMs: cpu)
+        }
+        scheduleClassOrderSave()
+    }
+
+    /// One save for every reorder waiting, started only after the new order has been drawn.
+    private func scheduleClassOrderSave() {
+        guard !classOrderSaveQueued else { return }
+        classOrderSaveQueued = true
         let previous = classOrderSaveTask
         classOrderSaveTask = Task { @MainActor [weak self] in
             await previous?.value
-            // Let SwiftUI draw the new order before any save work runs on the main actor.
+            // Let SwiftUI draw the new order, plus one frame, before any save work on the main actor.
+            await RenderTick.afterCommit()
             try? await Task.sleep(for: .milliseconds(16))
-            self?.saveClassOrder(order)
+            self?.saveClassOrders()
         }
     }
 
-    private func saveClassOrder(_ order: PendingClassOrder) {
-        // Already saved by `flushPendingClassOrders` (on quit).
-        guard pendingClassOrders.contains(where: { $0.id == order.id }) else { return }
-        defer { pendingClassOrders.removeAll { $0.id == order.id } }
-        guard let repository else { return }
+    private func saveClassOrders() {
+        classOrderSaveQueued = false
+        // Already saved by `flushPendingClassOrders` (on quit) when empty.
+        let orders = pendingClassOrders
+        guard !orders.isEmpty, let repository else { return }
+        let saved = Set(orders.map(\.id))
+        let start = ClassDragLog.now()
+        ClassDragLog.log(.saveStarted, count: orders.count)
         do {
             try classOrderSaveFault?()
-            try repository.update { state in state = order.applied(to: state) }
-            pendingClassOrders.removeAll { $0.id == order.id }
+            let before = repository.state.revision
+            try repository.update { state in state = orders.reduce(state) { $1.applied(to: $0) } }
+            // Only when nothing else was saved in between (`update` reads storage first).
+            lastClassOrderSaveRevisions = repository.state.revision == before + 1 ? (before, repository.state.revision) : nil
+            pendingClassOrders.removeAll { saved.contains($0.id) }
+            classOrderSaveCount += 1
             adoptRepositoryState()
+            lastOrderSaveMilliseconds = ClassDragLog.ms(since: start)
+            ClassDragLog.log(.saveFinished, ms: lastOrderSaveMilliseconds, count: orders.count)
         } catch {
-            pendingClassOrders.removeAll { $0.id == order.id }
+            pendingClassOrders.removeAll { saved.contains($0.id) }
             adoptRepositoryState()
             errorMessage = error.localizedDescription
+            ClassDragLog.log(.saveFailed, ms: ClassDragLog.ms(since: start), count: orders.count)
         }
     }
 
-    /// Saves every reorder still waiting, now and in order. Called when LCP is about to quit or
-    /// relaunch (⌘Q, Install and Relaunch), so a reorder made just before isn't lost.
+    /// Saves every reorder still waiting, now and in order, including a dropped order not yet shown.
+    /// Called when LCP is about to quit or relaunch (⌘Q, Install and Relaunch), so a reorder made
+    /// just before isn't lost.
     func flushPendingClassOrders() {
-        for order in pendingClassOrders { saveClassOrder(order) }
+        applyQueuedClassDrop(trigger: .quit)
+        saveClassOrders()
+    }
+
+    // MARK: Drops (build 127)
+
+    /// Records a class dropped into a gap, to show and save once the drag session has ended and
+    /// AppKit has removed the drag image. Nothing changes now: `performDrop` only validates and
+    /// records. Refused (false) for another term, a gap beside the class, or an out-of-range gap.
+    @discardableResult
+    func queueClassDrop(_ id: UUID, toGap gap: Int, termID: UUID?) -> Bool {
+        guard let positions = ClassOrder.positions(moving: id, toGap: gap, termID: termID, in: state.classes, visible: isListed) else { return false }
+        // A drop still waiting (a very quick second drag) is shown first, so drops apply in order.
+        applyQueuedClassDrop(trigger: .fallback)
+        let drop = QueuedClassDrop(termID: termID, positions: positions)
+        queuedClassDrop = drop
+        // If the session's end never arrives (or isn't reported before macOS 26), show it anyway.
+        let fallback = ClassRowDragSource.reportsSessionEnd ? Self.classDropFallbackAfterEnd : Self.classDropFallback
+        DispatchQueue.main.asyncAfter(deadline: .now() + fallback) { [weak self] in
+            MainActor.assumeIsolated { self?.applyQueuedClassDrop(id: drop.id, trigger: .fallback) }
+        }
+        return true
+    }
+
+    /// Whether a revision change is exactly the last class order save, which changed only order.
+    func isClassOrderSave(from old: UInt64, to new: UInt64) -> Bool {
+        guard let revisions = lastClassOrderSaveRevisions else { return false }
+        return revisions.before == old && revisions.after == new
+    }
+
+    /// Before macOS 26 the session's end isn't reported: show the order two frames after the drop.
+    static let classDropFallback: TimeInterval = 0.032
+    /// With the session's end reported, a safety net only.
+    static let classDropFallbackAfterEnd: TimeInterval = 0.25
+
+    /// A class row's drag began (logging only).
+    func classDragStarted() {
+        classDragStartedAt = ClassDragLog.now()
+        ClassDragLog.log(.dragStarted)
+    }
+
+    /// The drag session ended and its image is gone (macOS 26 and later): show a dropped order on
+    /// the next run-loop turn, one frame later.
+    func classDragSessionEnded(_ operation: ClassDragLog.Operation) {
+        ClassDragLog.log(.sessionEnded, ms: classDragStartedAt.map(ClassDragLog.ms(since:)), operation: operation)
+        guard let drop = queuedClassDrop else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.016) { [weak self] in
+            MainActor.assumeIsolated { self?.applyQueuedClassDrop(id: drop.id, trigger: .sessionEnd) }
+        }
+    }
+
+    /// Shows (and schedules the save of) the dropped order waiting, if any — or only the one with `id`.
+    func applyQueuedClassDrop(id: UUID? = nil, trigger: ClassDragLog.Trigger) {
+        guard let drop = queuedClassDrop, id == nil || drop.id == id else { return }
+        queuedClassDrop = nil
+        reorder(drop.positions, termID: drop.termID, trigger: trigger)
     }
 
     /// The saved state with the reorders still waiting to save laid over it.
@@ -154,6 +236,13 @@ extension WorkspaceModel {
 
 /// One reorder: positions for the classes of one term. Applied only to classes still in that term,
 /// so a class moved to another term meanwhile keeps the place it has there.
+/// A drop recorded by `performDrop`, shown after the drag session ends (build 127).
+struct QueuedClassDrop {
+    let id = UUID()
+    let termID: UUID?
+    let positions: [UUID: Int?]
+}
+
 struct PendingClassOrder: Equatable {
     let id = UUID()
     let termID: UUID?
@@ -242,15 +331,24 @@ struct TermRowsDropDelegate: DropDelegate {
 
     func dropUpdated(info: DropInfo) -> DropProposal? {
         update(info)
-        return DropProposal(operation: targetGap(info) == nil ? .forbidden : .move)
+        return DropProposal(operation: targetGap(info) == nil ? .forbidden : ClassRowDragSource.acceptedOperation)
     }
 
     func dropExited(info: DropInfo) { clear() }
 
+    /// The minimum while AppKit ends the drag (build 127): work out the gap, record the move and
+    /// return. The order is shown and saved after the session ends (`queueClassDrop`).
     func performDrop(info: DropInfo) -> Bool {
+        let start = ClassDragLog.now()
+        ClassDragLog.log(.dropEntered, ms: model.classDragStartedAt.map(ClassDragLog.ms(since:)))
         defer { clear(); dragging = nil }
-        guard let gap = targetGap(info), let dragging else { return false }
-        return model.dropClass(dragging, toGap: gap, termID: termID)
+        guard let gap = targetGap(info), let dragging else {
+            ClassDragLog.log(.dropRefused, ms: ClassDragLog.ms(since: start))
+            return false
+        }
+        let accepted = model.queueClassDrop(dragging, toGap: gap, termID: termID)
+        ClassDragLog.log(accepted ? .dropReturned : .dropRefused, ms: ClassDragLog.ms(since: start))
+        return accepted
     }
 
     private func update(_ info: DropInfo) {
