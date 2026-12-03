@@ -25,6 +25,8 @@ public struct PlannerSource: Equatable, Sendable, Identifiable {
     public var dueDate: Date? = nil
     public var dueDateOnly = false
     public var dueTimeZoneID: String? = nil
+    /// The class this source belongs to (build 122), for its colour.
+    public var classID: UUID? = nil
 
     /// Where a coursework row falls in the ranking, in ranked order.
     public enum Group: Int, Sendable, CaseIterable {
@@ -178,7 +180,7 @@ struct PlannerCoursework {
         return PlannerSource(id: id, classLabel: course.shortLabel, title: title, kind: kind, timing: timing.label,
                              progress: statusLabel, citation: citation, excerpt: excerpt, group: group, isPastDue: timing.past,
                              matchesRequest: matchesRequest, dueLabel: dueLabel(at: now), statusNote: statusNote(pastDue: timing.past),
-                             dueDate: timing.date, dueDateOnly: dueDateOnly, dueTimeZoneID: dueZone)
+                             dueDate: timing.date, dueDateOnly: dueDateOnly, dueTimeZoneID: dueZone, classID: course.id)
     }
 
     /// The ranked coursework as list rows, with the group and request match that placed each one.

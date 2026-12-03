@@ -712,9 +712,7 @@ private struct InputContextManifestView: View {
             if manifest.isEmpty {
                 Text("Input context reviewed: no source citations recorded.").font(.caption).foregroundStyle(.secondary)
             } else {
-                DisclosureGroup("Reviewed input context · \(manifest.count) exact source(s)") {
-                    FlowCitationLinks(citations: manifest, open: open)
-                }.font(.caption)
+                SourcesDisclosure(citations: manifest, open: open)
             }
         } else {
             Text("Agent input context unknown. Answer citations do not establish every source the agent used.").font(.caption).foregroundStyle(.secondary)

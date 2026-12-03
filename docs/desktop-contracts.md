@@ -350,6 +350,16 @@ are distinct, validated, pinned dependencies. Immutable activity revisions retai
 their own attribution and input manifest; restoring an older backup validates
 its existing snapshot without backfilling historical metadata.
 
+`ClassEnrollment.color` (build 122) is an optional palette name the student
+chose (`cobalt`, `peach`, `mint`, `plum`, `mustard`, `ink`, `rose`, `teal`).
+It stays within schema v1: libraries and backups without it still decode, and
+earlier app versions ignore the key (an earlier version that rewrites the class
+drops it, and the class returns to its default colour). A nil or unknown value
+uses a computed default that is never written: within each term, in library
+order, a class takes the first palette colour no other class in the term uses,
+so adding a class never changes existing colours. LCP Sync's agent projection
+does not include the colour.
+
 ## Reviewed lecture association corrections
 
 A recording can move between academic classes or become unassigned without

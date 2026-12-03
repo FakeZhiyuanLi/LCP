@@ -181,43 +181,13 @@ struct ClassChatView: View {
     }
 
     private func generationStatus(_ generation: ChatSession.Generation) -> some View {
-        TimelineView(.periodic(from: .now, by: 1)) { timeline in
-            HStack(spacing: 7) {
-                ProgressView()
-                    .controlSize(.small)
-                Text(generation.phase.label)
-                    .font(.caption.weight(.semibold))
-                Text(elapsedLabel(at: timeline.date.timeIntervalSince(generation.startedAt)))
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(WorkspacePalette.muted)
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(WorkspacePalette.tintSurface, in: Capsule())
-            .overlay { Capsule().strokeBorder(WorkspacePalette.line.opacity(0.75)) }
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel("\(generation.phase.label), \(elapsedLabel(at: timeline.date.timeIntervalSince(generation.startedAt)))")
-        }
+        AgentRunStatus(label: generation.phase.label, startedAt: generation.startedAt, style: .capsule)
     }
 
     private var noProvider: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Label("Connect an agent provider", systemImage: "point.3.connected.trianglepath.dotted")
-                .font(.headline)
-            Text("Add a BYOK provider in Agent Connections before starting a chat. The key stays in this library's Mac Keychain.")
-                .foregroundStyle(WorkspacePalette.muted)
-                .fixedSize(horizontal: false, vertical: true)
+        AgentProviderSetupCard(purpose: "start a chat", prominentAdd: true, addProvider: { model.addBYOKProvider() },
+                               openConnections: { model.showConnections(.agents) }) {
             statusRow
-            HStack(spacing: 10) {
-                Button("Add BYOK Provider…", systemImage: "key") {
-                    model.addBYOKProvider()
-                }
-                .buttonStyle(.accentProminent)
-                Button("Open Agent Connections", systemImage: "arrow.right") {
-                    model.showConnections(.agents)
-                }
-                .buttonStyle(.bordered)
-            }
         }
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -404,7 +374,7 @@ struct ClassChatView: View {
             .background(WorkspacePalette.surface, in: RoundedRectangle(cornerRadius: 12))
             .overlay {
                 RoundedRectangle(cornerRadius: 12)
-                    .strokeBorder(composerFocused ? WorkspacePalette.accent : WorkspacePalette.line)
+                    .strokeBorder(composerFocused ? WorkspacePalette.accent : WorkspacePalette.inputBorder)
                     .allowsHitTesting(false)
             }
         }
@@ -488,10 +458,7 @@ struct ClassChatView: View {
             AgentProviderMenu(profiles: profiles, selection: $session.selectedProfileID, addProvider: { model.addBYOKProvider() })
             Spacer(minLength: 8)
             if sending {
-                Button("Stop", systemImage: "stop.fill") { session.stop() }
-                    .buttonStyle(.bordered)
-                    .tint(.orange)
-                    .keyboardShortcut(.escape, modifiers: [])
+                AgentStopButton { session.stop() }
             } else {
                 Button("Send", systemImage: "arrow.up.circle.fill") {
                     if let selectedProfile { session.send(in: model, using: selectedProfile) }
@@ -529,17 +496,7 @@ struct ClassChatView: View {
                 }.controlSize(.small)
             }
         } else if let status = session.status {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Label(status, systemImage: "exclamationmark.circle")
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-                if let errorDetails = session.errorDetails {
-                    Button("Copy Error Details") {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(errorDetails, forType: .string)
-                    }.controlSize(.small)
-                }
-            }
+            AgentErrorRow(message: status, details: session.errorDetails)
         }
     }
 
@@ -763,10 +720,7 @@ private struct ChatMessageBubble: View {
                 }
             }
             if !message.citations.isEmpty {
-                DisclosureGroup("Sources · \(message.citations.count)") {
-                    FlowCitationLinks(citations: message.citations, open: openCitation)
-                }
-                .font(.caption)
+                SourcesDisclosure(citations: message.citations, open: openCitation)
             }
         }
         .padding(14)

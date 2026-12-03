@@ -114,7 +114,8 @@ extension ClassPlannerService {
         for hit in page.results where seen.insert(hit.citation.sourceID).inserted {
             guard let label = byClass[hit.citation.classID] else { continue }
             append(PlannerSource(id: hit.citation.sourceID, classLabel: label, title: hit.title, kind: hit.sourceKind,
-                                 timing: nil, progress: nil, citation: hit.citation, excerpt: hit.excerpt), limit: budget)
+                                 timing: nil, progress: nil, citation: hit.citation, excerpt: hit.excerpt,
+                                 classID: hit.citation.classID), limit: budget)
         }
         return ClassPlannerContext(classIDs: classIDs, classLabels: labels, markdown: markdown,
                                    sourceCitations: sources.compactMap(\.citation), sourceCount: sources.count,

@@ -259,6 +259,7 @@ struct PlanTimeline: Equatable {
 struct PlanStepsView: View {
     let steps: [PlanStep]
     var now = Date()
+    var classColors: [UUID: ClassColor] = [:]
     let open: (SourceCitation) -> Void
 
     var body: some View {
@@ -269,7 +270,8 @@ struct PlanStepsView: View {
             }
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(steps) { step in
-                    PlanStepCard(step: step, isLast: step.id == steps.last?.id, now: now, open: open)
+                    PlanStepCard(step: step, isLast: step.id == steps.last?.id, now: now,
+                                 classColor: step.source.classID.flatMap { classColors[$0] }, open: open)
                 }
             }
         }
@@ -389,6 +391,7 @@ struct PlanStepCard: View {
     let step: PlanStep
     let isLast: Bool
     let now: Date
+    var classColor: ClassColor? = nil
     let open: (SourceCitation) -> Void
 
     static func accessibilityHeader(_ step: PlanStep) -> String {
@@ -416,9 +419,7 @@ struct PlanStepCard: View {
             }
             VStack(alignment: .leading, spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: step.source.classLabel)
-                        .font(.caption)
-                        .foregroundStyle(WorkspacePalette.muted)
+                    ClassBadge(shortLabel: step.source.classLabel, color: classColor)
                         .accessibilityHidden(true)
                     title
                 }

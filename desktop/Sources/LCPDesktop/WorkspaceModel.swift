@@ -1468,6 +1468,13 @@ final class WorkspaceModel: ObservableObject {
             try Data(demoTexts[index].utf8).write(to: file)
             _ = try MaterialService(repository: repository).importMaterial(from: file, classID: enrollment.id)
         }
+        // Three more fictional classes in the same term, so class colours show.
+        let more = [
+            ClassEnrollment(termID: term.id, courseCode: "MATH 120", title: "Linear Algebra", instructor: "Dr. Placeholder"),
+            ClassEnrollment(termID: term.id, courseCode: "BIO 140", title: "Cell Biology", instructor: "Dr. Specimen"),
+            ClassEnrollment(termID: term.id, courseCode: "MUS 30", title: "Music Theory", instructor: "Prof. Example"),
+        ]
+        try repository.update { $0.classes.append(contentsOf: more) }
         try repository.update { state in
             state.activities.append(ActivityEntry(classID: classes[0].id, kind: "study_log", title: "Review collision strategies", body: "Compared chaining and open addressing. Open question: how does clustering affect expected lookup time?"))
             state.coursework.append(CourseworkItem(classID: classes[0].id, title: "Hash Table Practice", kind: "assignment", due: .dateOnly(LocalDate(year: 2026, month: 11, day: 24)), status: "in_progress"))
@@ -1523,6 +1530,8 @@ extension ClassEnrollment {
 
 enum WorkspaceEditor: Hashable, Identifiable {
     case newTerm, editTerm, newClass, newActivity, newCoursework, newAgentGrant, newBYOKProvider
+    /// Synthetic previews only (`--demo`): the class colour swatch sheet.
+    case classPalettePreview
     case editClass(UUID)
     /// New Class… from a term header in the sidebar.
     case newClassInTerm(UUID)

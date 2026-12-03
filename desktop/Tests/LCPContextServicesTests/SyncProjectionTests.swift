@@ -47,6 +47,27 @@ final class SyncProjectionTests: XCTestCase {
         XCTAssertEqual(keys("pinnedPayloads"), ["sha256", "byteCount"])
     }
 
+    /// Build 122: a chosen class colour is backed up; unset colours add no key, and manifests
+    /// from earlier builds (no key) still decode.
+    func testClassColourIsBackedUpOnlyWhenChosen() throws {
+        var state = ContextState()
+        var chosen = ClassEnrollment(courseCode: "FICT 101", title: "Fictional Logic")
+        chosen.color = "teal"
+        let plain = ClassEnrollment(courseCode: "FICT 202", title: "Fictional Literature")
+        state.classes = [chosen, plain]
+        let projection = SyncProjection(state: state)
+        let data = try SyncProjection.encode(projection)
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let classes = try XCTUnwrap(object["classes"] as? [[String: Any]])
+        XCTAssertEqual(classes[0]["color"] as? String, "teal")
+        XCTAssertNil(classes[1]["color"], "No key when unset")
+        XCTAssertEqual(try JSONDecoder().decode(SyncProjection.self, from: data).classes.map(\.color), ["teal", nil])
+        var older = object
+        older["classes"] = classes.map { $0.filter { $0.key != "color" } }
+        let decoded = try JSONDecoder().decode(SyncProjection.self, from: JSONSerialization.data(withJSONObject: older))
+        XCTAssertEqual(decoded.classes.map(\.color), [nil, nil])
+    }
+
     func testPinsOnlyCoverBackedUpTranscriptsAndPurgedRevisionsStayOut() throws {
         let fixture = SentinelFixture()
         let projection = SyncProjection(state: fixture.state)

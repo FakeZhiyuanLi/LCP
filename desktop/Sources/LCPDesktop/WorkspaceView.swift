@@ -99,6 +99,7 @@ struct WorkspaceView: View {
                 }
             case .newAgentGrant: NewAgentGrantView(model: model)
             case .newBYOKProvider: NewBYOKProviderView(model: model)
+            case .classPalettePreview: ClassPaletteSheet(model: model)
             case .newActivity: ActivityEditor(model: model, existing: nil)
             case .newCoursework: CourseworkEditor(model: model, existing: nil)
             case .webLink(let classID, let revisionID):
@@ -150,7 +151,8 @@ private struct WorkspaceSidebar: View {
         receipt: AppVersionInfo.readReceipt(at: Bundle.main.url(forResource: "BuildReceipt", withExtension: "json")))
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        let classColors = model.classColors
+        return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 9) {
                 Image(nsImage: LCPSidebarMark.cachedImage(for: colorScheme))
                     .resizable().interpolation(.high).frame(width: 36, height: 36)
@@ -173,7 +175,8 @@ private struct WorkspaceSidebar: View {
                             termHeader(group)
                             ForEach(group.classes) { course in
                                 row(.classDetail(course.id), title: course.shortLabel,
-                                    subtitle: course.displayLabel == course.title ? nil : course.title, icon: "book.closed")
+                                    subtitle: course.displayLabel == course.title ? nil : course.title, icon: "book.closed",
+                                    iconColor: classColors[course.id])
                                     .contextMenu { ClassMenuItems(model: model, enrollment: course, includeOpen: true) }
                             }
                         }
@@ -286,7 +289,7 @@ private struct WorkspaceSidebar: View {
     }
 
     private func row(_ route: WorkspaceRoute, title: String, subtitle: String? = nil,
-                     icon: String, count: Int = 0, countLabel: String = "pending") -> some View {
+                     icon: String, iconColor: ClassColor? = nil, count: Int = 0, countLabel: String = "pending") -> some View {
         let selected = model.selection == route
         let fill = selected ? WorkspacePalette.tintSurface : (hoveredRoute == route ? WorkspacePalette.tintSurface.opacity(0.5) : .clear)
         let outline = RoundedRectangle(cornerRadius: 8, style: .continuous)
@@ -298,7 +301,7 @@ private struct WorkspaceSidebar: View {
             HStack(spacing: 10) {
                 Image(systemName: icon)
                     .font(.system(size: 14, weight: .medium)).frame(width: 24)
-                    .foregroundStyle(selected ? WorkspacePalette.accent : WorkspacePalette.muted)
+                    .foregroundStyle(iconColor.map(WorkspacePalette.classDot) ?? (selected ? WorkspacePalette.accent : WorkspacePalette.muted))
                 VStack(alignment: .leading, spacing: 3) {
                     Text(title)
                         .font(.system(size: 13, weight: selected || subtitle != nil ? .semibold : .regular))
@@ -366,6 +369,7 @@ struct WelcomeView: View {
         let classes = groups.flatMap(\.classes)
         let classByID = Dictionary(uniqueKeysWithValues: classes.map { ($0.id, $0) })
         let materials = model.state.materials.filter { classByID[$0.classID] != nil }
+        let classColors = model.classColors
         let materialCounts = Dictionary(grouping: materials, by: \.classID).mapValues(\.count)
         let recent = materials.sorted { $0.createdAt > $1.createdAt }.prefix(5)
 
@@ -405,7 +409,7 @@ struct WelcomeView: View {
                                 let columns = Array(repeating: GridItem(.flexible(), spacing: 12), count: min(group.classes.count, columnLimit))
                                 LazyVGrid(columns: columns, alignment: .leading, spacing: 12) {
                                     ForEach(group.classes) { enrollment in
-                                        HomeClassTile(enrollment: enrollment, materialCount: materialCounts[enrollment.id, default: 0]) {
+                                        HomeClassTile(enrollment: enrollment, color: classColors[enrollment.id] ?? .ink, materialCount: materialCounts[enrollment.id, default: 0]) {
                                             model.selection = .classDetail(enrollment.id)
                                         }
                                         .contextMenu { ClassMenuItems(model: model, enrollment: enrollment, includeOpen: true) }
@@ -479,7 +483,7 @@ struct WelcomeView: View {
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(material.title).font(.body.weight(.medium)).lineLimit(2)
-                    Text(enrollment.shortLabel).font(.caption).foregroundStyle(WorkspacePalette.muted)
+                    ClassBadge(enrollment, color: model.classColor(for: enrollment.id))
                 }
                 Spacer(minLength: 8)
                 Text(material.createdAt, format: .dateTime.month(.abbreviated).day().year())
@@ -495,6 +499,7 @@ struct WelcomeView: View {
 
 private struct HomeClassTile: View {
     let enrollment: ClassEnrollment
+    let color: ClassColor
     let materialCount: Int
     let open: () -> Void
     @State private var hovered = false
@@ -517,7 +522,7 @@ private struct HomeClassTile: View {
                     CourseCoverLines().frame(width: 68).clipped()
                 }
                 .frame(height: 56)
-                .background(WorkspacePalette.cover(for: enrollment.shortLabel))
+                .background(WorkspacePalette.classCover(color))
 
                 VStack(alignment: .leading, spacing: 9) {
                     Text(enrollment.title).font(.title3.weight(.semibold)).lineLimit(2, reservesSpace: true)
@@ -692,7 +697,7 @@ struct ClassContextView: View {
         .padding(.vertical, compactCover ? 8 : 13)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background {
-            WorkspacePalette.cover(for: enrollment.shortLabel)
+            WorkspacePalette.classCover(model.classColor(for: enrollment.id) ?? .ink)
                 .overlay { LinearGradient(colors: [.black.opacity(0.46), .clear], startPoint: .leading, endPoint: .trailing) }
                 .overlay(alignment: .trailing) { CourseCoverLines().frame(maxWidth: 270) }
         }

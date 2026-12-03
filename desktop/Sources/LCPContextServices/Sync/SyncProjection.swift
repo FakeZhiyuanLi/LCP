@@ -47,6 +47,8 @@ public struct SyncProjection: Codable, Equatable, Sendable {
         /// Free text the student typed.
         public var sessionDetails: String?
         public var location: String?
+        /// The class colour the student chose (build 122); omitted when unset. Older apps ignore it.
+        public var color: String? = nil
     }
 
     public struct Recording: Codable, Equatable, Sendable {
@@ -93,7 +95,7 @@ public struct SyncProjection: Codable, Equatable, Sendable {
         classes = state.classes.map {
             Class(id: $0.id, termID: $0.termID, courseID: $0.courseID, courseCode: $0.courseCode, title: $0.title,
                   section: $0.section, instructor: $0.instructor, archived: $0.archived, credits: $0.credits,
-                  sessionDetails: $0.sessionDetails, location: $0.location)
+                  sessionDetails: $0.sessionDetails, location: $0.location, color: $0.color)
         }
         let revisions = state.transcriptRevisions.filter { !purged.contains($0.id) }
         let revisionIDs = Set(revisions.map(\.id))

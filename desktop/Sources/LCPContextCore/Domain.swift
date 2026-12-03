@@ -111,6 +111,10 @@ public struct ClassEnrollment: Codable, Equatable, Identifiable, Sendable {
     public var archived: Bool
     public var recordingDestination: RecordingDestination?
     public var driveFolder: ClassDriveFolder?
+    /// The student's chosen class colour (a `ClassColor` raw value). Nil uses the default from
+    /// `ClassColor.assignments`, which is computed, never stored. Optional so classes saved
+    /// before build 122 still decode; older apps ignore the key.
+    public var color: String?
     public var shortLabel: String {
         let code = courseCode.trimmingCharacters(in: .whitespacesAndNewlines)
         return code.isEmpty ? title : code

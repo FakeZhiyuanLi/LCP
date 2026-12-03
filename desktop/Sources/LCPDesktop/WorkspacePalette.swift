@@ -1,5 +1,43 @@
 import AppKit
 import SwiftUI
+import LCPContextCore
+
+/// A colour token in the four appearances: light, dark, and their Increase Contrast versions.
+struct AdaptiveHex: Equatable {
+    let light: Int
+    let dark: Int
+    let highContrastLight: Int
+    let highContrastDark: Int
+
+    init(light: Int, dark: Int, highContrastLight: Int? = nil, highContrastDark: Int? = nil) {
+        self.light = light; self.dark = dark
+        self.highContrastLight = highContrastLight ?? light
+        self.highContrastDark = highContrastDark ?? dark
+    }
+
+    func hex(for appearance: NSAppearance.Name) -> Int {
+        switch appearance {
+        case .accessibilityHighContrastDarkAqua: highContrastDark
+        case .accessibilityHighContrastAqua: highContrastLight
+        case .darkAqua, .vibrantDark, .accessibilityHighContrastVibrantDark: dark
+        default: light
+        }
+    }
+
+    var color: Color { WorkspacePalette.adaptive(self) }
+}
+
+/// One class colour: a dark cover that carries white text (Home cards, the class page header),
+/// and a dot or stripe colour that stands out on the surface and canvas in each appearance.
+struct ClassPaletteEntry: Equatable {
+    let cover: AdaptiveHex
+    let dot: AdaptiveHex
+
+    init(cover: Int, highContrastCover: Int, darkDot: Int, highContrastDarkDot: Int) {
+        self.cover = AdaptiveHex(light: cover, dark: cover, highContrastLight: highContrastCover, highContrastDark: highContrastCover)
+        self.dot = AdaptiveHex(light: cover, dark: darkDot, highContrastLight: highContrastCover, highContrastDark: highContrastDarkDot)
+    }
+}
 
 enum WorkspacePalette {
     /// Cool neutrals that sit quietly under the cobalt accent (the earlier grays leaned green).
@@ -9,20 +47,27 @@ enum WorkspacePalette {
     static let surface = adaptive(surfaceHex.light, surfaceHex.dark)
     static let inkHex = (light: 0x1B1F24, dark: 0xE8EAED)
     static let ink = adaptive(inkHex.light, inkHex.dark)
-    static let muted = adaptive(0x5A626C, 0xA2A9B2)
+    /// Increase Contrast darkens (light) or lightens (dark) muted text, lines, field edges and the accent.
+    static let mutedHex = AdaptiveHex(light: 0x5A626C, dark: 0xA2A9B2, highContrastLight: 0x40464E, highContrastDark: 0xC9CED5)
+    static let muted = adaptive(mutedHex)
     /// LCP's cobalt, from the website (site.css). The app's AccentColor asset (system controls)
     /// uses the same two values. Dark mode uses a lighter cobalt: 5.7:1 on the dark canvas, and
     /// a white system checkmark on it still reaches 3:1.
     static let accentHex = (light: 0x2F5FE3, dark: 0x6890F2)
-    static let accent = adaptive(accentHex.light, accentHex.dark)
+    /// Increase Contrast uses a deeper cobalt in light mode (8.0:1 with white). Dark keeps its
+    /// cobalt: a white system checkmark on anything lighter falls under 3:1.
+    static let accentHexes = AdaptiveHex(light: accentHex.light, dark: accentHex.dark, highContrastLight: 0x1E46B8, highContrastDark: accentHex.dark)
+    static let accent = adaptive(accentHexes)
     /// Text and glyphs on an accent fill: white on the light-mode cobalt (5.4:1), navy on the
     /// lighter dark-mode cobalt (6.0:1; white there would be 3.1:1).
     static let onAccentHex = (light: 0xFFFFFF, dark: 0x0D1424)
     static let onAccent = adaptive(onAccentHex.light, onAccentHex.dark)
-    static let line = adaptive(0xD9DDE3, 0x363B42)
-    /// Text field edges: at least 3:1 against the surface and the canvas in both appearances.
-    static let inputBorderHex = (light: 0x868D96, dark: 0x6E7681)
-    static let inputBorder = adaptive(inputBorderHex.light, inputBorderHex.dark)
+    /// Card and divider lines: quiet normally, at least 3:1 with Increase Contrast.
+    static let lineHex = AdaptiveHex(light: 0xD9DDE3, dark: 0x363B42, highContrastLight: 0x7F8790, highContrastDark: 0x7A828D)
+    static let line = adaptive(lineHex)
+    /// Text field edges: at least 3:1 against the surface and the canvas in every appearance.
+    static let inputBorderHex = AdaptiveHex(light: 0x868D96, dark: 0x6E7681, highContrastLight: 0x5C636C, highContrastDark: 0x9AA2AD)
+    static let inputBorder = adaptive(inputBorderHex)
     /// "Done when" boxes: a soft green with ink text (15:1 light, 11:1 dark) and a green glyph.
     static let successTintHex = (light: 0xE3F4E8, dark: 0x1B3324)
     static let successTint = adaptive(successTintHex.light, successTintHex.dark)
@@ -40,25 +85,71 @@ enum WorkspacePalette {
     static let tintSurfaceHex = (light: 0xE8EEFC, dark: 0x252C3A)
     static let tintSurface = adaptive(tintSurfaceHex.light, tintSurfaceHex.dark)
 
-    private static let covers = [
-        Color(red: 0.23, green: 0.26, blue: 0.40),
-        Color(red: 0.10, green: 0.29, blue: 0.26),
-        Color(red: 0.23, green: 0.28, blue: 0.35),
-        Color(red: 0.35, green: 0.24, blue: 0.21)
-    ]
-
-    static func cover(for courseCode: String) -> Color {
-        let sum = courseCode.utf8.reduce(0) { $0 &+ Int($1) }
-        return Self.covers[sum % Self.covers.count]
+    /// Class colours (build 122). Covers carry white text at 4.5:1 or more (7:1 with Increase
+    /// Contrast); dots reach 3:1 on the surface and canvas (4.5:1 with Increase Contrast).
+    /// Under simulated deuteranopia every pair stays at least 22 ΔE apart.
+    static func classPalette(_ colour: ClassColor) -> ClassPaletteEntry {
+        switch colour {
+        case .cobalt: ClassPaletteEntry(cover: 0x3D50C9, highContrastCover: 0x394BBD, darkDot: 0x6283EA, highContrastDarkDot: 0x6283EA)
+        case .peach: ClassPaletteEntry(cover: 0x934435, highContrastCover: 0x8D4133, darkDot: 0xE8946A, highContrastDarkDot: 0xE8946A)
+        case .mint: ClassPaletteEntry(cover: 0x205A42, highContrastCover: 0x205A42, darkDot: 0x80F2C2, highContrastDarkDot: 0x80F2C2)
+        case .plum: ClassPaletteEntry(cover: 0x422578, highContrastCover: 0x422578, darkDot: 0xB994EE, highContrastDarkDot: 0xB994EE)
+        case .mustard: ClassPaletteEntry(cover: 0x946F16, highContrastCover: 0x705411, darkDot: 0xE2B23A, highContrastDarkDot: 0xE2B23A)
+        case .ink: ClassPaletteEntry(cover: 0x111823, highContrastCover: 0x111823, darkDot: 0x7185A4, highContrastDarkDot: 0x778AA8)
+        case .rose: ClassPaletteEntry(cover: 0xBC418B, highContrastCover: 0x93336C, darkDot: 0xCC829D, highContrastDarkDot: 0xCC829D)
+        case .teal: ClassPaletteEntry(cover: 0x204B60, highContrastCover: 0x204B60, darkDot: 0x82E3F7, highContrastDarkDot: 0x82E3F7)
+        }
     }
 
+    static func classCover(_ colour: ClassColor) -> Color { adaptive(classPalette(colour).cover) }
+    static func classDot(_ colour: ClassColor) -> Color { adaptive(classPalette(colour).dot) }
+
     private static func adaptive(_ light: Int, _ dark: Int) -> Color {
+        adaptive(AdaptiveHex(light: light, dark: dark))
+    }
+
+    /// Tests and `--demo` previews set this to render Increase Contrast; nil follows the system.
+    nonisolated(unsafe) static var highContrastOverride: Bool?
+
+    /// The appearance's name, as one of the four the palette defines. Increase Contrast comes from
+    /// the appearance when AppKit reports it, or from the system setting.
+    static func paletteAppearance(_ appearance: NSAppearance) -> NSAppearance.Name {
+        let match = appearance.bestMatch(from: [.accessibilityHighContrastDarkAqua, .accessibilityHighContrastAqua, .darkAqua, .aqua])
+        let dark = match == .darkAqua || match == .accessibilityHighContrastDarkAqua
+        let high = highContrastOverride
+            ?? (match == .accessibilityHighContrastAqua || match == .accessibilityHighContrastDarkAqua
+                || NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast)
+        switch (dark, high) {
+        case (true, true): return .accessibilityHighContrastDarkAqua
+        case (false, true): return .accessibilityHighContrastAqua
+        case (true, false): return .darkAqua
+        case (false, false): return .aqua
+        }
+    }
+
+    static func adaptive(_ token: AdaptiveHex) -> Color {
         Color(nsColor: NSColor(name: nil) { appearance in
-            let rgb = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light
+            let rgb = token.hex(for: paletteAppearance(appearance))
             return NSColor(srgbRed: CGFloat((rgb >> 16) & 255) / 255,
                            green: CGFloat((rgb >> 8) & 255) / 255,
                            blue: CGFloat(rgb & 255) / 255, alpha: 1)
         })
+    }
+
+    /// The sRGB value a palette colour resolves to in an appearance (for tests and the swatch sheet).
+    static func resolvedHex(_ color: Color, in appearance: NSAppearance.Name) -> Int? {
+        let high = appearance == .accessibilityHighContrastAqua || appearance == .accessibilityHighContrastDarkAqua
+        let dark = appearance == .darkAqua || appearance == .accessibilityHighContrastDarkAqua
+        guard let named = NSAppearance(named: dark ? .darkAqua : .aqua) else { return nil }
+        let previous = highContrastOverride
+        highContrastOverride = high
+        defer { highContrastOverride = previous }
+        var result: Int?
+        named.performAsCurrentDrawingAppearance {
+            guard let rgb = NSColor(color).usingColorSpace(.sRGB) else { return }
+            result = Int((rgb.redComponent * 255).rounded()) << 16 | Int((rgb.greenComponent * 255).rounded()) << 8 | Int((rgb.blueComponent * 255).rounded())
+        }
+        return result
     }
 }
 

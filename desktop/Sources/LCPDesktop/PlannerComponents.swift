@@ -56,7 +56,7 @@ struct AgentProviderMenu: View {
     let profiles: [AgentProviderProfile]
     @Binding var selection: UUID?
     var showsModelInLabel = true
-    var addTitle = "Add BYOK Provider…"
+    var addTitle = "Add AI Service…"
     let addProvider: () -> Void
     var manageServices: (() -> Void)? = nil
 
@@ -177,13 +177,14 @@ struct PlannerSuggestion: Identifiable {
 struct PlannerCourseworkRow: View {
     let item: PlannerSource
     var showsClass = true
+    var classColor: ClassColor? = nil
     let open: (SourceCitation) -> Void
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             VStack(alignment: .leading, spacing: 3) {
                 if showsClass {
-                    Text(verbatim: item.classLabel).font(.caption.weight(.medium)).foregroundStyle(WorkspacePalette.muted)
+                    ClassBadge(shortLabel: item.classLabel, color: classColor)
                 }
                 Text(verbatim: item.title).font(.callout.weight(.semibold)).foregroundStyle(WorkspacePalette.ink)
                     .fixedSize(horizontal: false, vertical: true)

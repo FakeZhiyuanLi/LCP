@@ -83,6 +83,8 @@ struct ClassEditor: View {
     @State private var location = ""
     @State private var archived = false
     @State private var showsDetails = false
+    /// The chosen colour; nil keeps the default for the term.
+    @State private var color: String?
 
     init(model: WorkspaceModel, existing: ClassEnrollment?, editor: WorkspaceEditor = .newClass) {
         self.model = model
@@ -102,6 +104,17 @@ struct ClassEditor: View {
     }
 
     private var name: String { title.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    /// The colour this class gets when none is chosen: its default within the selected term.
+    private var automaticColor: ClassColor {
+        var draft = existing ?? ClassEnrollment(title: name.isEmpty ? "New class" : name)
+        draft.termID = termID
+        draft.color = nil
+        var classes = model.state.classes.filter { $0.id != draft.id }
+        let index = model.state.classes.firstIndex { $0.id == draft.id } ?? classes.count
+        classes.insert(draft, at: min(index, classes.count))
+        return ClassColor.assignments(for: classes)[draft.id] ?? .cobalt
+    }
     private var creditText: String { credits.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var validCredits: Bool {
         if creditText.isEmpty { return true }
@@ -120,8 +133,9 @@ struct ClassEditor: View {
                         .foregroundStyle(WorkspacePalette.muted)
                         .fixedSize(horizontal: false, vertical: true)
 
-                    ClassEditorCard(title: "Class identity", subtitle: "This is the only required field.") {
-                        ClassEditorTextField("Class name", text: $title, prompt: "e.g. Comlit 9", isRequired: true)
+                    ClassEditorCard(title: "Class identity", subtitle: "Only the name is required. The colour marks this class across LCP.") {
+                        ClassEditorTextField("Class name", text: $title, prompt: "e.g. Fictional Logic", isRequired: true)
+                        ClassColorPicker(selection: $color, automatic: automaticColor)
                     }
 
                     ClassEditorCard(title: "Optional details", subtitle: "Add a term, course information, or meeting details to make this class easier to recognize.") {
@@ -205,6 +219,7 @@ struct ClassEditor: View {
                 archived = existing.archived
                 sessionDetails = existing.sessionDetails ?? ""
                 location = existing.location ?? ""
+                color = existing.color.flatMap { ClassColor(rawValue: $0) != nil ? $0 : nil }
                 showsDetails = true
             }
         }
@@ -222,9 +237,57 @@ struct ClassEditor: View {
         enrollment.archived = archived
         enrollment.sessionDetails = sessionDetails.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : sessionDetails
         enrollment.location = location.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : location
+        enrollment.color = color
         guard model.saveClass(enrollment, existing: existing) != nil else { return }
         model.selection = .classDetail(enrollment.id)
         dismiss()
+    }
+}
+
+/// A row of class colour swatches. "Automatic" keeps the term's default (shown by its swatch).
+struct ClassColorPicker: View {
+    @Binding var selection: String?
+    let automatic: ClassColor
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Colour").font(.subheadline.weight(.semibold))
+            FlowLayout(spacing: 8, lineSpacing: 8) {
+                swatch(nil, color: automatic, label: "Automatic (\(automatic.name))")
+                ForEach(ClassColor.allCases, id: \.self) { colour in
+                    swatch(colour.rawValue, color: colour, label: colour.name)
+                }
+            }
+        }
+    }
+
+    private func swatch(_ value: String?, color: ClassColor, label: String) -> some View {
+        let selected = selection == value
+        return Button { selection = value } label: {
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(WorkspacePalette.classCover(color))
+                    .frame(width: 22, height: 22)
+                    .overlay {
+                        if selected {
+                            Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(.white)
+                        }
+                    }
+                if value == nil {
+                    Text("Automatic").font(.callout).foregroundStyle(WorkspacePalette.ink)
+                }
+            }
+            .padding(3)
+            .padding(.trailing, value == nil ? 6 : 0)
+            .overlay {
+                Capsule().strokeBorder(selected ? WorkspacePalette.accent : .clear, lineWidth: 2)
+            }
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .help(label)
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
     }
 }
 

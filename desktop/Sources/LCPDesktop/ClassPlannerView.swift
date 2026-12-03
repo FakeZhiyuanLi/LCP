@@ -20,6 +20,7 @@ struct ClassPlannerView: View {
     @State private var fill: ChatDraftEditor.Fill?
     @State private var refreshRequested = false
     @FocusState private var requestFocused: Bool
+    @AccessibilityFocusState private var planHeadingFocused: Bool
 
     private static let planAnchor = "planner-plan"
     private var globalScope: Bool { session.classID == nil }
@@ -48,6 +49,8 @@ struct ClassPlannerView: View {
                 .onChange(of: session.plan?.id) { _, id in
                     guard id != nil else { return }
                     withAnimation { proxy.scrollTo(Self.planAnchor, anchor: .top) }
+                    // VoiceOver moves to the new plan's heading.
+                    planHeadingFocused = true
                 }
                 .task {
                     // Synthetic previews only (the flag is set only for `--demo` libraries).
@@ -187,7 +190,8 @@ struct ClassPlannerView: View {
     }
 
     private func chips(_ classes: [ClassEnrollment]) -> some View {
-        FlowLayout(spacing: 6, lineSpacing: 6) {
+        let colors = model.classColors
+        return FlowLayout(spacing: 6, lineSpacing: 6) {
             ForEach(classes) { course in
                 let included = activeClassIDs.contains(course.id)
                 Toggle(isOn: Binding(
@@ -198,7 +202,12 @@ struct ClassPlannerView: View {
                         session.selectClasses(ids)
                     }
                 )) {
-                    Text(verbatim: course.shortLabel)
+                    HStack(spacing: 5) {
+                        if let color = colors[course.id] {
+                            Circle().fill(WorkspacePalette.classDot(color)).frame(width: 8, height: 8)
+                        }
+                        Text(verbatim: course.shortLabel)
+                    }
                 }
                 .toggleStyle(ClassChipToggleStyle())
                 .help(course.shortLabel == course.title ? course.title : "\(course.shortLabel): \(course.title)")
@@ -257,7 +266,8 @@ struct ClassPlannerView: View {
                             .accessibilityAddTraits(.isHeader)
                         ForEach(Array(section.rows.enumerated()), id: \.element.id) { index, item in
                             if index > 0 { Divider() }
-                            PlannerCourseworkRow(item: item, showsClass: globalScope) { model.presentedCitation = $0 }
+                            PlannerCourseworkRow(item: item, showsClass: globalScope,
+                                                 classColor: model.classColor(for: item.classID)) { model.presentedCitation = $0 }
                         }
                     }
                 }
@@ -339,30 +349,7 @@ struct ClassPlannerView: View {
         if let notice = session.notice ?? profileError.map({ PlannerSession.Notice.error($0, details: nil) }) {
             switch notice {
             case let .error(text, details):
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Label {
-                        Text(text).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-                    } icon: {
-                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-                    }
-                    Spacer(minLength: 4)
-                    if let details {
-                        Button("Copy Error Details") {
-                            NSPasteboard.general.clearContents()
-                            NSPasteboard.general.setString(details, forType: .string)
-                        }
-                        .controlSize(.small)
-                    }
-                }
-                .font(.callout)
-                .foregroundStyle(WorkspacePalette.ink)
-                .padding(10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: WorkspaceLayout.cornerRadius, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: WorkspaceLayout.cornerRadius, style: .continuous)
-                        .strokeBorder(Color.orange.opacity(0.45))
-                }
+                AgentErrorRow(message: text, details: details)
             case .info(let text):
                 Label(text, systemImage: "info.circle")
                     .font(.callout)
@@ -372,20 +359,8 @@ struct ClassPlannerView: View {
     }
 
     private var connectService: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Label("Connect an AI service", systemImage: "point.3.connected.trianglepath.dotted")
-                .font(.headline)
-                .accessibilityAddTraits(.isHeader)
-            Text("To make plans, connect an AI service with your own API key. LCP keeps the key in your Mac's Keychain.")
-                .font(.callout)
-                .foregroundStyle(WorkspacePalette.muted)
-                .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 10) {
-                Button("Add AI Service…", systemImage: "key") { model.addBYOKProvider() }
-                Button("Open Connections", systemImage: "arrow.right") { model.showConnections(.agents) }
-            }
-            .buttonStyle(.bordered)
-        }
+        AgentProviderSetupCard(purpose: "make plans", addProvider: { model.addBYOKProvider() },
+                               openConnections: { model.showConnections(.agents) })
     }
 
     private var actionRow: some View {
@@ -404,12 +379,8 @@ struct ClassPlannerView: View {
             }
             Spacer(minLength: 8)
             if session.isGenerating {
-                progressRow
-                Button("Stop", systemImage: "stop.fill") { session.cancel() }
-                    .buttonStyle(.bordered)
-                    .tint(.orange)
-                    .keyboardShortcut(.escape, modifiers: [])
-                    .help("Stop generating (Esc)")
+                AgentRunStatus(label: phaseText, startedAt: session.startedAt ?? .now)
+                AgentStopButton(help: "Stop generating (Esc)") { session.cancel() }
             } else {
                 if let blocker, profiles != nil {
                     Text(blocker)
@@ -425,20 +396,6 @@ struct ClassPlannerView: View {
                     .help(blocker ?? "Generate Plan (⌘Return)")
                     .accessibilityHint(blocker ?? "")
             }
-        }
-    }
-
-    private var progressRow: some View {
-        TimelineView(.periodic(from: session.startedAt ?? .now, by: 1)) { timeline in
-            HStack(spacing: 6) {
-                ProgressView().controlSize(.small)
-                Text(phaseText).font(.callout)
-                Text(AgentElapsed.label(timeline.date.timeIntervalSince(session.startedAt ?? timeline.date)))
-                    .font(.callout.monospacedDigit())
-                    .foregroundStyle(WorkspacePalette.muted)
-            }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(phaseText)
         }
     }
 
@@ -485,6 +442,7 @@ struct ClassPlannerView: View {
                 Label(result.isLocalReply ? "Plan from your library" : "Your study plan", systemImage: "checklist")
                     .font(.title3.weight(.semibold))
                     .accessibilityAddTraits(.isHeader)
+                    .accessibilityFocused($planHeadingFocused)
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(planCaption(plan)).font(.caption).foregroundStyle(WorkspacePalette.muted)
                     Text(saved ? "Saved" : "Not saved")
@@ -496,33 +454,12 @@ struct ClassPlannerView: View {
                 }
             }
             if let steps = result.steps, !steps.isEmpty {
-                PlanStepsView(steps: steps) { model.presentedCitation = $0 }
+                PlanStepsView(steps: steps, classColors: model.classColors) { model.presentedCitation = $0 }
             } else {
                 AgentOutputView(source: result.response.text)
             }
-            DisclosureGroup("Sources used (\(result.context.sourceCitations.count))") {
-                VStack(alignment: .leading, spacing: 4) {
-                    ForEach(result.context.sourceCitations) { citation in
-                        Button(citation.label.isEmpty ? citation.sourceKind.capitalized : citation.label) {
-                            model.presentedCitation = citation
-                        }
-                        .buttonStyle(.link)
-                        .font(.callout)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.top, 4)
-            }
-            if !result.context.omissions.isEmpty {
-                DisclosureGroup("Couldn't use (\(result.context.omissions.count))") {
-                    VStack(alignment: .leading, spacing: 4) {
-                        ForEach(Array(result.context.omissions.enumerated()), id: \.offset) { _, note in
-                            Text(note).font(.callout).foregroundStyle(WorkspacePalette.muted)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.top, 4)
-                }
+            SourcesDisclosure(citations: result.context.sourceCitations, omissions: result.context.omissions) {
+                model.presentedCitation = $0
             }
             Divider()
             HStack(alignment: .center, spacing: 12) {

@@ -167,7 +167,7 @@ private struct ChatHistoryRow: View {
             HStack(alignment: .top, spacing: 14) {
                 Image(systemName: thread.classID == nil ? "building.columns" : "book.closed")
                     .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(WorkspacePalette.accent)
+                    .foregroundStyle(model.classColor(for: thread.classID).map(WorkspacePalette.classDot) ?? WorkspacePalette.accent)
                     .frame(width: 34, height: 34)
                     .background(WorkspacePalette.tintSurface, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                     .accessibilityHidden(true)
@@ -187,6 +187,9 @@ private struct ChatHistoryRow: View {
                         }
                     }
                     HStack(spacing: 7) {
+                        if let color = model.classColor(for: thread.classID) {
+                            Circle().fill(WorkspacePalette.classDot(color)).frame(width: 7, height: 7).accessibilityHidden(true)
+                        }
                         Text(compact ? (enrollment?.shortLabel ?? model.chatScopeLabel(for: thread)) : model.chatScopeLabel(for: thread))
                         Text("·")
                         Text(compact ? thread.updatedAt.formatted(.dateTime.month(.abbreviated).day())

@@ -140,9 +140,13 @@ public final class SyncRestoreService: @unchecked Sendable {
         }
         state.courses = projection.courses.map { AcademicCourse(id: $0.id, code: $0.code, title: $0.title) }
         state.classes = projection.classes.map {
-            ClassEnrollment(id: $0.id, termID: $0.termID, courseID: $0.courseID, courseCode: $0.courseCode, title: $0.title,
-                            section: $0.section, instructor: $0.instructor, credits: $0.credits, archived: $0.archived,
-                            sessionDetails: $0.sessionDetails, location: $0.location)
+            {
+                var course = ClassEnrollment(id: $0.id, termID: $0.termID, courseID: $0.courseID, courseCode: $0.courseCode, title: $0.title,
+                                             section: $0.section, instructor: $0.instructor, credits: $0.credits, archived: $0.archived,
+                                             sessionDetails: $0.sessionDetails, location: $0.location)
+                course.color = $0.color
+                return course
+            }($0)
         }
         let recordings = Dictionary(projection.recordings.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let currentIDs = Set(projection.recordings.compactMap(\.currentTranscriptRevisionID))

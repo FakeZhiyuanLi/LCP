@@ -312,16 +312,24 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
 extension WorkspaceModel {
     /// Synthetic previews only (`--preview-page home|chat|connections|record`): opens a page
     /// with fictional content seeded into the temporary demo library.
+    /// Demo classes with CS 201, LIT 109 and PHIL 104 first, so fixtures keep their fictional subjects.
+    static func fixtureOrder(_ classes: [ClassEnrollment]) -> [ClassEnrollment] {
+        let preferred = ["CS 201", "LIT 109", "PHIL 104"]
+        return classes.sorted { (preferred.firstIndex(of: $0.courseCode) ?? 99) < (preferred.firstIndex(of: $1.courseCode) ?? 99) }
+    }
+
     func applySyntheticPreviewPage() {
         let arguments = ProcessInfo.processInfo.arguments
         guard allowsSyntheticDiagnostics, let index = arguments.firstIndex(of: "--preview-page"),
               arguments.indices.contains(index + 1) else { return }
-        let classes = activeClasses
+        let classes = Self.fixtureOrder(activeClasses)
         let syntheticCapture: @MainActor () throws -> CaptureCoordinator = { [self] in
             try CaptureCoordinator.syntheticPreview(root: rootURL.appendingPathComponent("Synthetic Capture", isDirectory: true),
                                                     catalogClasses: classes.map(\.shortLabel), elapsed: 754)
         }
         if arguments.contains("--preview-synthetic-capture") { initializeCapture(makeCoordinator: syntheticCapture) }
+        // `--preview-high-contrast`: render the Increase Contrast palette.
+        if arguments.contains("--preview-high-contrast") { WorkspacePalette.highContrastOverride = true }
         // `--preview-quiet-recording`: a fictional recording whose level stays very low.
         if arguments.contains("--preview-quiet-recording") { previewQuietRecording = true }
         if arguments.contains("--preview-quiet-recording"), !arguments.contains("--preview-recording-options"),
@@ -421,14 +429,39 @@ extension WorkspaceModel {
                         ChatMessage(role: .user, content: question, createdAt: at, contextClassIDs: scope),
                         ChatMessage(role: .assistant, content: answer, createdAt: at, agentIdentity: "Fictional tutor", contextClassIDs: scope)])
                 }
+                // Fictional citations to the demo handouts, so a reply shows its sources.
+                let cited: [SourceCitation] = state.materials.prefix(2).compactMap { material in
+                    guard let revision = state.materialRevisions.first(where: { $0.id == material.currentRevisionID }) else { return nil }
+                    return SourceCitation(classID: material.classID, sourceKind: "material", sourceID: material.id, revisionID: revision.id,
+                                          payloadSHA256: revision.text?.sha256 ?? revision.original.sha256, label: material.title)
+                }
+                var first = thread(nil, "Plan for the hash table quiz", ago: 3_600,
+                                   "What should I review before the fictional hash table quiz?", "Start with load factors and collision handling.")
+                if !cited.isEmpty {
+                    let scope = Array(Set(cited.map(\.classID)))
+                    first.messages[0].contextClassIDs = scope
+                    first.messages[1].contextClassIDs = scope
+                    first.messages[1].citations = cited
+                }
                 mutate { $0.chatThreads = [
-                    thread(nil, "Plan for the hash table quiz", ago: 3_600,
-                           "What should I review before the fictional hash table quiz?", "Start with load factors and collision handling."),
+                    first,
                     thread(classes.first?.id, "Load factor question", ago: 86_400,
                            "Why rehash at a load factor of 0.75?", "The fictional handout recommends it to keep lookups fast."),
                     thread(classes.dropFirst().first?.id, "Responsibility reading", ago: 172_800,
                            "Summarize intended outcomes versus foreseeable consequences.", "The sample reading separates what was meant from what could be predicted."),
                 ] }
+            }
+            // `--preview-chat-state error|setup`: a fictional failed request, or a new class chat with no AI service.
+            let chatStateIndex = arguments.firstIndex(of: "--preview-chat-state")
+            let chatState = chatStateIndex.flatMap { arguments.indices.contains($0 + 1) ? arguments[$0 + 1] : nil }
+            if chatState == "setup", let course = classes.first {
+                _ = startNewChat(classID: course.id)
+                showClassSection(.chat, for: course.id)
+                break
+            }
+            if chatState == "error" {
+                chatSession(for: nil).status = "Couldn't reach the fictional AI service. Check your connection and try again."
+                chatSession(for: nil).errorDetails = "Fictional diagnostics: stage generation, HTTP 503."
             }
             showChat(savedChats: true)
         case "connections":
@@ -444,6 +477,11 @@ extension WorkspaceModel {
             previewShowsRecordPopover = true
         case "materials":
             if let course = classes.first { showClassSection(.materials, for: course.id) }
+        case "palette":
+            showHome()
+            presentedEditor = .classPalettePreview
+        case "classeditor":
+            if let course = classes.first { showClassSection(.materials, for: course.id); presentedEditor = .editClass(course.id) }
         case "planner":
             // `--preview-planner-state idle|generating|regenerating|error|unsaved|saved|outofdate|local|text`
             // and `--preview-planner-class` for the class Plan tab.
@@ -469,8 +507,10 @@ extension WorkspaceModel {
     /// Synthetic previews only (`--demo` in a temporary library): fictional coursework, a fictional
     /// AI service that never sends a request, and a Planner state built from LCP's own library plan.
     func applySyntheticPlannerPreview(state previewState: String, classScope: Bool) {
-        guard allowsSyntheticDiagnostics, let repository, let first = activeClasses.first else { return }
-        let classes = activeClasses
+        guard allowsSyntheticDiagnostics, let repository, activeClasses.first != nil else { return }
+        // The fixture's coursework belongs to the demo's CS, literature and ethics classes.
+        let classes = Self.fixtureOrder(activeClasses)
+        guard let first = classes.first else { return }
         if !state.materials.contains(where: { $0.kind == "uci-canvas" }) {
             // Fictional Canvas snapshots, stored locally and never fetched (fictional course IDs), so rows
             // carry a Canvas status and an exact source.
