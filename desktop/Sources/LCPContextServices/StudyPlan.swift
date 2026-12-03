@@ -11,18 +11,45 @@ extension ClassPlannerService {
     }
 
     nonisolated static func topicTerms(_ objective: String) -> [String] {
-        if objective == defaultObjective(acrossClasses: true) || objective == defaultObjective(acrossClasses: false) { return [] }
+        let objective = objective.trimmingCharacters(in: .whitespacesAndNewlines)
+        if objective.isEmpty || objective == defaultObjective(acrossClasses: true) || objective == defaultObjective(acrossClasses: false) { return [] }
         let generic = Set("help plan planning class classes selected prioritize prioritise urgent coursework highest value review next week should first deadlines assignments actual across concrete actions work today tomorrow upcoming specific steps".split(separator: " ").map(String.init))
         return ChatEvidence.terms(in: objective).filter { !generic.contains($0) }
     }
 
-    /// The preview uses the loaded library index. Full passage verification runs on generation or when opening a source.
-    public func courseworkPreview(classIDs: [UUID], objective: String, now: Date = .now) -> [PlannerSource] {
+    /// The preview uses the loaded library index and the same ranking as the request. Full passage
+    /// verification runs on generation or when opening a source. `limit: nil` returns every ranked row.
+    /// A blank request plans around deadlines, exactly like the default request.
+    public func courseworkPreview(classIDs: [UUID], objective: String, now: Date = .now, limit: Int? = 4) -> [PlannerSource] {
         let scope = Set(classIDs)
         let state = repository.state
         let classes = state.classes.filter { scope.contains($0.id) }
-        return PlannerCoursework.ranked(state: state, classes: classes, terms: Self.topicTerms(objective), now: now)
-            .prefix(4).map { $0.source(at: now) }
+        let rows = PlannerCoursework.rankedSources(state: state, classes: classes, terms: Self.topicTerms(objective), now: now).map(\.source)
+        return limit.map { Array(rows.prefix($0)) } ?? rows
+    }
+
+    /// A plan LCP builds itself from the context's sources, with no AI service involved.
+    public nonisolated static func libraryPlan(context: ClassPlannerContext, objective: String) -> String {
+        StudyPlanResponse.localPlan(context.planningSources, objective: objective)
+    }
+
+    /// LCP's own plan with its steps, as a result (no AI service involved).
+    public nonisolated static func libraryPlanResult(context: ClassPlannerContext, objective: String) -> ClassPlanResult {
+        let local = StudyPlanResponse.localPlanResult(context.planningSources, objective: objective)
+        return ClassPlanResult(response: AgentProviderGenerationResult(text: local.text), context: context, isLocalReply: true, steps: local.steps)
+    }
+
+    /// A model reply rendered exactly as `generate` renders it, or nil if it isn't a usable plan.
+    /// For tests and `--demo` previews, which supply a fictional reply instead of calling a service.
+    public nonisolated static func renderedPlan(reply: String, context: ClassPlannerContext, objective: String) -> ClassPlanResult? {
+        guard let plan = StudyPlanResponse.renderPlan(reply, sources: context.planningSources, objective: objective) else { return nil }
+        return ClassPlanResult(response: AgentProviderGenerationResult(text: plan.text), context: context, steps: plan.steps)
+    }
+
+    /// The request sent for an editor value: a blank editor sends the default request.
+    public nonisolated static func request(for text: String, acrossClasses: Bool) -> String {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? defaultObjective(acrossClasses: acrossClasses) : trimmed
     }
 
     public func makeContext(classIDs: [UUID], objective: String = "", maxBytes: Int = planContextByteLimit,
@@ -37,7 +64,7 @@ extension ClassPlannerService {
         let labels = classes.map { $0.shortLabel == $0.title ? $0.title : "\($0.shortLabel): \($0.title)" }
         let budget = min(maxBytes, Self.planContextByteLimit)
         let terms = Self.topicTerms(objective)
-        let ranked = PlannerCoursework.ranked(state: state, classes: classes, terms: terms, now: now)
+        let ranked = PlannerCoursework.rankedSources(state: state, classes: classes, terms: terms, now: now)
         let retrieval = RetrievalService(repository: repository)
         var sources: [PlannerSource] = []
         var notes: [String] = []
@@ -58,7 +85,7 @@ extension ClassPlannerService {
 
         // Reserve space for readings, notes, and lectures even in large university scopes.
         let courseworkBudget = budget * 3 / 4
-        for row in ranked {
+        for (row, preview) in ranked {
             guard sources.count < 14, markdown.utf8.count + 100 < courseworkBudget else { break }
             var excerpt = ""
             if let citation = row.citation {
@@ -70,11 +97,12 @@ extension ClassPlannerService {
                         excerpt = String(excerpt[boundary.upperBound...])
                     }
                 } catch {
-                    notes.append("The source for \(row.title) could not be verified.")
+                    notes.append("Couldn't open LCP's saved copy of \(row.title), so the plan doesn't use it.")
                     continue
                 }
             }
-            append(row.source(at: now, excerpt: excerpt.trimmingCharacters(in: .whitespacesAndNewlines)), limit: courseworkBudget)
+            append(row.source(at: now, excerpt: excerpt.trimmingCharacters(in: .whitespacesAndNewlines), group: preview.group,
+                              matchesRequest: preview.matchesRequest), limit: courseworkBudget)
         }
 
         let studyTerms = terms.isEmpty ? Self.topicTerms(sources.prefix(3).map(\.title).joined(separator: " ")) : terms
@@ -127,6 +155,12 @@ enum StudyPlanResponse {
     }
 
     static func render(_ output: String, sources: [PlannerSource], objective: String = "") -> String? {
+        renderPlan(output, sources: sources, objective: objective)?.text
+    }
+
+    /// The plan's markdown and its validated steps, built in one pass so they always agree:
+    /// the same steps, order and filtering (evidence check, duplicates, first deadline, five steps).
+    static func renderPlan(_ output: String, sources: [PlannerSource], objective: String = "") -> (text: String, steps: [PlanStep])? {
         var raw = output.trimmingCharacters(in: .whitespacesAndNewlines)
         if raw.hasPrefix("\u{60}\u{60}\u{60}"), raw.hasSuffix("\u{60}\u{60}\u{60}"), let newline = raw.firstIndex(of: "\n") {
             raw = String(raw[raw.index(after: newline)...].dropLast(3))
@@ -141,51 +175,79 @@ enum StudyPlanResponse {
             steps.insert(steps.remove(at: first), at: 0)
         }
         var blocks: [String] = []
+        var planSteps: [PlanStep] = []
         for step in steps {
             guard let source = references[step.source],
-                  let action = sentence(step.action), let done = sentence(step.doneWhen), let why = sentence(step.why),
+                  let actionLine = line(step.action), let doneLine = line(step.doneWhen), let whyLine = line(step.why),
                   quotesSource(step.evidence, source),
                   seen.insert(step.source).inserted else { continue }
-            var body = [heading(source, index: blocks.count + 1), action, why, "**Done when** " + done]
-            if let minutes = step.minutes, (1...240).contains(minutes) { body.append("Suggested block · \(minutes) min") }
-            if let ref = step.supportingSource, ref != step.source, let supporting = references[ref], let citation = supporting.citation {
-                body.append("[\(escape(supporting.title))](\(CitationLink.url(for: citation).absoluteString))")
+            let number = blocks.count + 1
+            var body = [heading(source, index: number), escape(actionLine), escape(whyLine), "**Done when** " + escape(doneLine)]
+            let minutes = step.minutes.flatMap { (1...240).contains($0) ? $0 : nil }
+            if let minutes { body.append("About \(minutes) min") }
+            var supporting: PlannerSource?
+            if let ref = step.supportingSource, ref != step.source, let candidate = references[ref], let citation = candidate.citation {
+                body.append("[\(escape(candidate.title))](\(CitationLink.url(for: citation).absoluteString))")
+                supporting = candidate
             }
             blocks.append(body.joined(separator: "\n\n"))
+            planSteps.append(PlanStep(number: number, source: source, action: actionLine, why: whyLine, doneWhen: doneLine,
+                                      minutes: minutes, supportingTitle: supporting?.title, supportingCitation: supporting?.citation))
             if blocks.count == 5 { break }
         }
         if needsFirstDeadline && !seen.contains("S1") { return nil }
-        return blocks.isEmpty ? nil : blocks.joined(separator: "\n\n")
+        return blocks.isEmpty ? nil : (blocks.joined(separator: "\n\n"), planSteps)
     }
 
     static func localPlan(_ sources: [PlannerSource], objective: String = "") -> String {
+        localPlanResult(sources, objective: objective).text
+    }
+
+    /// LCP's own plan and its steps (nil when there is nothing to plan).
+    static func localPlanResult(_ sources: [PlannerSource], objective: String = "") -> (text: String, steps: [PlanStep]?) {
         guard !sources.isEmpty else {
-            return "There isn’t enough class evidence for a specific plan yet. Sync a Canvas course or add the assignment, reading, or lecture you want to work on."
+            return ("LCP doesn’t have enough class info to plan yet. Refresh Canvas, or add the assignment, reading or lecture you want to work on.", nil)
         }
         let terms = ClassPlannerService.topicTerms(objective)
         // Preserve deadline order on ties, including general requests.
         let matches = sources.map { (source: $0, score: $0.relevance(to: terms)) }.filter { $0.score > 0 }
         let priorities = matches.isEmpty ? sources : matches.sorted { $0.score > $1.score }.map(\.source)
-        return priorities.prefix(4).enumerated().map { index, source in
-            let next: String
+        var blocks: [String] = []
+        var steps: [PlanStep] = []
+        for (index, source) in priorities.prefix(4).enumerated() {
+            // Each sentence as plain text for the step and as markdown (only the title escaped).
+            let action: (plain: String, markdown: String)?
+            let done: String
             if source.isCoursework {
                 if !source.excerpt.isEmpty {
-                    next = source.kind == "quiz"
-                        ? "**Done when** you have worked through the instructions above and have your answers or required quiz setup ready."
-                        : "**Done when** you have drafted the requested work and checked it against the instructions above."
+                    action = nil
+                    done = source.kind == "quiz"
+                        ? "you have worked through the instructions above and have your answers or required quiz setup ready."
+                        : "you have drafted the requested work and checked it against the instructions above."
                 } else if source.kind == "quiz" {
-                    next = "Check the setup listed for \(escape(source.title)), then rehearse two questions from your class notes.\n\n**Done when** you can answer both from memory and your quiz setup is ready."
+                    action = ("Check the setup listed for \(source.title), then rehearse two questions from your class notes.",
+                              "Check the setup listed for \(escape(source.title)), then rehearse two questions from your class notes.")
+                    done = "you can answer both from memory and your quiz setup is ready."
                 } else {
-                    next = "Draft the first part of \(escape(source.title)) and mark anything you still need to look up.\n\n**Done when** you have a first draft and a list of remaining work."
+                    action = ("Draft the first part of \(source.title) and mark anything you still need to look up.",
+                              "Draft the first part of \(escape(source.title)) and mark anything you still need to look up.")
+                    done = "you have a first draft and a list of remaining work."
                 }
             } else {
-                next = "Write two practice questions using \(escape(source.title)), then answer them from memory.\n\n**Done when** you have checked both answers against the source and corrected any gaps."
+                action = ("Write two practice questions using \(source.title), then answer them from memory.",
+                          "Write two practice questions using \(escape(source.title)), then answer them from memory.")
+                done = "you have checked both answers against the source and corrected any gaps."
             }
             let text = source.excerpt.split(whereSeparator: \.isWhitespace).joined(separator: " ")
             let quote = RetrievalService.prefixUTF8(text, bytes: 450)
-            let evidence = quote.isEmpty ? "" : "\n\n> " + escape(quote) + (quote.utf8.count < text.utf8.count ? "…" : "")
-            return heading(source, index: index + 1) + evidence + "\n\n" + next
-        }.joined(separator: "\n\n")
+            let ellipsis = quote.utf8.count < text.utf8.count ? "…" : ""
+            let evidence = quote.isEmpty ? "" : "\n\n> " + escape(quote) + ellipsis
+            let next = (action.map { $0.markdown + "\n\n" } ?? "") + "**Done when** " + done
+            blocks.append(heading(source, index: index + 1) + evidence + "\n\n" + next)
+            steps.append(PlanStep(number: index + 1, source: source, action: action?.plain, why: nil, doneWhen: done, minutes: nil,
+                                  quote: quote.isEmpty ? nil : quote + ellipsis, supportingTitle: nil, supportingCitation: nil))
+        }
+        return (blocks.joined(separator: "\n\n"), steps)
     }
 
     private static func heading(_ source: PlannerSource, index: Int) -> String {
@@ -203,10 +265,11 @@ enum StudyPlanResponse {
             .joined(separator: " ").localizedStandardContains(words)
     }
 
-    private static func sentence(_ text: String) -> String? {
+    /// One line of plain text: whitespace collapsed, within the size limit. Markdown escapes it.
+    private static func line(_ text: String) -> String? {
         let line = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
         guard !line.isEmpty, line.utf8.count <= 1_800 else { return nil }
-        return escape(line)
+        return line
     }
 
     private static func escape(_ text: String) -> String {

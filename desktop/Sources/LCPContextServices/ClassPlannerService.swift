@@ -32,9 +32,14 @@ public struct ClassPlanResult: Equatable, Sendable {
     public let context: ClassPlannerContext
     public let uploads: [ChatUpload]
     public let isLocalReply: Bool
+    /// The plan's validated steps, in the order of the markdown's headings. Nil for chat replies,
+    /// plans with nothing to plan, and plans saved before build 121.
+    public let steps: [PlanStep]?
 
-    public init(response: AgentProviderGenerationResult, context: ClassPlannerContext, uploads: [ChatUpload] = [], isLocalReply: Bool = false) {
+    public init(response: AgentProviderGenerationResult, context: ClassPlannerContext, uploads: [ChatUpload] = [],
+                isLocalReply: Bool = false, steps: [PlanStep]? = nil) {
         self.isLocalReply = isLocalReply
+        self.steps = steps
         self.uploads = uploads
         self.response = response
         self.context = context
@@ -58,7 +63,8 @@ public final class ClassPlannerService {
     }
 
     public func generate(classIDs: [UUID], objective: String, profile: AgentProviderProfile,
-                         apiKey: String, maxContextBytes: Int = planContextByteLimit) async throws -> ClassPlanResult {
+                         apiKey: String, maxContextBytes: Int = planContextByteLimit,
+                         onRequestReady: () -> Void = {}) async throws -> ClassPlanResult {
         let request = objective.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !request.isEmpty,
               request.rangeOfCharacter(from: .controlCharacters.subtracting(.newlines).subtracting(CharacterSet(charactersIn: "\t"))) == nil else {
@@ -66,23 +72,27 @@ public final class ClassPlannerService {
         }
         let context = try makeContext(classIDs: classIDs, objective: request, maxBytes: maxContextBytes)
         guard !context.planningSources.isEmpty else {
-            let response = AgentProviderGenerationResult(text: StudyPlanResponse.localPlan([]),
+            let local = StudyPlanResponse.localPlanResult([])
+            let response = AgentProviderGenerationResult(text: local.text,
                 usage: TokenUsage(inputTokens: 0, outputTokens: 0, totalTokens: 0))
-            return ClassPlanResult(response: response, context: context, isLocalReply: true)
+            return ClassPlanResult(response: response, context: context, isLocalReply: true, steps: local.steps)
         }
         let prompt = StudyPlanResponse.prompt(objective: request, context: context)
         let client = try OpenAICompatibleAgentClient(profile: profile, apiKey: apiKey, http: http)
+        try Task.checkCancellation()
+        onRequestReady()
         let reply: AgentProviderGenerationResult
         do {
             reply = try await client.generate(prompt: prompt, displayTools: false)
         } catch AgentProviderError.response(let reason) where [.noText, .incomplete, .tokenLimit].contains(reason) {
-            let answer = StudyPlanResponse.localPlan(context.planningSources, objective: request)
-            return ClassPlanResult(response: .init(text: answer), context: context, isLocalReply: true)
+            let local = StudyPlanResponse.localPlanResult(context.planningSources, objective: request)
+            return ClassPlanResult(response: .init(text: local.text), context: context, isLocalReply: true, steps: local.steps)
         }
-        let plan = StudyPlanResponse.render(reply.text, sources: context.planningSources, objective: request)
-        let response = AgentProviderGenerationResult(text: plan ?? StudyPlanResponse.localPlan(context.planningSources, objective: request),
+        let plan = StudyPlanResponse.renderPlan(reply.text, sources: context.planningSources, objective: request)
+        let local = plan == nil ? StudyPlanResponse.localPlanResult(context.planningSources, objective: request) : nil
+        let response = AgentProviderGenerationResult(text: plan?.text ?? local?.text ?? "",
             requestID: reply.requestID, usage: reply.usage)
-        return ClassPlanResult(response: response, context: context, isLocalReply: plan == nil)
+        return ClassPlanResult(response: response, context: context, isLocalReply: plan == nil, steps: plan?.steps ?? local?.steps)
     }
 
     /// Streaming counterpart used by the chat UI. Context is still built once

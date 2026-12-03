@@ -20,6 +20,21 @@ enum WorkspacePalette {
     static let onAccentHex = (light: 0xFFFFFF, dark: 0x0D1424)
     static let onAccent = adaptive(onAccentHex.light, onAccentHex.dark)
     static let line = adaptive(0xD9DDE3, 0x363B42)
+    /// Text field edges: at least 3:1 against the surface and the canvas in both appearances.
+    static let inputBorderHex = (light: 0x868D96, dark: 0x6E7681)
+    static let inputBorder = adaptive(inputBorderHex.light, inputBorderHex.dark)
+    /// "Done when" boxes: a soft green with ink text (15:1 light, 11:1 dark) and a green glyph.
+    static let successTintHex = (light: 0xE3F4E8, dark: 0x1B3324)
+    static let successTint = adaptive(successTintHex.light, successTintHex.dark)
+    static let successGlyphHex = (light: 0x1E7B34, dark: 0x5CC47A)
+    static let successGlyph = adaptive(successGlyphHex.light, successGlyphHex.dark)
+    /// Deadlines: warning text that reaches 4.5:1 on its tint (system orange doesn't in light mode).
+    static let warningTextHex = (light: 0xA0490A, dark: 0xFF9F0A)
+    static let warningText = adaptive(warningTextHex.light, warningTextHex.dark)
+    static let warningTintHex = (light: 0xFFF1E0, dark: 0x3A2A16)
+    static let warningTint = adaptive(warningTintHex.light, warningTintHex.dark)
+    /// Numbers on a warning fill.
+    static let onWarning = adaptive(0xFFFFFF, 0x1A1000)
     /// An accent-tinted surface (selected rows, icon chips, your own chat messages): a soft blue
     /// wash in light mode and a muted slate blue in dark mode, not a saturated navy block.
     static let tintSurfaceHex = (light: 0xE8EEFC, dark: 0x252C3A)

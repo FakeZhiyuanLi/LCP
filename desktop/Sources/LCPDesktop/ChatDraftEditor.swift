@@ -3,12 +3,26 @@ import SwiftUI
 
 /// Finder files dropped on a standard text view are inserted as paths.
 /// The chat editor attaches those files and uses native editing for text drags.
+/// The Planner reuses it with files refused, Tab moving focus, and undoable suggestion fills.
 struct ChatDraftEditor: NSViewRepresentable {
+    /// Replaces the whole text as one undoable edit. A new `id` applies it once.
+    struct Fill: Equatable {
+        let id = UUID()
+        let text: String
+    }
+
     @Binding var text: String
     let isEditable: Bool
     let acceptsFiles: Bool
     let attach: ([URL]) -> Bool
     let fileHover: (Bool) -> Void
+    var accessibilityLabel = "Chat message"
+    /// Tab and Shift-Tab move to the next and previous control (Option-Tab still types a tab).
+    var tabMovesFocus = false
+    var fill: Fill? = nil
+
+    final class Coordinator { var appliedFill: UUID? }
+    func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeNSView(context: Context) -> NSScrollView {
         let scroll = ChatDraftTextView.scrollableTextView()
@@ -18,7 +32,8 @@ struct ChatDraftEditor: NSViewRepresentable {
         editor.font = .preferredFont(forTextStyle: .body)
         editor.textColor = .labelColor
         editor.allowsUndo = true
-        editor.setAccessibilityLabel("Chat message")
+        editor.setAccessibilityLabel(accessibilityLabel)
+        editor.tabMovesFocus = tabMovesFocus
         return scroll
     }
 
@@ -29,6 +44,16 @@ struct ChatDraftEditor: NSViewRepresentable {
         editor.attach = attach
         editor.fileHover = fileHover
         editor.onEdit = { text = $0 }
+        if let fill, fill.id != context.coordinator.appliedFill {
+            context.coordinator.appliedFill = fill.id
+            // After this update, through the user's own edit path, so ⌘Z restores the earlier text.
+            DispatchQueue.main.async {
+                editor.window?.makeFirstResponder(editor)
+                editor.breakUndoCoalescing()
+                editor.insertText(fill.text, replacementRange: NSRange(location: 0, length: (editor.string as NSString).length))
+                editor.breakUndoCoalescing()
+            }
+        }
         if editor.string != text {
             editor.string = text
             editor.undoManager?.removeAllActions()
@@ -42,8 +67,17 @@ final class ChatDraftTextView: NSTextView {
     var attach: (([URL]) -> Bool)?
     var fileHover: ((Bool) -> Void)?
     var onEdit: ((String) -> Void)?
+    var tabMovesFocus = false
     private let draftUndo = UndoManager()
     override var undoManager: UndoManager? { draftUndo }
+
+    override func insertTab(_ sender: Any?) {
+        if tabMovesFocus { window?.selectNextKeyView(sender) } else { super.insertTab(sender) }
+    }
+
+    override func insertBacktab(_ sender: Any?) {
+        if tabMovesFocus { window?.selectPreviousKeyView(sender) } else { super.insertBacktab(sender) }
+    }
 
     override func didChangeText() {
         super.didChangeText()

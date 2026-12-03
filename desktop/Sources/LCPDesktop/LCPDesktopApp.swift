@@ -444,6 +444,16 @@ extension WorkspaceModel {
             previewShowsRecordPopover = true
         case "materials":
             if let course = classes.first { showClassSection(.materials, for: course.id) }
+        case "planner":
+            // `--preview-planner-state idle|generating|regenerating|error|unsaved|saved|outofdate|local|text`
+            // and `--preview-planner-class` for the class Plan tab.
+            let stateIndex = arguments.firstIndex(of: "--preview-planner-state")
+            let state = stateIndex.flatMap { arguments.indices.contains($0 + 1) ? arguments[$0 + 1] : nil } ?? "idle"
+            applySyntheticPlannerPreview(state: state, classScope: arguments.contains("--preview-planner-class"))
+            // `--preview-planner-scroll plan|end`: show the plan card's top or its footer.
+            if let scrollIndex = arguments.firstIndex(of: "--preview-planner-scroll"), arguments.indices.contains(scrollIndex + 1) {
+                previewPlannerScroll = arguments[scrollIndex + 1]
+            }
         case "search":
             // A fictional material that matches only by filename (no extracted text) and a
             // fictional transcribed lecture whose text matches.
@@ -451,6 +461,130 @@ extension WorkspaceModel {
             try? seedSyntheticSearchSources(for: course)
             showClassSection(.materials, for: course.id)
             searchText = "heaps"
+        default:
+            break
+        }
+    }
+
+    /// Synthetic previews only (`--demo` in a temporary library): fictional coursework, a fictional
+    /// AI service that never sends a request, and a Planner state built from LCP's own library plan.
+    func applySyntheticPlannerPreview(state previewState: String, classScope: Bool) {
+        guard allowsSyntheticDiagnostics, let repository, let first = activeClasses.first else { return }
+        let classes = activeClasses
+        if !state.materials.contains(where: { $0.kind == "uci-canvas" }) {
+            // Fictional Canvas snapshots, stored locally and never fetched (fictional course IDs), so rows
+            // carry a Canvas status and an exact source.
+            let now = Date()
+            func at(days: Double, hour: Int, minute: Int) -> Date {
+                let day = now.addingTimeInterval(days * 86_400)
+                return Calendar.current.date(bySettingHour: hour, minute: minute, second: 0, of: day) ?? day
+            }
+            let second = classes.dropFirst().first ?? first, third = classes.dropFirst(2).first ?? first
+            let listings: [(ClassEnrollment, Int, String, Date?, CanvasSubmissionState?)] = [
+                (first, 1, "Lab 4: Heaps", at(days: 2, hour: 23, minute: 50), .unsubmitted),
+                (second, 2, "Case study discussion post", at(days: 1, hour: 9, minute: 30), .unsubmitted),
+                (second, 3, "Response paper 2", at(days: 5, hour: 17, minute: 0), .unsubmitted),
+                (first, 4, "Problem set 3", at(days: -6, hour: 23, minute: 59), .unsubmitted),
+                (third, 5, "Reading journal 6", at(days: 12, hour: 12, minute: 0), .unsubmitted),
+                (third, 6, "Short story outline", at(days: -2, hour: 8, minute: 0), .missing),
+                (first, 7, "Optional heap visualizer exercise", nil, nil),
+            ]
+            for (course, number, title, due, status) in listings {
+                let url = URL(string: "https://canvas.eee.uci.edu/courses/9\(course.courseCode.filter(\.isNumber))/assignments/\(number)")!
+                let facts = ImportedCourseworkContext(title: title, kind: "assignment", dueAt: due, submissionState: status)
+                let document = UniversityDocument(filename: title + ".txt",
+                                                  data: Data("\(title)\n\(url.absoluteString)\n\nFictional instructions for \(title).".utf8),
+                                                  sourceURL: url, courseworkContext: facts)
+                _ = try? MaterialService(repository: repository).importUniversityDocument(document, classID: course.id, provider: "uci-canvas",
+                                                                                         remoteID: "fictional/\(number)", title: title)
+            }
+            refresh()
+        }
+        let profile = AgentProviderProfile(name: "Fictional AI service", baseURL: "https://fictional-ai.example.invalid/v1", model: "fictional-model-1")
+        agentProviders = AgentProviders(profiles: { _ in [profile] },
+                                        apiKey: { _, _ in throw DesktopUIError.message("Synthetic previews never contact an AI service.") })
+        let session = plannerSession(for: classScope ? first.id : nil)
+        session.announce = { _ in }
+        session.selectedProfileID = profile.id
+        if classScope { showClassSection(.planner, for: first.id) } else { selection = .planner }
+
+        let ids = classScope ? [first.id] : classes.map(\.id)
+        let objective = ClassPlannerService.defaultObjective(acrossClasses: !classScope)
+        /// A fictional model reply for the fixture: the first deadline, a past-due step with a
+        /// supporting reading, a step without an estimate, and an undated step.
+        func fixtureReply(_ context: ClassPlannerContext) -> String? {
+            let sources = context.planningSources
+            func ref(_ source: PlannerSource?) -> String? { source.flatMap { s in sources.firstIndex { $0.id == s.id }.map { "S\($0 + 1)" } } }
+            func evidence(_ source: PlannerSource) -> String {
+                let words = source.excerpt.split(whereSeparator: \.isWhitespace).prefix(4).joined(separator: " ")
+                return words.split(separator: " ").count >= 3 ? words : source.title
+            }
+            guard let first = sources.first else { return nil }
+            let past = sources.first { $0.isPastDue && $0.citation != nil }
+            let reading = sources.first { !$0.isCoursework && $0.citation != nil }
+            let undated = sources.first { $0.isCoursework && $0.dueDate == nil && $0.id != first.id }
+            let soon = sources.first { $0.isCoursework && $0.dueDate != nil && !$0.isPastDue && $0.id != first.id }
+            var steps: [[String: Any]] = [[
+                "source": "S1", "action": "Write a first answer to the prompt and one reply to a classmate.",
+                "why": "It is the next deadline.", "doneWhen": "both posts are drafted and you have checked them against the prompt.",
+                "evidence": evidence(first), "minutes": 25]]
+            if let past, let id = ref(past) {
+                var step: [String: Any] = ["source": id, "action": "Finish the two remaining problems and submit what you have.",
+                    "why": "It is past due but Canvas still accepts it.", "doneWhen": "every problem has a written answer.",
+                    "evidence": evidence(past), "minutes": 40]
+                if let ref = ref(reading) { step["supportingSource"] = ref }
+                steps.append(step)
+            }
+            if let soon, let id = ref(soon) {
+                steps.append(["source": id, "action": "Sketch the heap after each insert in the starter file.",
+                              "why": "The lab builds on this week's lecture.", "doneWhen": "the sketch matches the starter file's expected output.",
+                              "evidence": evidence(soon)])
+            }
+            if let undated, let id = ref(undated) {
+                steps.append(["source": id, "action": "Try the visualizer with the sample array.",
+                              "why": "Optional practice that makes the lab easier.", "doneWhen": "you can predict the next swap before it happens.",
+                              "evidence": evidence(undated), "minutes": 15])
+            }
+            guard let data = try? JSONSerialization.data(withJSONObject: ["steps": steps]) else { return nil }
+            return String(decoding: data, as: UTF8.self)
+        }
+        /// `steps`: the fictional model plan; `local`: LCP's own plan; `text`: a plan without steps.
+        func plan(saved: Bool, kind: String = "steps") -> PlannerSession.Plan? {
+            guard let context = try? ClassPlannerService(repository: repository).makeContext(classIDs: ids, objective: objective) else { return nil }
+            let result: ClassPlanResult
+            switch kind {
+            case "local":
+                result = ClassPlannerService.libraryPlanResult(context: context, objective: objective)
+            case "text":
+                let local = ClassPlannerService.libraryPlanResult(context: context, objective: objective)
+                result = ClassPlanResult(response: local.response, context: context, isLocalReply: true, steps: nil)
+            default:
+                guard let reply = fixtureReply(context),
+                      let rendered = ClassPlannerService.renderedPlan(reply: reply, context: context, objective: objective) else { return nil }
+                result = rendered
+            }
+            var plan = PlannerSession.Plan(result: result, objective: objective, profile: profile, generatedAt: Date().addingTimeInterval(-240))
+            if saved { plan.savedAt = Date() }
+            return plan
+        }
+        switch previewState {
+        case "generating":
+            session.applyPreview(plan: nil, notice: nil, generating: .waiting, startedAt: Date().addingTimeInterval(-14), selection: nil,
+                                 objective: "Plan my study time for the next 7 days.")
+        case "regenerating":
+            session.applyPreview(plan: plan(saved: false), notice: nil, generating: .gathering, startedAt: Date().addingTimeInterval(-3),
+                                 selection: nil, objective: "Help me prepare for my next exam.")
+        case "error":
+            session.applyPreview(plan: nil, notice: .error("Couldn't make the plan. Fictional AI service didn't accept the API key.",
+                                                           details: "Fictional diagnostics: stage generation, HTTP 401."),
+                                 generating: nil, startedAt: nil, selection: nil, objective: "Plan my study time for the next 7 days.")
+        case "unsaved", "saved":
+            session.applyPreview(plan: plan(saved: previewState == "saved"), notice: nil, generating: nil, startedAt: nil, selection: nil, objective: "")
+        case "local", "text":
+            session.applyPreview(plan: plan(saved: false, kind: previewState), notice: nil, generating: nil, startedAt: nil, selection: nil, objective: "")
+        case "outofdate":
+            session.applyPreview(plan: plan(saved: false), notice: nil, generating: nil, startedAt: nil,
+                                 selection: classScope ? nil : [first.id], objective: "")
         default:
             break
         }

@@ -1,0 +1,95 @@
+// Build 120's plan markdown for PlanStepsTests' fixture, captured from the build 120 renderer
+// before build 121 added structured steps. Fictional sources only.
+enum PlanStepsGolden {
+    static let render120 = #"""
+### 1. [FICT 101 · Proof draft](lcp://citation/eyJjbGFzc0lEIjoiMDAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwOTAwIiwiaWQiOiIwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMDEiLCJsYWJlbCI6IlByb29mIGRyYWZ0IiwibG9jYXRvciI6eyJ3aG9sZSI6e319LCJwYXlsb2FkU0hBMjU2IjoiMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMSIsInJldmlzaW9uSUQiOiIwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAzMDEiLCJzb3VyY2VJRCI6IjAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDIwMSIsInNvdXJjZUtpbmQiOiJtYXRlcmlhbCJ9)
+
+Due Sun, Dec 6, 2026 at 11:50 PM PST · Canvas: unsubmitted
+
+Draft the proof with two named even numbers.
+
+It is due first.
+
+**Done when** the proof has a clear final line.
+
+About 30 min
+
+[Induction handout](lcp://citation/eyJjbGFzc0lEIjoiMDAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwOTAwIiwiaWQiOiIwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMDMiLCJsYWJlbCI6IkluZHVjdGlvbiBoYW5kb3V0IiwibG9jYXRvciI6eyJ3aG9sZSI6e319LCJwYXlsb2FkU0hBMjU2IjoiMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMyIsInJldmlzaW9uSUQiOiIwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAzMDMiLCJzb3VyY2VJRCI6IjAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDIwMyIsInNvdXJjZUtpbmQiOiJtYXRlcmlhbCJ9)
+
+### 2. [FICT 202 · Narrator essay \[draft\]](lcp://citation/eyJjbGFzc0lEIjoiMDAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwOTAwIiwiaWQiOiIwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMDIiLCJsYWJlbCI6Ik5hcnJhdG9yIGVzc2F5IiwibG9jYXRvciI6eyJ3aG9sZSI6e319LCJwYXlsb2FkU0hBMjU2IjoiMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMiIsInJldmlzaW9uSUQiOiIwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAzMDIiLCJzb3VyY2VJRCI6IjAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDIwMiIsInNvdXJjZUtpbmQiOiJtYXRlcmlhbCJ9)
+
+Due date passed · Mon, Oct 26, 2026 at 8:00 AM PDT · Canvas: unsubmitted
+
+Outline the comparison of the narrators.
+
+It is past due and still open.
+
+**Done when** you have a three-point outline.
+
+### 3. [FICT 101 · Optional puzzle set](lcp://citation/eyJjbGFzc0lEIjoiMDAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwOTAwIiwiaWQiOiIwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMDQiLCJsYWJlbCI6Ik9wdGlvbmFsIHB1enpsZSBzZXQiLCJsb2NhdG9yIjp7Indob2xlIjp7fX0sInBheWxvYWRTSEEyNTYiOiI0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0IiwicmV2aXNpb25JRCI6IjAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDMwNCIsInNvdXJjZUlEIjoiMDAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMjA0Iiwic291cmNlS2luZCI6Im1hdGVyaWFsIn0)
+
+No due date listed · Submission status unknown
+
+Try the first puzzle.
+
+It is optional practice.
+
+**Done when** one puzzle is solved.
+
+### 4. [FICT 101 · Lecture on induction](lcp://citation/eyJjbGFzc0lEIjoiMDAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwOTAwIiwiaWQiOiIwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMDciLCJsYWJlbCI6IkxlY3R1cmUgb24gaW5kdWN0aW9uIiwibG9jYXRvciI6eyJ3aG9sZSI6e319LCJwYXlsb2FkU0hBMjU2IjoiNzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3NyIsInJldmlzaW9uSUQiOiIwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAzMDciLCJzb3VyY2VJRCI6IjAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDIwNyIsInNvdXJjZUtpbmQiOiJtYXRlcmlhbCJ9)
+
+Summarize the base case idea.
+
+It supports the proof.
+
+**Done when** you can state the base case.
+
+About 15 min
+
+### 5. [FICT 202 · Peer review](lcp://citation/eyJjbGFzc0lEIjoiMDAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwOTAwIiwiaWQiOiIwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMDYiLCJsYWJlbCI6IlBlZXIgcmV2aWV3IiwibG9jYXRvciI6eyJ3aG9sZSI6e319LCJwYXlsb2FkU0hBMjU2IjoiNjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NiIsInJldmlzaW9uSUQiOiIwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAzMDYiLCJzb3VyY2VJRCI6IjAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDIwNiIsInNvdXJjZUtpbmQiOiJtYXRlcmlhbCJ9)
+
+Due Sat, Dec 19, 2026 at 5:00 PM PST · Canvas: unsubmitted
+
+Comment on one opening.
+
+Early start.
+
+**Done when** one comment is written.
+
+About 20 min
+"""#
+
+    static let localPlan120 = #"""
+### 1. [FICT 101 · Proof draft](lcp://citation/eyJjbGFzc0lEIjoiMDAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwOTAwIiwiaWQiOiIwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMDEiLCJsYWJlbCI6IlByb29mIGRyYWZ0IiwibG9jYXRvciI6eyJ3aG9sZSI6e319LCJwYXlsb2FkU0hBMjU2IjoiMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMSIsInJldmlzaW9uSUQiOiIwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAzMDEiLCJzb3VyY2VJRCI6IjAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDIwMSIsInNvdXJjZUtpbmQiOiJtYXRlcmlhbCJ9)
+
+Due Sun, Dec 6, 2026 at 11:50 PM PST · Canvas: unsubmitted
+
+> Write a direct proof that the sum of two even numbers is even.
+
+**Done when** you have drafted the requested work and checked it against the instructions above.
+
+### 2. [FICT 202 · Narrator essay \[draft\]](lcp://citation/eyJjbGFzc0lEIjoiMDAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwOTAwIiwiaWQiOiIwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMDIiLCJsYWJlbCI6Ik5hcnJhdG9yIGVzc2F5IiwibG9jYXRvciI6eyJ3aG9sZSI6e319LCJwYXlsb2FkU0hBMjU2IjoiMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMiIsInJldmlzaW9uSUQiOiIwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAzMDIiLCJzb3VyY2VJRCI6IjAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDIwMiIsInNvdXJjZUtpbmQiOiJtYXRlcmlhbCJ9)
+
+Due date passed · Mon, Oct 26, 2026 at 8:00 AM PDT · Canvas: unsubmitted
+
+> Compare the two narrators in the assigned stories.
+
+**Done when** you have drafted the requested work and checked it against the instructions above.
+
+### 3. [FICT 101 · Induction handout](lcp://citation/eyJjbGFzc0lEIjoiMDAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwOTAwIiwiaWQiOiIwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMDMiLCJsYWJlbCI6IkluZHVjdGlvbiBoYW5kb3V0IiwibG9jYXRvciI6eyJ3aG9sZSI6e319LCJwYXlsb2FkU0hBMjU2IjoiMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMyIsInJldmlzaW9uSUQiOiIwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAzMDMiLCJzb3VyY2VJRCI6IjAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDIwMyIsInNvdXJjZUtpbmQiOiJtYXRlcmlhbCJ9)
+
+> Induction proves a statement for every natural number.
+
+Write two practice questions using Induction handout, then answer them from memory.
+
+**Done when** you have checked both answers against the source and corrected any gaps.
+
+### 4. [FICT 101 · Optional puzzle set](lcp://citation/eyJjbGFzc0lEIjoiMDAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwOTAwIiwiaWQiOiIwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAxMDQiLCJsYWJlbCI6Ik9wdGlvbmFsIHB1enpsZSBzZXQiLCJsb2NhdG9yIjp7Indob2xlIjp7fX0sInBheWxvYWRTSEEyNTYiOiI0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0IiwicmV2aXNpb25JRCI6IjAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDMwNCIsInNvdXJjZUlEIjoiMDAwMDAwMDAtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMjA0Iiwic291cmNlS2luZCI6Im1hdGVyaWFsIn0)
+
+No due date listed · Submission status unknown
+
+Draft the first part of Optional puzzle set and mark anything you still need to look up.
+
+**Done when** you have a first draft and a list of remaining work.
+"""#
+}

@@ -485,26 +485,7 @@ struct ClassChatView: View {
             .accessibilityLabel("Attach files")
             .disabled(!canAttach)
             if session.loadingFiles { ProgressView().controlSize(.small) }
-            Menu {
-                if profiles.isEmpty {
-                    Button("Add BYOK Provider…", systemImage: "key") { model.addBYOKProvider() }
-                } else {
-                    Picker("Agent provider", selection: $session.selectedProfileID) {
-                        ForEach(profiles) { profile in
-                            Text("\(profile.name) · \(profile.model)").tag(Optional(profile.id))
-                        }
-                    }
-                    .pickerStyle(.inline)
-                    .labelsHidden()
-                }
-            } label: {
-                Label(selectedProfile.map { "\($0.name) · \($0.model)" } ?? "Choose an agent",
-                      systemImage: "sparkles")
-                    .lineLimit(1)
-            }
-            .menuStyle(.borderlessButton)
-            .frame(maxWidth: 280, alignment: .leading)
-            .accessibilityLabel("Agent provider")
+            AgentProviderMenu(profiles: profiles, selection: $session.selectedProfileID, addProvider: { model.addBYOKProvider() })
             Spacer(minLength: 8)
             if sending {
                 Button("Stop", systemImage: "stop.fill") { session.stop() }
@@ -613,10 +594,7 @@ struct ClassChatView: View {
         }
     }
 
-    private func elapsedLabel(at interval: TimeInterval) -> String {
-        let seconds = max(0, Int(interval.rounded(.down)))
-        return String(format: "%d:%02d", seconds / 60, seconds % 60)
-    }
+    private func elapsedLabel(at interval: TimeInterval) -> String { AgentElapsed.label(interval) }
 
     private func byteLabel(_ bytes: Int) -> String {
         if bytes >= 1_000_000 { return String(format: "%.1f MB", Double(bytes) / 1_000_000) }

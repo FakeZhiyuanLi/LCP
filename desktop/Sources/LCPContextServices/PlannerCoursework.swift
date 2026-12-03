@@ -12,6 +12,61 @@ public struct PlannerSource: Equatable, Sendable, Identifiable {
     public let progress: String?
     public let citation: SourceCitation?
     public var excerpt: String
+    /// Display facts for coursework rows. The model still receives `timing` and `progress`.
+    public var group: Group? = nil
+    public var isPastDue = false
+    /// The row moved up because it matches words in the request.
+    public var matchesRequest = false
+    /// A short due date for the list: "Sun, 11:50 PM" this week, "Oct 26" otherwise.
+    public var dueLabel: String? = nil
+    /// Status only when it adds information ("Not submitted" on past-due work).
+    public var statusNote: String? = nil
+    /// The deadline: the instant, or the start of the day for a date-only deadline, in `dueTimeZoneID`.
+    public var dueDate: Date? = nil
+    public var dueDateOnly = false
+    public var dueTimeZoneID: String? = nil
+
+    /// Where a coursework row falls in the ranking, in ranked order.
+    public enum Group: Int, Sendable, CaseIterable {
+        case thisWeek, pastDueOpen, later, noDate, optional
+
+        public var title: String {
+            switch self {
+            case .thisWeek: "This week"
+            case .pastDueOpen: "Past due · still open"
+            case .later: "Later"
+            case .noDate: "No date"
+            case .optional: "Optional"
+            }
+        }
+    }
+
+    /// A labeled run of consecutive rows. Sections follow the ranked order and never re-sort it.
+    public struct Section: Equatable, Sendable {
+        public let title: String
+        public let rows: [PlannerSource]
+    }
+
+    public static let matchesRequestTitle = "Matches your request"
+
+    /// Splits ranked rows into consecutive runs: rows moved up by request words first, labeled
+    /// "Matches your request", then a subhead whenever the group changes.
+    public static func sections(_ rows: [PlannerSource]) -> [Section] {
+        var sections: [Section] = []
+        var title: String?
+        var current: [PlannerSource] = []
+        for row in rows {
+            let next = row.matchesRequest ? matchesRequestTitle : (row.group?.title ?? "Other")
+            if next != title, let title, !current.isEmpty {
+                sections.append(Section(title: title, rows: current))
+                current = []
+            }
+            title = next
+            current.append(row)
+        }
+        if let title, !current.isEmpty { sections.append(Section(title: title, rows: current)) }
+        return sections
+    }
 
     public var isCoursework: Bool { timing != nil }
 
@@ -65,6 +120,45 @@ struct PlannerCoursework {
         }
     }
 
+    /// "Sun, 11:50 PM" within the coming week, otherwise "Oct 26" (with the year when it differs).
+    func dueLabel(at now: Date) -> String? {
+        guard let due else { return nil }
+        var calendar = Calendar(identifier: .gregorian)
+        let formatter = DateFormatter()
+        formatter.locale = .current
+        switch due {
+        case let .timed(instant, timeZoneID):
+            let zone = TimeZone(identifier: timeZoneID) ?? self.zone
+            calendar.timeZone = zone
+            formatter.timeZone = zone
+            let soon = instant >= now && instant <= now.addingTimeInterval(6 * 86_400)
+            let sameYear = calendar.component(.year, from: instant) == calendar.component(.year, from: now)
+            formatter.setLocalizedDateFormatFromTemplate(soon ? "EEE jmm" : (sameYear ? "MMM d" : "MMM d yyyy"))
+            return formatter.string(from: instant)
+        case .dateOnly(let day):
+            calendar.timeZone = zone
+            formatter.timeZone = zone
+            guard let date = calendar.date(from: DateComponents(year: day.year, month: day.month, day: day.day)) else { return nil }
+            let start = calendar.startOfDay(for: now)
+            let soon = date >= start && date <= start.addingTimeInterval(6 * 86_400)
+            let sameYear = day.year == calendar.component(.year, from: now)
+            formatter.setLocalizedDateFormatFromTemplate(soon ? "EEE MMM d" : (sameYear ? "MMM d" : "MMM d yyyy"))
+            return formatter.string(from: date)
+        }
+    }
+
+    /// Canvas or LCP status, only when it tells the student something the list doesn't.
+    func statusNote(pastDue: Bool) -> String? {
+        if canvas == .missing { return "Marked missing in Canvas" }
+        let marked = personal.filter { $0 != "not_started" || pastDue }
+        if !marked.isEmpty, canvas == nil || canvas == .unsubmitted {
+            if pastDue && marked == ["not_started"] { return "Not submitted" }
+            return "You marked: " + marked.joined(separator: ", ").replacingOccurrences(of: "_", with: " ")
+        }
+        if pastDue { return "Not submitted" }
+        return nil
+    }
+
     var statusLabel: String {
         var labels: [String] = []
         if let canvas { labels.append("Canvas: " + canvas.rawValue) }
@@ -72,13 +166,35 @@ struct PlannerCoursework {
         return labels.isEmpty ? "Submission status unknown" : labels.joined(separator: " · ")
     }
 
-    func source(at now: Date, excerpt: String = "") -> PlannerSource {
-        PlannerSource(id: id, classLabel: course.shortLabel, title: title, kind: kind, timing: deadline(at: now).label,
-                      progress: statusLabel, citation: citation, excerpt: excerpt)
+    func source(at now: Date, excerpt: String = "", group: PlannerSource.Group? = nil, matchesRequest: Bool = false) -> PlannerSource {
+        let timing = deadline(at: now)
+        var dueDateOnly = false
+        var dueZone: String?
+        switch due {
+        case let .timed(_, zoneID): dueZone = TimeZone(identifier: zoneID) != nil ? zoneID : zone.identifier
+        case .dateOnly: dueDateOnly = true; dueZone = zone.identifier
+        case nil: break
+        }
+        return PlannerSource(id: id, classLabel: course.shortLabel, title: title, kind: kind, timing: timing.label,
+                             progress: statusLabel, citation: citation, excerpt: excerpt, group: group, isPastDue: timing.past,
+                             matchesRequest: matchesRequest, dueLabel: dueLabel(at: now), statusNote: statusNote(pastDue: timing.past),
+                             dueDate: timing.date, dueDateOnly: dueDateOnly, dueTimeZoneID: dueZone)
+    }
+
+    /// The ranked coursework as list rows, with the group and request match that placed each one.
+    static func rankedSources(state: ContextState, classes: [ClassEnrollment], terms: [String], now: Date) -> [(row: Self, source: PlannerSource)] {
+        rankedRows(state: state, classes: classes, terms: terms, now: now).map { entry in
+            (entry.row, entry.row.source(at: now, group: entry.group, matchesRequest: entry.topic > 0))
+        }
     }
 
     /// Unknown completion after a past deadline is not evidence of outstanding work.
     static func ranked(state: ContextState, classes: [ClassEnrollment], terms: [String], now: Date) -> [Self] {
+        rankedRows(state: state, classes: classes, terms: terms, now: now).map(\.row)
+    }
+
+    private static func rankedRows(state: ContextState, classes: [ClassEnrollment], terms: [String], now: Date)
+        -> [(row: Self, topic: Int, group: PlannerSource.Group)] {
         let byClass = Dictionary(uniqueKeysWithValues: classes.map { ($0.id, $0) })
         let zones = Dictionary(uniqueKeysWithValues: state.terms.map { ($0.id, $0.timeZoneID) })
         func zone(for course: ClassEnrollment) -> TimeZone {
@@ -118,25 +234,25 @@ struct PlannerCoursework {
         }
 
         let week = now.addingTimeInterval(7 * 86_400)
-        let ranked = rows.compactMap { row -> (row: Self, topic: Int, group: Int, order: Double)? in
+        let ranked = rows.compactMap { row -> (row: Self, topic: Int, group: PlannerSource.Group, order: Double)? in
             guard !row.finished else { return nil }
             let timing = row.deadline(at: now)
             guard !timing.past || row.explicitlyOpen else { return nil }
-            let group: Int
-            if row.optional { group = 4 }
-            else if timing.past { group = 1 }
-            else if let date = timing.date { group = date <= week ? 0 : 2 }
-            else { group = 3 }
+            let group: PlannerSource.Group
+            if row.optional { group = .optional }
+            else if timing.past { group = .pastDueOpen }
+            else if let date = timing.date { group = date <= week ? .thisWeek : .later }
+            else { group = .noDate }
             let seconds = timing.date?.timeIntervalSinceReferenceDate ?? .greatestFiniteMagnitude
             let matches = ChatEvidence.matches(terms, in: "\(row.course.displayLabel) \(row.title)").count
             return (row, matches, group, timing.past ? -seconds : seconds)
         }
         return ranked.sorted { lhs, rhs in
             if lhs.topic != rhs.topic { return lhs.topic > rhs.topic }
-            if lhs.group != rhs.group { return lhs.group < rhs.group }
+            if lhs.group != rhs.group { return lhs.group.rawValue < rhs.group.rawValue }
             if lhs.order != rhs.order { return lhs.order < rhs.order }
             return (lhs.row.title, lhs.row.id.uuidString) < (rhs.row.title, rhs.row.id.uuidString)
-        }.map(\.row)
+        }.map { ($0.row, $0.topic, $0.group) }
     }
 }
 

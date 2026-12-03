@@ -733,7 +733,7 @@ final class WorkspaceModel: ObservableObject {
 
     func openPlanner(for classID: UUID? = nil) {
         let target = classID ?? selectedClassID
-        inWorkspace(target == nil ? "Open Study Planner" : "Open Class Planner") { [self] in
+        inWorkspace(target == nil ? "Open Planner" : "Open Class Plan") { [self] in
             if let target {
                 showClassSection(.planner, for: target)
             } else {
@@ -743,7 +743,8 @@ final class WorkspaceModel: ObservableObject {
     }
 
     @Published private(set) var unsavedChatReplies: [UUID?: UnsavedChatReply] = [:]
-    let agentProviders: AgentProviders
+    /// Replaced only by tests and `--demo` previews (fictional profiles that never send a request).
+    var agentProviders: AgentProviders
     private var chatSessions: [UUID?: ChatSession] = [:]
     private var plannerSessions: [UUID?: PlannerSession] = [:]
     @Published private(set) var transcriptionStatuses: [UUID: String] = [:]
@@ -779,6 +780,8 @@ final class WorkspaceModel: ObservableObject {
     /// Synthetic previews only: the lecture to open in the Lectures tab.
     var previewSelectedRecordingID: UUID?
     var previewScrollToTranscript = false
+    /// Synthetic previews only: scroll the Planner to the plan card's top or bottom.
+    var previewPlannerScroll: String?
     var autoTranscribeOverride: AutoTranscribeAvailability?
     /// The Transcribe Missing sheet for a class, and its run (which outlives the sheet).
     @Published var transcribeMissingClassID: UUID?
@@ -1127,35 +1130,36 @@ final class WorkspaceModel: ObservableObject {
         return "University chat"
     }
 
+    @discardableResult
     func saveAgentPlan(classIDs: [UUID], objective: String, plan: String, profile: AgentProviderProfile,
-                       context: ClassPlannerContext, generatedLocally: Bool = false) {
+                       context: ClassPlannerContext, generatedLocally: Bool = false) -> Bool {
         guard !classIDs.isEmpty, classIDs.count <= 32, Set(classIDs).count == classIDs.count,
               context.classIDs == classIDs,
               classIDs.allSatisfy({ id in state.classes.contains(where: { $0.id == id }) }) else {
             errorMessage = "Save this plan from the same classes whose context was reviewed."
-            return
+            return false
         }
         let trimmedPlan = plan.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedPlan.isEmpty, trimmedPlan.utf8.count <= 262_144 else {
             errorMessage = "The generated plan is empty or exceeds the note size limit."
-            return
+            return false
         }
         let request = objective.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !request.isEmpty,
               request.rangeOfCharacter(from: .controlCharacters.subtracting(.newlines).subtracting(CharacterSet(charactersIn: "\t"))) == nil else {
             errorMessage = "The planning request is empty or invalid."
-            return
+            return false
         }
         let historyBody = "Request\n\(request)\n\nGenerated plan\n\(trimmedPlan)"
         guard historyBody.utf8.count <= 262_144 else {
             errorMessage = "The planning request and generated plan exceed the note size limit."
-            return
+            return false
         }
         let selectedIDs = Set(classIDs)
         guard context.sourceCitations.allSatisfy({ selectedIDs.contains($0.classID) }),
               context.sourceCitations.count <= 128 else {
             errorMessage = "The reviewed planner context contains an invalid source manifest. Refresh it and try again."
-            return
+            return false
         }
         let citationsByClass = Dictionary(grouping: context.sourceCitations, by: \.classID)
         let timestamp = Date.now
@@ -1177,7 +1181,9 @@ final class WorkspaceModel: ObservableObject {
             let labels = entries.map(\.label)
             let destination = labels.count == 1 ? "\(labels[0])'s notes" : "the notes of \(labels.count) classes"
             notice = "Saved the reviewed plan to \(destination)."
+            return true
         }
+        return false
     }
     @discardableResult
     func exportSelectedContext(classID: UUID, materialIDs: [UUID]?, eventFrom: Date?, eventUntil: Date?) -> Bool {

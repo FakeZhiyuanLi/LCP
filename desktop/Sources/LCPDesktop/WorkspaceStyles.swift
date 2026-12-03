@@ -3,6 +3,8 @@ import SwiftUI
 enum WorkspaceLayout {
     static let pageInset: CGFloat = 28
     static let pageWidth: CGFloat = 1_030
+    /// The one corner radius for panels and fields (continuous corners).
+    static let cornerRadius: CGFloat = 12
 }
 
 extension View {
@@ -21,9 +23,19 @@ extension View {
     }
 
     func workspacePanel() -> some View {
-        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: WorkspaceLayout.cornerRadius, style: .continuous)
         return background(WorkspacePalette.surface, in: shape)
             .overlay { shape.strokeBorder(WorkspacePalette.line).allowsHitTesting(false) }
+    }
+
+    /// The panel geometry with an accent outline: agent output waiting for your review.
+    func workspacePanel(highlighted: Bool) -> some View {
+        let shape = RoundedRectangle(cornerRadius: WorkspaceLayout.cornerRadius, style: .continuous)
+        return background(WorkspacePalette.surface, in: shape)
+            .overlay {
+                shape.strokeBorder(highlighted ? WorkspacePalette.accent : WorkspacePalette.line, lineWidth: highlighted ? 1.5 : 1)
+                    .allowsHitTesting(false)
+            }
     }
 
     func workspaceListRow() -> some View {

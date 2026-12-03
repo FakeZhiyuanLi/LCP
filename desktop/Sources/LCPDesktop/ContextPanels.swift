@@ -447,11 +447,11 @@ struct ClassCourseworkPanel: View {
                     .fixedSize(horizontal: false, vertical: true)
             } else {
                 if list.focused.isEmpty {
-                    Text("No upcoming or outstanding coursework found here. You can still plan a review using your readings, notes, and lectures.")
+                    Text("Nothing due right now. You can still plan a review from your readings, notes and lectures.")
                         .font(.callout).foregroundStyle(WorkspacePalette.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 } else {
-                    group("In focus for your plan", rows: list.focused)
+                    group("Up next in your plan", rows: list.focused)
                 }
                 if !list.others.isEmpty {
                     group(list.focused.isEmpty ? "All coursework" : "Other coursework", rows: list.others)
@@ -460,7 +460,7 @@ struct ClassCourseworkPanel: View {
         }
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(WorkspacePalette.tintSurface, in: RoundedRectangle(cornerRadius: 14))
+        .workspacePanel()
         .sheet(item: $editing) { CourseworkEditor(model: model, existing: $0) }
         .sheet(item: $sourceReview) { CourseworkReviewView(model: model, review: $0) }
     }
@@ -516,7 +516,7 @@ struct ClassCourseworkPanel: View {
             }
         }
         .padding(12)
-        .background(WorkspacePalette.surface, in: RoundedRectangle(cornerRadius: 10))
+        .background(WorkspacePalette.canvas, in: RoundedRectangle(cornerRadius: WorkspaceLayout.cornerRadius, style: .continuous))
     }
 
     private func group(_ heading: String, rows: [ClassCourseworkList.Row]) -> some View {
@@ -545,7 +545,7 @@ struct ClassCourseworkPanel: View {
                     if let citation = entry.sourceCitation {
                         Text("Reviewed Canvas source").font(.caption).foregroundStyle(.secondary)
                         FlowCitationLinks(citations: [citation], open: { model.presentedCitation = $0 })
-                        Button("Review Saved Canvas Facts…") { reviewSource(citation.sourceID) }
+                        Button("Check Canvas Details…") { reviewSource(citation.sourceID) }
                             .font(.caption)
                             .accessibilityLabel("Review saved Canvas facts for \(entry.title)")
                     }
@@ -561,7 +561,7 @@ struct ClassCourseworkPanel: View {
                 Image(systemName: "graduationcap").foregroundStyle(WorkspacePalette.accent).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 5) {
                     Text(verbatim: focus.title).font(.headline)
-                    Text("From Canvas · not saved as coursework").font(.caption).foregroundStyle(.secondary)
+                    Text("From Canvas (not in your coursework list yet)").font(.caption).foregroundStyle(.secondary)
                     focusLine(focus)
                 }
                 Spacer()

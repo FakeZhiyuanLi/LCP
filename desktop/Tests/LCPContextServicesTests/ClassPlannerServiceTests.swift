@@ -226,6 +226,9 @@ final class ClassPlannerServiceTests: XCTestCase {
         XCTAssertFalse(result.isLocalReply)
         XCTAssertTrue(result.response.text.contains("Draw a collision chain"))
         XCTAssertTrue(result.response.text.contains("**Done when** you can explain both collision paths."))
+        // Build 121: the validated steps come back with the text.
+        XCTAssertEqual(result.steps?.map(\.action), ["Draw a collision chain and an open-addressed table for the same keys."])
+        XCTAssertEqual(result.steps?.first?.minutes, 15)
         let citation = try XCTUnwrap(result.context.sourceCitations.first)
         XCTAssertTrue(result.response.text.contains(CitationLink.url(for: citation).absoluteString))
         XCTAssertNil(PlannerProviderFixtureProtocol.requestBody["tools"])
@@ -239,6 +242,7 @@ final class ClassPlannerServiceTests: XCTestCase {
         PlannerProviderFixtureProtocol.plannerReply = original.replacingOccurrences(of: "S1", with: "S999")
         let fallback = try await service.generate(classIDs: [enrollment.id], objective: "Explain chaining", profile: profile, apiKey: "fixture-key")
         XCTAssertTrue(fallback.isLocalReply)
+        XCTAssertEqual(fallback.steps?.count, fallback.response.text.components(separatedBy: "\n").filter { $0.hasPrefix("### ") }.count)
         XCTAssertTrue(fallback.response.text.contains("chaining and open addressing"))
         XCTAssertTrue(fallback.response.text.contains("Done when"))
         XCTAssertFalse(fallback.response.text.contains("Draw a collision chain"))
@@ -275,5 +279,89 @@ final class ClassPlannerServiceTests: XCTestCase {
         XCTAssertTrue(prompt.contains("What should I practice next?"))
         XCTAssertTrue(prompt.contains("Hash tables"))
         XCTAssertTrue(prompt.contains("persistent study companion"))
+    }
+}
+
+/// Build 120: coming-up rows carry their group, past-due flag, short date and useful status,
+/// without changing the ranking the request uses. Fictional classes only.
+extension ClassPlannerServiceTests {
+    @MainActor
+    private func groupedFixture() throws -> (ContextRepository, ClassEnrollment, Date, URL) {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let repository = try ContextRepository(rootURL: root)
+        let course = ClassEnrollment(title: "Fictional Logic")
+        try repository.update { $0.classes = [course] }
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        _ = try listing(repository, course: course, path: "assignments/1", title: "Check-in", due: now.addingTimeInterval(3_600), status: .unsubmitted)
+        _ = try listing(repository, course: course, path: "assignments/2", title: "Proof draft", due: now.addingTimeInterval(3 * 86_400))
+        _ = try listing(repository, course: course, path: "assignments/3", title: "Term paper", due: now.addingTimeInterval(20 * 86_400))
+        _ = try listing(repository, course: course, path: "assignments/4", title: "Missing outline", due: now.addingTimeInterval(-2 * 86_400), status: .missing)
+        _ = try listing(repository, course: course, path: "assignments/5", title: "Old worksheet", due: now.addingTimeInterval(-40 * 86_400), status: .unsubmitted)
+        _ = try listing(repository, course: course, path: "assignments/6", title: "Reading response", due: nil)
+        _ = try listing(repository, course: course, path: "assignments/7", title: "Optional practice", due: now.addingTimeInterval(60))
+        return (repository, course, now, root)
+    }
+
+    @MainActor
+    func testComingUpRowsCarryGroupsAndPastDueWithoutChangingTheRanking() throws {
+        let (repository, course, now, root) = try groupedFixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let planner = ClassPlannerService(repository: repository)
+        let rows = planner.courseworkPreview(classIDs: [course.id], objective: "", now: now, limit: nil)
+        let ranked = PlannerCoursework.ranked(state: repository.state, classes: [course], terms: [], now: now)
+        XCTAssertEqual(rows.map(\.id), ranked.map(\.id), "The list keeps the request's ranking")
+        XCTAssertEqual(rows.map(\.title), ["Check-in", "Proof draft", "Missing outline", "Old worksheet", "Term paper", "Reading response", "Optional practice"])
+        XCTAssertEqual(rows.map(\.group), [.thisWeek, .thisWeek, .pastDueOpen, .pastDueOpen, .later, .noDate, .optional])
+        XCTAssertEqual(rows.map(\.isPastDue), [false, false, true, true, false, false, false])
+        XCTAssertEqual(rows.map(\.matchesRequest), Array(repeating: false, count: 7))
+        // Status only when it adds something.
+        XCTAssertNil(rows[0].statusNote, "Upcoming unsubmitted work says nothing extra")
+        XCTAssertEqual(rows[2].statusNote, "Marked missing in Canvas")
+        XCTAssertEqual(rows[3].statusNote, "Not submitted")
+        // Short dates: a time within the coming week, a day otherwise.
+        XCTAssertTrue(try XCTUnwrap(rows[0].dueLabel).contains(":"))
+        XCTAssertFalse(try XCTUnwrap(rows[4].dueLabel).contains(":"))
+        XCTAssertNil(rows[5].dueLabel)
+        // The model still gets the full timing and status.
+        XCTAssertEqual(rows[3].progress, "Canvas: unsubmitted")
+        XCTAssertTrue(try XCTUnwrap(rows[3].timing).hasPrefix("Due date passed"))
+        XCTAssertEqual(PlannerSource.sections(rows).map(\.title), ["This week", "Past due · still open", "Later", "No date", "Optional"])
+        XCTAssertEqual(planner.courseworkPreview(classIDs: [course.id], objective: "", now: now).count, 4, "The class tab keeps four rows")
+    }
+
+    @MainActor
+    func testRequestWordsLabelTheRunTheyMoveUp() throws {
+        let (repository, course, now, root) = try groupedFixture()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let rows = ClassPlannerService(repository: repository).courseworkPreview(classIDs: [course.id], objective: "outline", now: now, limit: nil)
+        let ranked = PlannerCoursework.ranked(state: repository.state, classes: [course],
+                                              terms: ClassPlannerService.topicTerms("outline"), now: now)
+        XCTAssertEqual(rows.map(\.id), ranked.map(\.id))
+        XCTAssertEqual(rows.first?.title, "Missing outline")
+        XCTAssertEqual(rows.map(\.matchesRequest), [true, false, false, false, false, false, false])
+        let sections = PlannerSource.sections(rows)
+        XCTAssertEqual(sections.map(\.title), ["Matches your request", "This week", "Past due · still open", "Later", "No date", "Optional"])
+        XCTAssertEqual(sections[0].rows.map(\.title), ["Missing outline"])
+        XCTAssertEqual(sections.flatMap(\.rows).map(\.id), rows.map(\.id), "Sections never re-sort")
+    }
+
+    func testABlankRequestSendsTheDefaultAndMatchesNoWords() {
+        XCTAssertEqual(ClassPlannerService.request(for: "  \n", acrossClasses: true), ClassPlannerService.defaultObjective(acrossClasses: true))
+        XCTAssertEqual(ClassPlannerService.request(for: "", acrossClasses: false), ClassPlannerService.defaultObjective(acrossClasses: false))
+        XCTAssertEqual(ClassPlannerService.request(for: " Plan my week. ", acrossClasses: true), "Plan my week.")
+        XCTAssertEqual(ClassPlannerService.topicTerms(""), [])
+        XCTAssertEqual(ClassPlannerService.topicTerms(ClassPlannerService.defaultObjective(acrossClasses: true)), [])
+    }
+
+    func testSectionsSplitConsecutiveRunsOnly() {
+        func row(_ title: String, _ group: PlannerSource.Group, match: Bool = false) -> PlannerSource {
+            PlannerSource(id: UUID(), classLabel: "FICT 1", title: title, kind: "assignment", timing: "Due", progress: nil,
+                          citation: nil, excerpt: "", group: group, matchesRequest: match)
+        }
+        let rows = [row("a", .later, match: true), row("b", .thisWeek, match: true), row("c", .thisWeek), row("d", .thisWeek), row("e", .later)]
+        let sections = PlannerSource.sections(rows)
+        XCTAssertEqual(sections.map(\.title), ["Matches your request", "This week", "Later"])
+        XCTAssertEqual(sections.map { $0.rows.map(\.title) }, [["a", "b"], ["c", "d"], ["e"]])
+        XCTAssertEqual(PlannerSource.sections([]), [])
     }
 }
