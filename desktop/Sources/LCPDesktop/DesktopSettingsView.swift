@@ -6,6 +6,14 @@ import LCPContextServices
 /// Settings: General, Classes, Accounts and Agents (formerly eight tabs).
 struct DesktopSettingsView: View {
     @ObservedObject var model: WorkspaceModel
+    /// Synthetic previews only (`--demo` with `--preview-settings-height N`): a taller window, so a
+    /// capture shows sections further down.
+    static var previewHeight: CGFloat? {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard arguments.contains("--demo"), let index = arguments.firstIndex(of: "--preview-settings-height"),
+              arguments.indices.contains(index + 1), let value = Double(arguments[index + 1]) else { return nil }
+        return CGFloat(value)
+    }
     var body: some View {
         TabView(selection: $model.settingsTab) {
             GeneralSettingsTab(model: model, updates: AppUpdater.shared)
@@ -25,7 +33,7 @@ struct DesktopSettingsView: View {
         .scrollContentBackground(.hidden)
         .background(WorkspacePalette.canvas)
         .disabled(model.libraryTransfer == .restore)
-        .frame(width: 700, height: 600)
+        .frame(width: 700, height: Self.previewHeight ?? 600)
     }
 }
 

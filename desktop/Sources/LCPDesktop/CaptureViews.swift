@@ -427,11 +427,8 @@ private struct CaptureControls: View {
                     .padding(.top, 10)
             }
         } label: {
+            // The shared row-toggle style makes the whole row toggle (build 126).
             Label("Recording options", systemImage: "slider.horizontal.3").font(.callout.weight(.medium))
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
-                .onTapGesture { showsOptions.toggle() }
-                .accessibilityAddTraits(.isButton)
         }
     }
 }

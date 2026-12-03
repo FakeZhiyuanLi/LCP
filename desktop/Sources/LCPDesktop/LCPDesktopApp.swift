@@ -25,6 +25,7 @@ struct LCPDesktopApp: App {
     var body: some Scene {
         WindowGroup("LCP", id: "workspace") {
             ScopedWorkspaceView(model: workspace)
+                .disclosureGroupStyle(.rowToggle)
                 .frame(minWidth: 980, minHeight: 660)
                 .preferredColorScheme(workspace.previewColorScheme)
                 .onOpenURL { url in
@@ -86,7 +87,7 @@ struct LCPDesktopApp: App {
                     .disabled(workspace.selectedClassID == nil)
             }
         }
-        Settings { DesktopSettingsView(model: workspace).preferredColorScheme(workspace.previewColorScheme) }
+        Settings { DesktopSettingsView(model: workspace).disclosureGroupStyle(.rowToggle).preferredColorScheme(workspace.previewColorScheme) }
         MenuBarExtra {
             DesktopMenuBarView(model: workspace)
         } label: {
@@ -150,7 +151,7 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
             fallbackWindow = existing
         } else {
             // Keep an explicit native window for menu-bar-scene launch routes.
-            let controller = NSHostingController(rootView: ScopedWorkspaceView(model: workspace).frame(minWidth: 980, minHeight: 660).preferredColorScheme(workspace.previewColorScheme))
+            let controller = NSHostingController(rootView: ScopedWorkspaceView(model: workspace).disclosureGroupStyle(.rowToggle).frame(minWidth: 980, minHeight: 660).preferredColorScheme(workspace.previewColorScheme))
             let window = NSWindow(contentViewController: controller)
             window.title = "LCP"
             window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
@@ -230,6 +231,13 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
             // current-process content, which needs no screen-recording permission.
             // `--preview-wait N` gives slow synthetic content (such as measuring audio) time to finish.
             let wait = arguments.firstIndex(of: "--preview-wait").flatMap { arguments.indices.contains($0 + 1) ? Double(arguments[$0 + 1]) : nil } ?? 0
+            if PreviewDisclosureClick.isRequested {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.8 + min(max(wait, 0), 30)) {
+                    if let main = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil && $0.frame.width >= 900 }) {
+                        PreviewDisclosureClick.click(in: main)
+                    }
+                }
+            }
             // `--preview-context-menu "FICT 101"`: right-clicks that sidebar class row (through LCP's own
             // accessibility tree, in this window only) so the capture shows its context menu.
             if let menuIndex = arguments.firstIndex(of: "--preview-context-menu"), arguments.indices.contains(menuIndex + 1) {
@@ -285,6 +293,13 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
             return
+        }
+        if workspace.allowsSyntheticDiagnostics, PreviewDisclosureClick.isRequested {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) {
+                let settings = NSApp.windows.first { $0.isVisible && $0.identifier?.rawValue.contains("Settings") == true }
+                let main = NSApp.windows.first { $0.isVisible && $0.contentView != nil && $0.frame.width >= 900 }
+                if let window = arguments.contains("--preview-settings") ? settings : main { PreviewDisclosureClick.click(in: window) }
+            }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
             do {
