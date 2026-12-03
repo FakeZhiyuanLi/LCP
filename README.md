@@ -1,12 +1,26 @@
 # LCP Desktop
 
-LCP keeps a university class’s readings, lecture recordings, coursework, and notes together on your Mac. Search a passage and cite the exact revision you read, or share selected material with an agent. You can create a class, record a lecture, and search imported readings offline.
+LCP keeps a university class’s readings, lecture recordings, coursework, and notes together on your Mac. Search a passage and cite the exact revision you read, plan your week with an AI model you choose, or share selected material with an agent. You can create a class, record a lecture, and search imported readings offline.
 
 ## Install on a Mac
 
-The desktop preview runs on **Apple Silicon with macOS 14 or later**. Download the disk image from GitHub Releases, open it, and drag **LCP Desktop** into **Applications**. This preview uses an ad-hoc signature. macOS may require you to approve the first launch in **System Settings → Privacy & Security**. The release page includes a SHA-256 checksum. [Download LCP Desktop](https://lcp.betanine.dev/) · [GitHub releases](https://github.com/FakeZhiyuanLi/LCP/releases) · [Apple’s guide to opening apps you trust](https://support.apple.com/en-us/102445)
+LCP runs on **Apple Silicon with macOS 14 or later**. Download the disk image, open it, and drag **LCP Desktop** into **Applications**. The app is signed but not notarized by Apple, so macOS may ask you to approve the first launch in **System Settings → Privacy & Security**. The release page includes a SHA-256 checksum. [Download LCP Desktop](https://lcp.betanine.dev/) · [GitHub releases](https://github.com/FakeZhiyuanLi/LCP/releases) · [Apple’s guide to opening apps you trust](https://support.apple.com/en-us/102445)
 
-On **Home**, choose **New Class…** and enter a name. Open the class and choose **Materials → Add → Import Files…** to add your first reading. Choose **Record** in the toolbar (or on the class’s **Lectures** tab), pick the class and choose **Record**. Choose **Stop and Finalize** to save the audio under **Lectures**. [Quick start](desktop/GETTING-STARTED.md)
+After the first install, LCP updates itself. Choose **LCP Desktop → Check for Updates…**, read the release notes, and choose **Install Update**. Every update is checked against LCP’s signing key before it is installed, and updates wait while a lecture is recording. To try new builds before everyone else, turn on **Receive test builds** in **Settings → General → Updates**.
+
+On **Home**, choose **New Class…** and enter a name. Open the class and choose **Materials → Add → Import Files…** to add your first reading. Choose **Record** in the toolbar (or on the class’s **Lectures** tab), pick the class and choose **Record**. When you stop, LCP asks before saving the audio under that class’s **Lectures** tab. [Quick start](desktop/GETTING-STARTED.md)
+
+## What you can do
+
+New features reach test builds before the next release, so turn on **Receive test builds** to try them now.
+
+- **Organize your classes.** Each class gets its own colour, used across Home, the sidebar, the Planner and Chat. Change it in **Edit Class…** or from the class’s right-click menu (**Colour**). Drag classes in the sidebar to put them in your own order, or use **Move Up** and **Move Down** (⌥⌘↑ and ⌥⌘↓). Click a term heading to fold its classes.
+- **Keep every revision.** Materials, transcripts and notes are never overwritten. A citation always opens the exact version you read, even after a newer one arrives.
+- **Record and transcribe lectures.** Recordings stay on your Mac unless you choose a synced destination. With your own ElevenLabs key, LCP transcribes a lecture into sentence sections with their times, and only sends audio when you ask it to.
+- **Plan your study time.** The **Planner** sends a snapshot of the classes you select to the AI model you choose and returns a short plan. Each step shows its source, due date, time estimate and a “done when” check, with a timeline of deadlines. You review a plan before saving it to the class’s notes. Nothing in Canvas or your class records changes.
+- **Chat about a class.** Each class has a chat grounded in its own materials, coursework, notes and transcripts, and **Chat** in the sidebar covers all your active classes. Every answer lists the sources it used. Attach files by dragging them in, and save chats to come back to later.
+- **Take notes.** Write study notes, questions and session logs in each class’s **Notes** tab, with exact citations to your sources.
+- **Make it yours.** Choose **Light**, **Dark** or **Match System** in **Settings → General → Appearance**. LCP supports VoiceOver and the system’s **Increase Contrast** setting. Click anywhere on a section row, such as **How it works**, to open or close it.
 
 ## Connect your class materials
 
@@ -14,7 +28,7 @@ On **Home**, choose **New Class…** and enter a name. Open the class and choose
 - **Google Drive, Gmail, and Calendar** use Google OAuth credentials you configure in **Connections**. Drive can link a new class to a matching folder under **School Lectures**, or create one when you grant folder creation. Choose individual files, messages, or events to import.
 - **Gradescope, Piazza, Zoom, and the UCI Registrar** support saved links, downloaded Gradescope PDFs, or public course schedules, depending on the service.
 - **Agents** can read selected classes or materials through the bundled local MCP helper. The Codex CLI connection has been tested with fictional sources. For a chat client that accepts files, export the class context and attach the reviewed Markdown. [Connection and agent setup](desktop/README.md)
-- **BYOK providers** can be added from **Connections → Agents** for an OpenAI-compatible Responses API. Keys stay in the Mac Keychain and the provider test sends no class context. A future subscription transport can reuse this provider surface.
+- **BYOK providers** can be added from **Connections → Agents** for an OpenAI-compatible Responses API. Keys stay in the Mac Keychain and the provider test sends no class context. The Planner and Chat use the provider you choose.
 
 ## Build from source
 
