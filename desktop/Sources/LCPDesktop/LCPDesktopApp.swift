@@ -672,7 +672,7 @@ extension WorkspaceModel {
                 _ = try? MaterialService(repository: repository).importUniversityDocument(document, classID: course.id, provider: "uci-canvas",
                                                                                          remoteID: "fictional/\(number)", title: title)
             }
-            refresh()
+            adoptRepositoryState()
         }
         let profile = AgentProviderProfile(name: "Fictional AI service", baseURL: "https://fictional-ai.example.invalid/v1", model: "fictional-model-1")
         agentProviders = AgentProviders(profiles: { _ in [profile] },
@@ -850,7 +850,7 @@ extension WorkspaceModel {
         recording.currentTranscriptRevisionID = revision.id
         let final = recording
         try repository.update { $0.recordings.append(final); $0.transcriptRevisions.append(revision) }
-        refresh()
+        adoptRepositoryState()
         lectureDurations[recording.id] = wholeRecording ? 120 : duration
         return recording.id
     }
@@ -883,7 +883,7 @@ extension WorkspaceModel {
             $0.materials.append(finalMaterial); $0.materialRevisions.append(revision)
             $0.recordings.append(final); $0.transcriptRevisions.append(transcript)
         }
-        refresh()
+        adoptRepositoryState()
     }
 
     /// Synthetic previews only: a short fictional clip with its ready marker in the (synthetic) inbox folder.

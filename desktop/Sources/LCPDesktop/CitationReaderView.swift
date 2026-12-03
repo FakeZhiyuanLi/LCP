@@ -126,7 +126,7 @@ struct CitationReaderView: View {
                         guard let repository = model.repository else { return }
                         do {
                             try RetrievalService(repository: repository).pin(citation)
-                            model.refresh()
+                            model.adoptRepositoryState()
                             actionError = nil
                         } catch { actionError = error.localizedDescription }
                     }

@@ -517,7 +517,7 @@ private struct UniversitySourceBrowser: View {
             guard let repository = model.repository else { throw DesktopUIError.message("The class library is unavailable.") }
             let stored = try MaterialService(repository: repository).importUniversityDocument(
                 doc, classID: classID, provider: provider, remoteID: remoteID, title: item.title)
-            model.refresh()
+            model.adoptRepositoryState()
             message = "Saved \(stored.title) in this class’s Materials."
             if doc.courseworkContext != nil {
                 courseworkReview = try CourseworkService(repository: repository).reviewCanvasMaterial(stored.id)

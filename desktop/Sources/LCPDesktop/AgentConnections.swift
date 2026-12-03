@@ -484,7 +484,7 @@ struct NewAgentGrantView: View {
         guard let repository = model.repository else { return }
         do {
             try repository.update { try draft.create(in: &$0, includingArchived: model.showArchived) }
-            model.refresh()
+            model.adoptRepositoryState()
             dismiss()
         } catch {
             model.refresh()

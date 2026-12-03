@@ -1,6 +1,7 @@
 import Foundation
 import XCTest
 @testable import LCPContextCore
+import LCPContextServices
 @testable import LCPDesktop
 
 /// Build 125: how long one sidebar reorder takes on a large fictional library, end to end on the
@@ -126,5 +127,59 @@ final class SaveBenchmarkTests: XCTestCase {
         print("BENCH reorder, until saved (includes the one-frame wait): \(ms(total))")
         print("BENCH save work on the main actor (update + adopt): \(ms(save))")
         for name in phases.keys.sorted() { print("BENCH   \(name): \(ms(phases[name]!)) ×\(phases[name]!.count / 6)") }
+    }
+
+    /// Build 126: other saves on the large library, with the full re-read after the save (as before
+    /// 126: `perform` / `refresh()`) and with the adopted state (126: `performSave` /
+    /// `adoptRepositoryState()`). Same library and order, three rounds each.
+    func testOtherSavesOnALargeLibrary() async throws {
+        guard ProcessInfo.processInfo.environment["LCP_BENCHMARK"] == "1" else {
+            throw XCTSkip("Benchmark: run with LCP_BENCHMARK=1")
+        }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("LCP-benchmark-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let library = root.appendingPathComponent("Library")
+        let built = try Self.buildLargeLibrary(at: library)
+        let model = WorkspaceModel(arguments: ["--profile-root", library.path])
+        model.canvasSyncInterval = .manual
+        let repository = try XCTUnwrap(model.repository)
+        let classID = built.classIDs[0]
+        let clock = ContinuousClock()
+        func time(_ work: () throws -> Void) rethrows -> Double {
+            let start = clock.now
+            try work()
+            let elapsed = clock.now - start
+            return Double(elapsed.components.seconds) * 1e3 + Double(elapsed.components.attoseconds) / 1e15
+        }
+        func median(_ values: [Double]) -> String { String(format: "%.1f ms", values.sorted()[values.count / 2]) }
+        func file(_ index: Int) throws -> URL {
+            let url = root.appendingPathComponent("fictional-note-\(index).txt")
+            try Data("Fictional study note \(index) about proofs and examples.".utf8).write(to: url)
+            return url
+        }
+        func proposal(_ index: Int) -> UUID {
+            let proposal = AgentProposal(classID: classID, agentIdentity: "Fictional agent", idempotencyKey: "bench-\(index)",
+                                         title: "Fictional review \(index)", body: "- Practise two proofs")
+            model.mutate { $0.proposals.append(proposal) }
+            return proposal.id
+        }
+        var link = ([Double](), [Double]()), imports = ([Double](), [Double]()), accepts = ([Double](), [Double]())
+        for round in 0..<3 {
+            link.0.append(try time {
+                try repository.update { $0.classes[0].canvasCourseID = "9\(round)1"; $0.classes[0].canvasAutoImportEnabled = true }
+                model.refresh()
+            })
+            link.1.append(time { XCTAssertTrue(model.storeCanvasLink(classID: classID, courseID: "9\(round)2")) })
+            let before = try file(round * 2), after = try file(round * 2 + 1)
+            imports.0.append(time { model.perform { _ = try MaterialService(repository: repository).importMaterial(from: before, classID: classID) } })
+            imports.1.append(time { model.performSave { _ = try MaterialService(repository: repository).importMaterial(from: after, classID: classID) } })
+            let first = proposal(round * 2), second = proposal(round * 2 + 1)
+            accepts.0.append(time { model.perform { _ = try ProposalService(repository: repository).accept(first) } })
+            accepts.1.append(time { model.acceptProposal(second) })
+            XCTAssertNil(model.errorMessage)
+        }
+        print("BENCH link a Canvas course (save part): before \(median(link.0)), after \(median(link.1))")
+        print("BENCH import one small material: before \(median(imports.0)), after \(median(imports.1))")
+        print("BENCH accept a proposal as a note: before \(median(accepts.0)), after \(median(accepts.1))")
     }
 }

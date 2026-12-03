@@ -646,7 +646,7 @@ struct CourseworkEditor: View {
                     preserving: existing?.relatedCitations ?? [])
             }
             _ = try service.save(item, expectedVersion: existing?.version)
-            model.refresh()
+            model.adoptRepositoryState()
             dismiss()
         } catch { feedback = error.localizedDescription }
     }

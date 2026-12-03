@@ -48,7 +48,7 @@ struct ChatFileRow: View {
 
     private func save(to classID: UUID) {
         guard let repository = model.repository else { return }
-        model.perform { try ChatFilingTool.file(file.id, from: threadID, to: classID, in: repository) }
+        model.performSave { try ChatFilingTool.file(file.id, from: threadID, to: classID, in: repository) }
     }
 
     private func exportCopy() {

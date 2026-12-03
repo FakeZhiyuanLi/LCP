@@ -435,7 +435,7 @@ private struct LectureDetailView: View {
     }
     private func bookmark(_ revision: TranscriptRevision, cueIndex: Int) {
         guard let repository = model.repository, let classID = recording.classID else { return }
-        model.perform {
+        model.performSave {
             let source = try RetrievalService(repository: repository).pin(citation(revision, cueIndex: cueIndex))
             try repository.update { $0.activities.append(ActivityEntry(classID: classID, kind: "bookmark", title: source.label, body: revision.cues[cueIndex].text, citations: [source])) }
             model.notice = "Bookmarked the exact cue and retained its revision."

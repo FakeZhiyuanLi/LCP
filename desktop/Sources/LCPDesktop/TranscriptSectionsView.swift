@@ -40,7 +40,8 @@ import LCPContextServices
                 items[index].status = .skipped(reason.hasPrefix("Skipped") ? reason : "Skipped: \(reason)")
             }
         }
-        model.refresh()
+        // Each commit saved through `update`; a skipped item saved nothing.
+        model.adoptRepositoryState()
     }
 }
 

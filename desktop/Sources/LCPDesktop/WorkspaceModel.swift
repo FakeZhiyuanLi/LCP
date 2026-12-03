@@ -260,9 +260,26 @@ final class WorkspaceModel: ObservableObject {
         refresh()
         return true
     }
+    /// Runs an operation, then reads the library back in full. For operations that only read, or
+    /// whose writes don't go through `ContextRepository.update` (so the repository's state and
+    /// availability may not be current), and to pick up changes made outside this workspace.
     func perform(_ operation: () throws -> Void) {
         do { try operation(); refresh() }
         catch { errorMessage = error.localizedDescription }
+    }
+
+    /// Runs an operation whose library writes all go through `ContextRepository.update` (with any
+    /// `storePayload` it needs), then adopts the state `update` wrote instead of reading, validating
+    /// and hashing it all again (build 126). If any step throws, the library is read back in full so
+    /// the workspace shows exactly what is stored.
+    func performSave(_ operation: () throws -> Void) {
+        do {
+            try operation()
+            adoptRepositoryState()
+        } catch {
+            errorMessage = error.localizedDescription
+            refresh()
+        }
     }
     func mutate(_ operation: (inout ContextState) throws -> Void) {
         guard let repository else { return }
@@ -315,7 +332,15 @@ final class WorkspaceModel: ObservableObject {
     }
 
     func linkCanvasCourse(classID: UUID, courseID: String) {
-        guard Int64(courseID).map({ $0 > 0 }) == true, let repository else { return }
+        guard storeCanvasLink(classID: classID, courseID: courseID) else { return }
+        notice = "Canvas course linked. Automatic refresh is now enabled for this class."
+        syncCanvasNow()
+    }
+
+    /// The save part of linking a Canvas course (no network).
+    @discardableResult
+    func storeCanvasLink(classID: UUID, courseID: String) -> Bool {
+        guard Int64(courseID).map({ $0 > 0 }) == true, let repository else { return false }
         do {
             try repository.update { state in
                 guard let index = state.classes.firstIndex(where: { $0.id == classID }) else {
@@ -324,10 +349,12 @@ final class WorkspaceModel: ObservableObject {
                 state.classes[index].canvasCourseID = courseID
                 state.classes[index].canvasAutoImportEnabled = true
             }
-            refresh()
-            notice = "Canvas course linked. Automatic refresh is now enabled for this class."
-            syncCanvasNow()
-        } catch { errorMessage = error.localizedDescription }
+            adoptRepositoryState()
+            return true
+        } catch {
+            errorMessage = error.localizedDescription
+            return false
+        }
     }
 
     func setCanvasAutoImport(classID: UUID, enabled: Bool) {
@@ -341,7 +368,7 @@ final class WorkspaceModel: ObservableObject {
                 state.classes[index].canvasAutoImportEnabled = enabled
                 hasLinkedCourse = state.classes[index].canvasCourseID != nil
             }
-            refresh()
+            adoptRepositoryState()
             notice = enabled
                 ? "Automatic Canvas import is enabled for this class."
                 : "Automatic Canvas import is paused for this class."
@@ -359,19 +386,20 @@ final class WorkspaceModel: ObservableObject {
                 state.classes[index].canvasCourseID = nil
                 state.classes[index].canvasAutoImportEnabled = nil
             }
-            refresh()
+            adoptRepositoryState()
             notice = "Automatic Canvas refresh is disabled for this class."
         } catch { errorMessage = error.localizedDescription }
     }
 
-    func refreshCanvasReviewQueue() {
+    /// `rereadingLibrary: false` right after this workspace's own save, whose state it has adopted.
+    func refreshCanvasReviewQueue(rereadingLibrary: Bool = true) {
         guard let repository else {
             canvasSyncPendingReviews = []
             return
         }
         do {
-            try repository.refresh()
-            state = repository.state
+            if rereadingLibrary { try repository.refresh() }
+            adoptRepositoryState()
         } catch {
             canvasSyncPendingReviews = []
             return
@@ -407,8 +435,7 @@ final class WorkspaceModel: ObservableObject {
             throw DesktopUIError.message("This assignment's class is no longer in the library.")
         }
         _ = try CourseworkService(repository: repository).accept(review)
-        refresh()
-        refreshCanvasReviewQueue()
+        refreshCanvasReviewQueue(rereadingLibrary: false)
     }
 
     private func startCanvasSync(force: Bool) {
@@ -486,8 +513,8 @@ final class WorkspaceModel: ObservableObject {
                         failures.append("\(source.item.title): \(error.localizedDescription)")
                     }
                 }
-                self.refresh()
-                self.refreshCanvasReviewQueue()
+                // Every import above saved through `update` (a failed item saved nothing).
+                self.refreshCanvasReviewQueue(rereadingLibrary: false)
                 let completedAt = Date.now
                 self.canvasSyncLastRun = completedAt
                 UserDefaults.standard.set(completedAt, forKey: Self.canvasSyncLastRunKey(for: self.rootURL))
@@ -552,7 +579,7 @@ final class WorkspaceModel: ObservableObject {
         panel.allowsMultipleSelection = true
         panel.message = "LCP keeps an immutable copy of each original. Text, Markdown, PDF, and RTF can be searched."
         guard panel.runModal() == .OK else { return }
-        perform {
+        performSave {
             let service = MaterialService(repository: repository)
             for url in panel.urls { _ = try service.importMaterial(from: url, classID: classID) }
             notice = "Added \(panel.urls.count) material\(panel.urls.count == 1 ? "" : "s") to \(classLabel)."
@@ -941,7 +968,8 @@ final class WorkspaceModel: ObservableObject {
         try work.save(result, in: repository)
         await Task.detached(priority: .utility) { work.finish(result) }.value
         guard rootURL == root else { return }
-        refresh()
+        // `save` stored the transcript and saved it through `update`.
+        adoptRepositoryState()
     }
 
     func cancelLocalTranscription(_ recordingID: UUID) {
@@ -1145,9 +1173,13 @@ final class WorkspaceModel: ObservableObject {
                 }
             }
         }
-        do { try repository.update(appendTurn) }
-        catch is AlreadySaved { /* The same reply was committed on a previous attempt. */ }
-        refresh()
+        do {
+            try repository.update(appendTurn)
+            adoptRepositoryState()
+        } catch is AlreadySaved {
+            // The same reply was committed on a previous attempt; read the library back in full.
+            refresh()
+        }
     }
 
     private func newChatTitle(for request: String, classID: UUID?, state: ContextState) -> String {
@@ -1256,11 +1288,11 @@ final class WorkspaceModel: ObservableObject {
     }
     func acceptProposal(_ id: UUID) {
         guard let repository else { return }
-        perform { _ = try ProposalService(repository: repository).accept(id); notice = "Reviewed proposal saved to class notes." }
+        performSave { _ = try ProposalService(repository: repository).accept(id); notice = "Reviewed proposal saved to class notes." }
     }
     func rejectProposal(_ id: UUID) {
         guard let repository else { return }
-        perform { try ProposalService(repository: repository).reject(id) }
+        performSave { try ProposalService(repository: repository).reject(id) }
     }
     func initializeCapture(makeCoordinator: (@MainActor () throws -> CaptureCoordinator)? = nil) {
         guard capture == nil else { return }
@@ -1385,7 +1417,7 @@ final class WorkspaceModel: ObservableObject {
         do {
             _ = try FeedImporter(repository: repository).importGeneration(from: feed)
             lastImportedFeedIndex = bytes; lastAttemptedFeedIndex = bytes; lastFeedError = nil
-            refresh()
+            adoptRepositoryState()
         } catch {
             let message = error.localizedDescription
             if bytes != lastAttemptedFeedIndex || message != lastFeedError {
@@ -1409,7 +1441,7 @@ final class WorkspaceModel: ObservableObject {
     }
     private func purgeUnpinnedTranscriptCaches() {
         guard let repository else { return }
-        perform {
+        performSave {
             _ = try repository.purgeUnpinnedTranscriptCaches()
             lastImportedFeedIndex = nil; lastAttemptedFeedIndex = nil
             automaticFeedSuspendedIndex = readFeedIndexHint(rootURL.appendingPathComponent("Feed/index.json"))
@@ -1418,7 +1450,7 @@ final class WorkspaceModel: ObservableObject {
     }
     func importFeed(from url: URL) {
         guard let repository else { return }
-        perform {
+        performSave {
             let result = try FeedImporter(repository: repository).importGeneration(from: url)
             if url.standardizedFileURL == rootURL.appendingPathComponent("Feed", isDirectory: true).standardizedFileURL {
                 lastImportedFeedIndex = readFeedIndexHint(url.appendingPathComponent("index.json")); automaticFeedSuspendedIndex = nil
@@ -1527,7 +1559,7 @@ final class WorkspaceModel: ObservableObject {
             state.activities.append(ActivityEntry(classID: classes[0].id, kind: "study_log", title: "Review collision strategies", body: "Compared chaining and open addressing. Open question: how does clustering affect expected lookup time?"))
             state.coursework.append(CourseworkItem(classID: classes[0].id, title: "Hash Table Practice", kind: "assignment", due: .dateOnly(LocalDate(year: 2026, month: 11, day: 24)), status: "in_progress"))
         }
-        refresh(); selection = .classDetail(classes[0].id)
+        adoptRepositoryState(); selection = .classDetail(classes[0].id)
         notice = "Demo profile: fictional classes only. Your personal library and recorder are unchanged."
     }
 }

@@ -258,7 +258,7 @@ struct MaterialLibraryView: View {
     private func revise(_ material: SourceMaterial) {
         guard let repository = model.repository else { return }; let panel = NSOpenPanel(); panel.title = "Add Revised Material"; panel.canChooseDirectories = false
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        model.perform { _ = try MaterialService(repository: repository).reviseMaterial(materialID: material.id, from: url) }
+        model.performSave { _ = try MaterialService(repository: repository).reviseMaterial(materialID: material.id, from: url) }
     }
     private func relink(_ revision: MaterialRevision) {
         guard let repository = model.repository else { return }; let panel = NSOpenPanel(); panel.title = "Relink Exact Original"; panel.message = "The selected file must match this revision's original digest. A changed document belongs in a new revision."; panel.canChooseDirectories = false
@@ -350,7 +350,7 @@ struct WebLinkEditor: View {
             } else {
                 _ = try service.addWebLink(classID: classID, title: title, urlString: address)
             }
-            model.refresh()
+            model.adoptRepositoryState()
             dismiss()
         } catch { failure = error.localizedDescription }
     }

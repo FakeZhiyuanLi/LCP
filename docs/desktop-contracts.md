@@ -389,6 +389,15 @@ and after transcript cache cleanup, so damage made outside the app is reported a
 before. Within one save each payload is read and hashed at most once. There is no
 digest cache that outlives a save.
 
+From build 126 every desktop action whose writes all go through `update` (with any
+`storePayload` it needs) adopts that state the same way: imports, Canvas linking and
+sync, proposals, bookmarks, pins, web links, coursework, transcript refinement and
+feed imports. If any step of such an action fails, the workspace reads the library
+back in full. Actions that only read, or that write outside `update` (relinking a
+damaged original, restore), and every path that exists to see changes made outside
+the workspace (launch, Refresh, `refreshIfChanged`, opening a citation link,
+reviewing an association change, the Drive folder link) keep the full read.
+
 Sidebar reorders (Move Up/Down, drag, Sort Term A to Z) update the workspace's state
 at once and save after the next frame, one at a time in order; a failed save restores
 the saved order and reports the error.

@@ -332,7 +332,7 @@ extension WorkspaceModel {
             throw error
         }
         lectureDurations[recordingID] = nil
-        refresh()
+        adoptRepositoryState()
         notice = "Moved to Trash: \(recording.filename)"
     }
 

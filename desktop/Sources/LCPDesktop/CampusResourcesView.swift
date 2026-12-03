@@ -81,7 +81,7 @@ private struct CampusLinkImportView: View {
                 }
             }
             _ = try service.addWebLink(classID: classID, title: name, urlString: reference.url.absoluteString)
-            model.refresh()
+            model.adoptRepositoryState()
             feedback = "Saved \(name) to class materials."
         } catch { feedback = error.localizedDescription }
     }
@@ -133,7 +133,7 @@ private struct GradescopeImportView: View {
                 }
             }
             _ = try service.addWebLink(classID: classID, title: name, urlString: reference.url.absoluteString)
-            model.refresh()
+            model.adoptRepositoryState()
             feedback = "Saved \(name) to class materials."
         } catch { feedback = error.localizedDescription }
     }
@@ -149,7 +149,7 @@ private struct GradescopeImportView: View {
             let doc = try reference.gradedPDF(at: file)
             let stored = try MaterialService(repository: repo).importUniversityDocument(doc, classID: classID,
                 provider: "gradescope", remoteID: reference.url.path, title: name)
-            model.refresh()
+            model.adoptRepositoryState()
             feedback = "Imported \(stored.title). Open the saved PDF in Materials."
         } catch { feedback = error.localizedDescription }
     }
@@ -256,7 +256,7 @@ private struct RegistrarImportView: View {
         do {
             let stored = try MaterialService(repository: repo).importUniversityDocument(doc, classID: classID,
                 provider: "uci-registrar", remoteID: selected.remoteID, title: selected.title)
-            model.refresh()
+            model.adoptRepositoryState()
             feedback = "Imported \(stored.title) to class materials."
         } catch { feedback = error.localizedDescription }
     }
