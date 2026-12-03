@@ -30,10 +30,11 @@ extension WorkspaceModel {
         return errorMessage == nil
     }
 
-    /// A dropped class row. Refused (false, nothing saved) in another term or onto itself.
+    /// A class dropped into a gap of its term's visible rows (gap k is between row k−1 and row k).
+    /// Refused (false, nothing saved) for another term, a gap beside the class, or an out-of-range gap.
     @discardableResult
-    func dropClass(_ id: UUID, onto target: UUID, after: Bool) -> Bool {
-        guard let positions = ClassOrder.positions(dropping: id, onto: target, after: after, in: state.classes) else { return false }
+    func dropClass(_ id: UUID, toGap gap: Int, termID: UUID?) -> Bool {
+        guard let positions = ClassOrder.positions(moving: id, toGap: gap, termID: termID, in: state.classes, visible: isListed) else { return false }
         applyPositions(positions)
         return errorMessage == nil
     }
@@ -112,53 +113,93 @@ enum ClassRowDrag {
     static let type = UTType(exportedAs: "org.lcp.desktop.class-row")
 }
 
-struct ClassDropIndicator: Equatable {
-    let classID: UUID
-    let after: Bool
+/// Where a dragged class would land: a gap in one term's list of visible rows.
+struct ClassDropGap: Equatable {
+    let termKey: String
+    let gap: Int
 }
 
-/// Drops on a class row: the dragged class lands before or after it, within the same term only.
-struct ClassRowDropDelegate: DropDelegate {
-    let target: ClassEnrollment
-    let rowHeight: CGFloat
+/// Maps the pointer to a gap between rows, from the rows' real frames (top to bottom, in the rows'
+/// container). Gap k is between row k−1 and row k; each row's midpoint is the boundary, so the
+/// spacing between two rows belongs to the gap between them.
+enum ClassDropGeometry {
+    static func gap(at y: CGFloat, rows: [CGRect]) -> Int {
+        rows.filter { $0.midY <= y }.count
+    }
+
+    /// The line's centre: the top edge for gap 0, the bottom edge for gap n, otherwise the middle
+    /// of the spacing between the two rows.
+    static func lineY(gap: Int, rows: [CGRect]) -> CGFloat? {
+        guard !rows.isEmpty, (0...rows.count).contains(gap) else { return nil }
+        if gap == 0 { return rows[0].minY }
+        if gap == rows.count { return rows[rows.count - 1].maxY }
+        return (rows[gap - 1].maxY + rows[gap].minY) / 2
+    }
+}
+
+/// Collects class row frames in their term's container.
+struct ClassRowFramesKey: PreferenceKey {
+    static var defaultValue: [UUID: CGRect] { [:] }
+    static func reduce(value: inout [UUID: CGRect], nextValue: () -> [UUID: CGRect]) {
+        value.merge(nextValue()) { _, new in new }
+    }
+}
+
+/// One drop target per term: its whole list of visible class rows, gaps included. Only a class from
+/// the same term is accepted; the gaps beside it show no line and drop nothing.
+struct TermRowsDropDelegate: DropDelegate {
+    let termID: UUID?
+    let rows: [ClassEnrollment]
+    let frames: [UUID: CGRect]
     let model: WorkspaceModel
     @Binding var dragging: UUID?
-    @Binding var indicator: ClassDropIndicator?
+    @Binding var indicator: ClassDropGap?
 
-    private var draggedClass: ClassEnrollment? {
-        dragging.flatMap { id in model.state.classes.first { $0.id == id } }
+    private var termKey: String { WorkspaceModel.termKey(termID) }
+
+    /// The gap under the pointer, or nil when the drag isn't for this term or wouldn't move anything.
+    func targetGap(_ info: DropInfo) -> Int? {
+        Self.targetGap(dragging: dragging, isClassRow: info.hasItemsConforming(to: [ClassRowDrag.type]),
+                       y: info.location.y, rows: rows, frames: frames)
+    }
+
+    /// The drop decision on its own. It depends on the dragged class and the pointer, never on the
+    /// insertion line, so a line already cleared by the mouse-up watcher can't refuse a drop.
+    static func targetGap(dragging: UUID?, isClassRow: Bool, y: CGFloat, rows: [ClassEnrollment], frames: [UUID: CGRect]) -> Int? {
+        guard isClassRow, let dragging, let index = rows.firstIndex(where: { $0.id == dragging }) else { return nil }
+        let rects = rows.compactMap { frames[$0.id] }
+        guard rects.count == rows.count else { return nil }
+        let gap = ClassDropGeometry.gap(at: y, rows: rects)
+        return ClassOrder.isNoOpGap(gap, draggedIndex: index) ? nil : gap
     }
 
     func validateDrop(info: DropInfo) -> Bool {
-        guard info.hasItemsConforming(to: [ClassRowDrag.type]), let dragged = draggedClass else { return false }
-        return dragged.id != target.id && dragged.termID == target.termID
+        guard info.hasItemsConforming(to: [ClassRowDrag.type]), let dragging else { return false }
+        return rows.contains { $0.id == dragging }
     }
 
     func dropEntered(info: DropInfo) { update(info) }
 
     func dropUpdated(info: DropInfo) -> DropProposal? {
-        guard validateDrop(info: info) else {
-            if indicator?.classID == target.id { indicator = nil }
-            return DropProposal(operation: .forbidden)
-        }
         update(info)
-        return DropProposal(operation: .move)
+        return DropProposal(operation: targetGap(info) == nil ? .forbidden : .move)
     }
 
-    func dropExited(info: DropInfo) {
-        if indicator?.classID == target.id { indicator = nil }
-    }
+    func dropExited(info: DropInfo) { clear() }
 
     func performDrop(info: DropInfo) -> Bool {
-        defer { indicator = nil; dragging = nil }
-        guard validateDrop(info: info), let dragged = draggedClass else { return false }
-        return model.dropClass(dragged.id, onto: target.id, after: info.location.y > rowHeight / 2)
+        defer { clear(); dragging = nil }
+        guard let gap = targetGap(info), let dragging else { return false }
+        return model.dropClass(dragging, toGap: gap, termID: termID)
     }
 
     private func update(_ info: DropInfo) {
-        guard validateDrop(info: info) else { return }
-        let next = ClassDropIndicator(classID: target.id, after: info.location.y > rowHeight / 2)
-        if indicator != next { indicator = next }
+        let next = targetGap(info).map { ClassDropGap(termKey: termKey, gap: $0) }
+        if next == nil { clear() } else if indicator != next { indicator = next }
+    }
+
+    private func clear() {
+        if indicator?.termKey == termKey { indicator = nil }
     }
 }
 

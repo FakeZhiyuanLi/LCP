@@ -83,7 +83,7 @@ final class SidebarCustomizationTests: XCTestCase {
         XCTAssertFalse(l.model.canMoveClass(l.id("FICT 900"), by: -1), "Alone in its term")
         XCTAssertFalse(l.model.moveClass(l.id("FICT 100"), by: -1))
         XCTAssertTrue(l.model.moveClass(l.id("FICT 100"), by: 1))
-        XCTAssertTrue(l.model.dropClass(l.id("FICT 400"), onto: l.id("FICT 200"), after: false))
+        XCTAssertTrue(l.model.dropClass(l.id("FICT 400"), toGap: 0, termID: l.fall.id))
         XCTAssertEqual(codes(l.model.activeClasses).prefix(4), ["FICT 400", "FICT 200", "FICT 100", "FICT 300"])
         XCTAssertEqual(l.model.classColors, colours, "Reordering never changes a default colour")
         l.model.sortTermAToZ(l.fall.id)
@@ -95,7 +95,7 @@ final class SidebarCustomizationTests: XCTestCase {
     func testADropInAnotherTermChangesNothing() {
         let l = library()
         let revision = l.model.state.revision
-        XCTAssertFalse(l.model.dropClass(l.id("FICT 100"), onto: l.id("FICT 900"), after: false))
+        XCTAssertFalse(l.model.dropClass(l.id("FICT 100"), toGap: 0, termID: l.spring.id))
         XCTAssertEqual(l.model.state.revision, revision, "Nothing saved")
         XCTAssertTrue(l.model.state.classes.allSatisfy { $0.sidebarPosition == nil })
     }

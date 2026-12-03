@@ -145,7 +145,9 @@ private struct WorkspaceSidebar: View {
     @State private var hoveredRoute: WorkspaceRoute?
     /// The class row being dragged and where it would land (build 123).
     @State private var draggingClassID: UUID?
-    @State private var dropIndicator: ClassDropIndicator?
+    @State private var dropGap: ClassDropGap?
+    /// Each term's class row frames, in that term's rows container (build 124).
+    @State private var rowFrames: [String: [UUID: CGRect]] = [:]
     /// The ring shows only for keyboard focus, not the initial focus at launch or a click.
     @State private var keyboardFocus = false
 
@@ -176,9 +178,7 @@ private struct WorkspaceSidebar: View {
                         }
                         ForEach(model.visibleClassGroups) { group in
                             termHeader(group)
-                            ForEach(model.sidebarRows(in: group)) { course in
-                                classRow(course, color: classColors[course.id])
-                            }
+                            termRows(group, colors: classColors)
                         }
                     }
                     .padding(.horizontal, 10).padding(.bottom, 12)
@@ -315,15 +315,69 @@ private struct WorkspaceSidebar: View {
         }
     }
 
+    /// A term's visible class rows as one drop target, gaps included. The rows report their real
+    /// frames in this container, and one line marks the gap the class would land in.
+    private func termRows(_ group: WorkspaceClassGroup, colors: [UUID: ClassColor]) -> some View {
+        let rows = model.sidebarRows(in: group)
+        let key = WorkspaceModel.termKey(group.term?.id)
+        let space = "class-rows-\(key)"
+        let frames = rowFrames[key] ?? [:]
+        let shown = (dropGap ?? model.previewDropGap).flatMap { $0.termKey == key ? $0.gap : nil }
+        let lineY = shown.flatMap { gap in ClassDropGeometry.lineY(gap: gap, rows: rows.compactMap { frames[$0.id] }) }
+        // A folded term shows at most the selected class, so it takes no drops.
+        let dropRows = model.isTermCollapsed(group.term?.id) ? [] : rows
+        return VStack(alignment: .leading, spacing: 3) {
+            ForEach(rows) { course in
+                classRow(course, color: colors[course.id])
+                    .background {
+                        GeometryReader { proxy in
+                            Color.clear.preference(key: ClassRowFramesKey.self, value: [course.id: proxy.frame(in: .named(space))])
+                        }
+                    }
+            }
+        }
+        .coordinateSpace(name: space)
+        .onPreferenceChange(ClassRowFramesKey.self) { rowFrames[key] = $0 }
+        .overlay(alignment: .topLeading) {
+            if let lineY {
+                HStack(spacing: 0) {
+                    Circle().strokeBorder(WorkspacePalette.accent, lineWidth: 2).frame(width: 8, height: 8)
+                    Rectangle().fill(WorkspacePalette.accent).frame(height: 2)
+                }
+                .frame(height: 8)
+                .offset(y: lineY - 4)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
+        }
+        .onDrop(of: [ClassRowDrag.type], delegate: TermRowsDropDelegate(
+            termID: group.term?.id, rows: dropRows, frames: frames, model: model,
+            dragging: $draggingClassID, indicator: $dropGap))
+    }
+
+    /// Clears the insertion line once the mouse button is up, so no line is left behind after a drop
+    /// outside the sidebar or a cancelled drag. It never clears `draggingClassID`: the hardware can
+    /// report the button up a few milliseconds before the drag session calls `performDrop`, which
+    /// still needs the ID. `performDrop` clears it, and the next `onDrag` replaces it. A stale ID
+    /// after a cancelled drag is harmless: the drop delegate also requires the app-internal class-row
+    /// type, which only LCP's own `onDrag` provides, and `onDrag` sets the ID before that drag starts.
+    private func watchForDragEnd() {
+        let timer = Timer(timeInterval: 0.15, repeats: true) { timer in
+            guard NSEvent.pressedMouseButtons & 1 == 0 else { return }
+            timer.invalidate()
+            Task { @MainActor in dropGap = nil }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
     /// A class row: select, context menu, drag to reorder within its term, VoiceOver move actions.
     private func classRow(_ course: ClassEnrollment, color: ClassColor?) -> some View {
         let subtitle = course.displayLabel == course.title ? nil : course.title
-        let shown = dropIndicator ?? model.previewDropIndicator
-        let indicator = shown?.classID == course.id ? shown : nil
         return row(.classDetail(course.id), title: course.shortLabel, subtitle: subtitle, icon: "book.closed", iconColor: color)
             .contextMenu { ClassMenuItems(model: model, enrollment: course, includeOpen: true) }
             .onDrag {
                 draggingClassID = course.id
+                watchForDragEnd()
                 let provider = NSItemProvider()
                 // App-internal and this-process only: Finder, other apps and LCP's file and text
                 // drop targets don't accept this type.
@@ -336,20 +390,6 @@ private struct WorkspaceSidebar: View {
                 ClassBadge(course, color: color, font: .system(size: 13, weight: .semibold))
                     .padding(.horizontal, 10).padding(.vertical, 6)
                     .background(WorkspacePalette.surface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            }
-            .onDrop(of: [ClassRowDrag.type], delegate: ClassRowDropDelegate(
-                target: course, rowHeight: subtitle == nil ? 34 : 46, model: model,
-                dragging: $draggingClassID, indicator: $dropIndicator))
-            .overlay(alignment: indicator?.after == true ? .bottom : .top) {
-                if indicator != nil {
-                    HStack(spacing: 0) {
-                        Circle().strokeBorder(WorkspacePalette.accent, lineWidth: 2).frame(width: 8, height: 8)
-                        Rectangle().fill(WorkspacePalette.accent).frame(height: 2)
-                    }
-                    .offset(y: indicator?.after == true ? 2 : -2)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-                }
             }
             .background {
                 if model.recordsPreviewRowFrames {

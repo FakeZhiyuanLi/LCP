@@ -66,15 +66,29 @@ public enum ClassOrder {
         positions(moving: id, by: delta, in: classes, visible: visible) != nil
     }
 
-    /// A drag of one class onto another, before or after it. Nil when the target is in another term,
-    /// is the class itself, or either class is gone.
-    public static func positions(dropping id: UUID, onto target: UUID, after: Bool, in classes: [ClassEnrollment]) -> [UUID: Int?]? {
-        guard id != target, let dragged = classes.first(where: { $0.id == id }),
-              let onto = classes.first(where: { $0.id == target }), dragged.termID == onto.termID,
+    /// The two gaps beside the dragged class (above and below it) leave the order as it is.
+    public static func isNoOpGap(_ gap: Int, draggedIndex: Int) -> Bool {
+        gap == draggedIndex || gap == draggedIndex + 1
+    }
+
+    /// A drag into a gap between the term's visible rows: gap k is between visible row k−1 and row k
+    /// (0 above the first, n below the last). Hidden classes keep their places. Nil when the class
+    /// isn't a visible row of `termID`, the gap is out of range, or the gap is beside the class.
+    public static func positions(moving id: UUID, toGap gap: Int, termID: UUID?, in classes: [ClassEnrollment],
+                                 visible: (ClassEnrollment) -> Bool) -> [UUID: Int?]? {
+        guard let dragged = classes.first(where: { $0.id == id }), dragged.termID == termID,
               var ordered = term(of: id, in: classes) else { return nil }
+        let shown = ordered.filter(visible)
+        guard let index = shown.firstIndex(where: { $0.id == id }), (0...shown.count).contains(gap),
+              !isNoOpGap(gap, draggedIndex: index) else { return nil }
         let moving = ordered.remove(at: ordered.firstIndex { $0.id == id }!)
-        let anchorIndex = ordered.firstIndex { $0.id == target }!
-        ordered.insert(moving, at: after ? anchorIndex + 1 : anchorIndex)
+        if gap == shown.count {
+            let anchor = ordered.firstIndex { $0.id == shown[shown.count - 1].id }!
+            ordered.insert(moving, at: anchor + 1)
+        } else {
+            let anchor = ordered.firstIndex { $0.id == shown[gap].id }!
+            ordered.insert(moving, at: anchor)
+        }
         return numbered(ordered)
     }
 

@@ -131,7 +131,7 @@ final class WorkspaceModel: ObservableObject {
     /// Synthetic previews fix their own colour scheme (set by the app for `--demo` captures).
     var previewOwnsAppearance = false
     /// Synthetic previews only: an insertion line to show in the sidebar.
-    var previewDropIndicator: ClassDropIndicator?
+    var previewDropGap: ClassDropGap?
     /// Synthetic previews only (`--preview-context-menu`): sidebar class row frames in window points.
     var previewRowFrames: [String: CGRect] = [:]
     var recordsPreviewRowFrames: Bool {

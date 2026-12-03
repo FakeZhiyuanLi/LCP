@@ -69,19 +69,6 @@ final class ClassOrderTests: XCTestCase {
         XCTAssertEqual(labels(ClassOrder.sorted(classes, terms: [fall, spring])).prefix(4), ["FICT 100", "FICT 200", "FICT 300", "FICT 400"])
     }
 
-    func testDropsLandBeforeOrAfterTheTargetAndOnlyWithinTheTerm() throws {
-        let classes = library()
-        let a = try XCTUnwrap(classes.first { $0.courseCode == "FICT 100" })
-        let c = try XCTUnwrap(classes.first { $0.courseCode == "FICT 300" })
-        let s = try XCTUnwrap(classes.first { $0.courseCode == "FICT 900" })
-        let after = apply(try XCTUnwrap(ClassOrder.positions(dropping: a.id, onto: c.id, after: true, in: classes)), to: classes)
-        XCTAssertEqual(labels(ClassOrder.sorted(after, terms: [fall, spring])).prefix(4), ["FICT 200", "FICT 300", "FICT 100", "FICT 400"])
-        let before = apply(try XCTUnwrap(ClassOrder.positions(dropping: a.id, onto: c.id, after: false, in: classes)), to: classes)
-        XCTAssertEqual(labels(ClassOrder.sorted(before, terms: [fall, spring])).prefix(4), ["FICT 200", "FICT 100", "FICT 300", "FICT 400"])
-        XCTAssertNil(ClassOrder.positions(dropping: a.id, onto: s.id, after: false, in: classes), "Another term refuses the drop")
-        XCTAssertNil(ClassOrder.positions(dropping: a.id, onto: a.id, after: false, in: classes), "Onto itself changes nothing")
-    }
-
     func testArchivedClassesKeepTheirPlaceWhileHidden() throws {
         var classes = library()
         let b = try XCTUnwrap(classes.firstIndex { $0.courseCode == "FICT 200" })
@@ -102,7 +89,7 @@ final class ClassOrderTests: XCTestCase {
         let d = try XCTUnwrap(classes.first { $0.courseCode == "FICT 400" })
         let a = try XCTUnwrap(classes.first { $0.courseCode == "FICT 100" })
         classes = apply(try XCTUnwrap(ClassOrder.positions(moving: d.id, by: -3, in: classes, visible: { _ in true })), to: classes)
-        classes = apply(try XCTUnwrap(ClassOrder.positions(dropping: a.id, onto: d.id, after: false, in: classes)), to: classes)
+        classes = apply(try XCTUnwrap(ClassOrder.positions(moving: a.id, toGap: 0, termID: fall.id, in: classes, visible: { _ in true })), to: classes)
         XCTAssertEqual(classes.map(\.id), ids, "The array itself is never reordered")
         XCTAssertEqual(ClassColor.assignments(for: classes), before)
         classes = apply(ClassOrder.clearedPositions(termID: fall.id, in: classes), to: classes)

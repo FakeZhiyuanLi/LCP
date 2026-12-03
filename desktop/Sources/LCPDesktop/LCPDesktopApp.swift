@@ -438,10 +438,22 @@ extension WorkspaceModel {
                 showHome()
             }
         }
-        // `--preview-drop-indicator`: shows the sidebar's insertion line for a fictional drag in progress.
-        if arguments.contains("--preview-drop-indicator"),
-           let target = state.classes.first(where: { $0.courseCode == "LIT 109" }) {
-            previewDropIndicator = ClassDropIndicator(classID: target.id, after: false)
+        // `--preview-plain-term`: a fictional term whose six classes have no course code, so their rows
+        // have no subtitle (build 124).
+        if arguments.contains("--preview-plain-term"), !state.terms.contains(where: { $0.name == "Fictional Spring Term" }) {
+            let spring = AcademicTerm(name: "Fictional Spring Term", timeZoneID: "America/Los_Angeles")
+            let titles = ["Algebra", "Biology", "Ceramics", "Drama", "Economics", "French"]
+            mutate { state in
+                state.terms.insert(spring, at: 0)
+                state.classes.append(contentsOf: titles.map { ClassEnrollment(termID: spring.id, title: $0) })
+            }
+        }
+        // `--preview-drop-gap top|middle|bottom`: the insertion line for a fictional drag in the first term.
+        if let gapIndex = arguments.firstIndex(of: "--preview-drop-gap"), arguments.indices.contains(gapIndex + 1),
+           let term = state.terms.first {
+            let count = activeClasses.filter { $0.termID == term.id }.count
+            let gap = switch arguments[gapIndex + 1] { case "top": 0; case "bottom": count; default: count / 2 }
+            previewDropGap = ClassDropGap(termKey: Self.termKey(term.id), gap: gap)
         }
         // `--preview-high-contrast`: render the Increase Contrast palette.
         if arguments.contains("--preview-high-contrast") { WorkspacePalette.highContrastOverride = true }
