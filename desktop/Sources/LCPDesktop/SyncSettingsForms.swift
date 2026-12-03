@@ -18,7 +18,7 @@ struct SyncSignInForm: View {
             sync.signIn(username: username, password: password, recoverySecret: recoverySecret.isEmpty ? nil : recoverySecret)
             password = ""
         }
-        .buttonStyle(.borderedProminent)
+        .buttonStyle(.accentProminent)
         .disabled(username.isEmpty || password.isEmpty || sync.effectiveServerText.isEmpty)
     }
 }
@@ -42,7 +42,7 @@ struct SyncSignUpForm: View {
             sync.signUp(inviteCode: invite, username: username, password: password)
             password = ""; confirmation = ""
         }
-        .buttonStyle(.borderedProminent)
+        .buttonStyle(.accentProminent)
         .disabled(invite.isEmpty || username.isEmpty || password.isEmpty || password != confirmation || sync.effectiveServerText.isEmpty)
         Text("Your password never leaves this Mac. LCP then shows a recovery secret once, and creates the account only after you confirm you saved it.")
             .font(.caption).foregroundStyle(.secondary)
@@ -68,7 +68,7 @@ struct SyncResetForm: View {
             sync.completeReset(code: code, recoverySecret: recoverySecret, newPassword: password)
             password = ""; confirmation = ""
         }
-        .buttonStyle(.borderedProminent)
+        .buttonStyle(.accentProminent)
         .disabled(code.isEmpty || password.isEmpty || password != confirmation || sync.effectiveServerText.isEmpty)
     }
 }

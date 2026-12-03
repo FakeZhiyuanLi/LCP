@@ -283,7 +283,7 @@ final class LectureLibraryTests: XCTestCase {
 
     // MARK: Colors
 
-    func testRecordControlsAreRedAndTheMeterIsTeal() {
+    func testRecordControlsAreRedAndTheMeterUsesTheAccent() {
         XCTAssertEqual(RecordingColors.startRecording, Color.red)
         XCTAssertEqual(RecordingColors.levelMeter, WorkspacePalette.accent)
     }

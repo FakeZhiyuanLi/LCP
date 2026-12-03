@@ -130,7 +130,7 @@ struct TranscriptRefineSheet: View {
                     .font(.callout.weight(.medium))
                 Spacer()
                 if holder.run?.finished == true {
-                    Button("Done", action: close).keyboardShortcut(.defaultAction)
+                    Button("Done", action: close).keyboardShortcut(.defaultAction).buttonStyle(.accentProminent)
                 } else {
                     Button("Cancel", action: close).keyboardShortcut(.cancelAction).disabled(holder.run?.isRunning == true)
                     Button("Refine") {
@@ -139,7 +139,7 @@ struct TranscriptRefineSheet: View {
                         Task { @MainActor in await run.start() }
                     }
                     .keyboardShortcut(.defaultAction)
-                    .buttonStyle(.borderedProminent).tint(WorkspacePalette.accent)
+                    .buttonStyle(.accentProminent).tint(WorkspacePalette.accent)
                     .disabled(lectures.isEmpty || holder.run != nil)
                 }
             }

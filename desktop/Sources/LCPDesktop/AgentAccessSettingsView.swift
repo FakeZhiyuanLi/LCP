@@ -105,7 +105,7 @@ struct AgentDisclosureSection: View {
             if agent.disclosureAccepted {
                 Label("You accepted this before your first share.", systemImage: "checkmark.seal").foregroundStyle(.secondary)
             } else {
-                Button("I Understand") { agent.acceptDisclosure() }.buttonStyle(.borderedProminent)
+                Button("I Understand") { agent.acceptDisclosure() }.buttonStyle(.accentProminent)
             }
         }
         .font(.callout)
@@ -140,7 +140,7 @@ struct AgentCreateGrantSection: View {
                              startDate: limitStart ? startDate : nil, password: password)
                 password = ""
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.accentProminent)
             .disabled(selected.isEmpty || password.isEmpty || agent.activity != nil)
         }
     }
@@ -244,7 +244,7 @@ struct AgentTokenSheet: View {
             field("Token", presentation.token.reveal)
             Text("In the agent's settings, add a remote (HTTP) MCP server with this URL and the Authorization header. Revoke the grant here to end its access.")
                 .font(.caption).foregroundStyle(.secondary)
-            HStack { Spacer(); Button("Done", action: done).keyboardShortcut(.defaultAction) }
+            HStack { Spacer(); Button("Done", action: done).keyboardShortcut(.defaultAction).buttonStyle(.accentProminent) }
         }
         .padding(24)
         .frame(width: 560)

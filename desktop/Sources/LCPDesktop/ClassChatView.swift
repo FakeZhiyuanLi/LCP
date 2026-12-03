@@ -212,7 +212,7 @@ struct ClassChatView: View {
                 Button("Add BYOK Provider…", systemImage: "key") {
                     model.addBYOKProvider()
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.accentProminent)
                 Button("Open Agent Connections", systemImage: "arrow.right") {
                     model.showConnections(.agents)
                 }
@@ -515,7 +515,7 @@ struct ClassChatView: View {
                 Button("Send", systemImage: "arrow.up.circle.fill") {
                     if let selectedProfile { session.send(in: model, using: selectedProfile) }
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.accentProminent)
                 .disabled(unsavedReply != nil || selectedProfile == nil || !session.canSend)
                 .keyboardShortcut(.return, modifiers: [.command])
                 .help("Send message (⌘Return)")
@@ -793,7 +793,9 @@ private struct ChatMessageBubble: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(message.role == .user ? WorkspacePalette.surface : WorkspacePalette.tintSurface,
+        // Agent replies are long reading text, so they sit on the neutral surface; your own
+        // messages take the light accent tint.
+        .background(message.role == .user ? WorkspacePalette.tintSurface : WorkspacePalette.surface,
                     in: RoundedRectangle(cornerRadius: 14))
         .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(WorkspacePalette.line) }
     }

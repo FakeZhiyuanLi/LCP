@@ -17,7 +17,7 @@ struct ClassCaptureView: View {
                                 expandsMicrophoneOptions: expandsMicrophoneOptions, onStarted: onStarted)
             } else {
                 Button("Initialize Local Capture") { model.initializeCapture() }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.accentProminent)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -171,7 +171,7 @@ struct ClassRecordBar: View {
             } else {
                 HStack(spacing: 10) {
                     Button("Initialize Local Capture", systemImage: "mic") { model.initializeCapture() }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.accentProminent)
                     Text("Set up capture to record lectures for \(enrollment.shortLabel).")
                         .font(.callout).foregroundStyle(WorkspacePalette.muted)
                     Spacer(minLength: 0)

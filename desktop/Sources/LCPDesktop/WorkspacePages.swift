@@ -240,7 +240,7 @@ private struct ToolbarRecordButtonStyle: ViewModifier {
             if recording {
                 content.buttonStyle(.glass).tint(.red).controlSize(.large)
             } else {
-                // Neutral glass, not the workspace's teal: Record shouldn't read as a call to action.
+                // Neutral glass, not the workspace's accent: Record shouldn't read as a call to action.
                 content.buttonStyle(.glass).tint(nil).controlSize(.large)
             }
         } else {

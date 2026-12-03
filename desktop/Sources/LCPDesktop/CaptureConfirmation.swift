@@ -291,14 +291,14 @@ struct CaptureConfirmationSheet: View {
                     Button("Back") { choosingClass = false; failure = nil }
                     Button("Move and Save") { moveAndSave() }
                         .keyboardShortcut(.defaultAction)
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.accentProminent)
                         .disabled(targetClassID == nil)
                 } else {
                     Button("Save to Another Class…") { choosingClass = true; failure = nil }
                         .disabled(otherClasses.isEmpty)
                     Button(content.saveTitle) { save() }
                         .keyboardShortcut(.defaultAction)
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.accentProminent)
                 }
             }
             .fixedSize(horizontal: true, vertical: false)
@@ -306,7 +306,7 @@ struct CaptureConfirmationSheet: View {
         }
         .padding(24)
         .frame(minWidth: 640)
-        .tint(WorkspacePalette.accent) // LCP's teal for the default button, as elsewhere
+        .tint(WorkspacePalette.accent) // LCP's accent for the default button, as elsewhere
         .confirmationDialog("Move this recording to the Trash?", isPresented: Binding(
             get: { model.captureDiscardConfirmationShown },
             set: { if !$0 { model.captureDiscardConfirmationShown = false } }), titleVisibility: .visible) {

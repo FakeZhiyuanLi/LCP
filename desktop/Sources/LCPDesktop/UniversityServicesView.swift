@@ -204,7 +204,7 @@ private struct UniversitySourceBrowser: View {
                             importItem(item)
                         }
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.accentProminent)
                     .disabled(!canUseSelection || isBusy)
                     .help(listingModules && selectedItem?.metadata["locked"] == "true"
                           ? "This Canvas module is locked."
@@ -223,7 +223,7 @@ private struct UniversitySourceBrowser: View {
                         Spacer()
                         Button("Import Selected Attachment") {
                             if let item = selectedAttachment { importItem(item) }
-                        }.buttonStyle(.borderedProminent).disabled(selectedAttachment == nil || isBusy)
+                        }.buttonStyle(.accentProminent).disabled(selectedAttachment == nil || isBusy)
                     }
                 }
             } else if loadedItems {

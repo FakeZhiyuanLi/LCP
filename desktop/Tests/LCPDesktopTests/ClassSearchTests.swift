@@ -34,7 +34,7 @@ final class ClassSearchTests: XCTestCase {
         URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     }
 
-    func testTheAppDeclaresLCPTealAsItsAccentColor() throws {
+    func testTheAppDeclaresLCPsAccentColor() throws {
         let colorset = desktopDirectory.appendingPathComponent("Resources/Assets.xcassets/AccentColor.colorset/Contents.json")
         let json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: colorset)) as? [String: Any])
         let colors = try XCTUnwrap(json["colors"] as? [[String: Any]])

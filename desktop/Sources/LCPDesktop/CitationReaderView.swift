@@ -115,7 +115,7 @@ struct CitationReaderView: View {
                     Spacer(minLength: 4)
                     copyButton.buttonStyle(.borderless)
                 } else {
-                    copyButton.buttonStyle(.borderedProminent).buttonBorderShape(.roundedRectangle(radius: 8))
+                    copyButton.buttonStyle(.accentProminent).buttonBorderShape(.roundedRectangle(radius: 8))
                     Spacer(minLength: 4)
                 }
                 MoreActionsMenu(title: "More source actions") {
@@ -264,7 +264,7 @@ struct CitationReaderView: View {
                 }
             }
         }
-        .buttonStyle(.borderedProminent)
+        .buttonStyle(.accentProminent)
         .buttonBorderShape(.roundedRectangle(radius: 8))
     }
 }

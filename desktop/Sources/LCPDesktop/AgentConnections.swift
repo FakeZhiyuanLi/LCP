@@ -30,7 +30,7 @@ struct AgentConnectionsView: View {
                 }
                 HStack(spacing: 10) {
                     Button("New Local Agent Grant…", systemImage: "plus") { model.presentedEditor = .newAgentGrant }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.accentProminent)
                     Button("Add BYOK Provider…", systemImage: "key") { model.presentedEditor = .newBYOKProvider }
                         .buttonStyle(.bordered)
                     Spacer()
@@ -546,7 +546,7 @@ struct ProposalReviewView: View {
                         if proposal.state == "pending" {
                             Button("Reject", role: .destructive) { model.rejectProposal(proposal.id) }
                                 .accessibilityLabel("Reject proposal \(proposal.title) from \(proposal.agentIdentity), \(classIdentity(proposal.classID))")
-                            Button(Self.acceptTitle) { model.acceptProposal(proposal.id) }.buttonStyle(.borderedProminent)
+                            Button(Self.acceptTitle) { model.acceptProposal(proposal.id) }.buttonStyle(.accentProminent)
                                 .accessibilityLabel("Accept proposal \(proposal.title) from \(proposal.agentIdentity) into \(classIdentity(proposal.classID)) notes")
                         }
                     }

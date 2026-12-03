@@ -26,7 +26,7 @@ struct SyncRecoverySecretSheet: View {
             HStack {
                 Button("Cancel Sign-Up", action: cancel)
                 Spacer()
-                Button("Create Account", action: confirm).keyboardShortcut(.defaultAction).disabled(!saved)
+                Button("Create Account", action: confirm).keyboardShortcut(.defaultAction).buttonStyle(.accentProminent).disabled(!saved)
             }
         }
         .padding(24)
@@ -95,7 +95,7 @@ struct SyncPasswordPrompt: View {
                     confirm(password)
                     dismiss()
                 }
-                .keyboardShortcut(.defaultAction)
+                .keyboardShortcut(.defaultAction).buttonStyle(.accentProminent)
                 .disabled(password.isEmpty)
             }
         }

@@ -26,7 +26,7 @@ struct ElevenLabsTranscriptRecoveryView: View {
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 if hasKey {
                     Button("Retrieve Transcript") { finish(.transcriptionID(transcriptionID)) }
-                        .keyboardShortcut(.defaultAction)
+                        .keyboardShortcut(.defaultAction).buttonStyle(.accentProminent)
                         .disabled(transcriptionID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }

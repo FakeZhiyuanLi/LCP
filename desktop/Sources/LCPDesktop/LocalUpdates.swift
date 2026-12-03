@@ -100,21 +100,34 @@ enum LocalUpdateDetector {
 private struct LocalUpdateFileError: Error { let message: String }
 
 /// A detached `/bin/sh` helper that outlives the app: it waits for LCP to quit,
-/// asks launchd to run the updater now, waits for the queue to clear and reopens
-/// the installed app. Every value is a positional argument; the script text is constant.
+/// runs the installed updater until the queue clears, and reopens the installed app.
+/// Every value is a positional argument; the script text is constant.
+///
+/// The helper runs the updater itself, once a second, instead of only asking launchd.
+/// While a build is queued, launchd already runs the updater job every 10 seconds and
+/// throttles it to that pace, so a `kickstart` right after quitting is often ignored:
+/// LCP then stayed closed for up to 10 seconds with no sign of progress, and reopening
+/// it in that gap postponed the update. Without an installed updater (synthetic runs),
+/// the helper falls back to kickstarting the job.
 enum LocalUpdateRestartHelper {
     static let script = #"""
-    pid=$1 pending=$2 app=$3 service=$4 quit_wait=$5 install_wait=$6
-    shift 6
+    pid=$1 pending=$2 app=$3 service=$4 worker=$5 quit_wait=$6 install_wait=$7
+    shift 7
     ticks=$((quit_wait * 5))
     while kill -0 "$pid" 2>/dev/null; do
       [ "$ticks" -gt 0 ] || exit 0
       ticks=$((ticks - 1))
       sleep 0.2
     done
-    /bin/launchctl kickstart "$service" >/dev/null 2>&1 || :
     ticks=$((install_wait * 5))
     while [ -e "$pending" ] && [ "$ticks" -gt 0 ]; do
+      if [ $((ticks % 5)) -eq 0 ]; then
+        if [ -n "$worker" ] && [ -f "$worker" ]; then
+          /usr/bin/python3 -I "$worker" apply >/dev/null 2>&1 || :
+        else
+          /bin/launchctl kickstart "$service" >/dev/null 2>&1 || :
+        fi
+      fi
       ticks=$((ticks - 1))
       sleep 0.2
     done
@@ -122,16 +135,17 @@ enum LocalUpdateRestartHelper {
     """#
 
     /// - Parameters:
+    ///   - workerURL: the installed `local_updates.py` to run with `apply`; nil, or a missing file, kickstarts `serviceTarget` instead.
     ///   - quitTimeout: seconds to wait for `pid` to exit; if it is still running, the helper exits without reopening.
     ///   - installTimeout: seconds to wait for `pendingURL` to disappear before reopening anyway.
     ///   - opener: the command that reopens the app; the app path is appended as its last argument.
-    static func launch(pid: Int32, pendingURL: URL, appPath: String, serviceTarget: String,
+    static func launch(pid: Int32, pendingURL: URL, appPath: String, serviceTarget: String, workerURL: URL?,
                        quitTimeout: Int, installTimeout: Int, opener: [String]) throws -> Process {
         precondition(!opener.isEmpty && quitTimeout >= 0 && installTimeout >= 0)
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/sh")
         process.arguments = ["-c", script, "lcp-restart-to-update", String(pid), pendingURL.path, appPath,
-                             serviceTarget, String(quitTimeout), String(installTimeout)] + opener
+                             serviceTarget, workerURL?.path ?? "", String(quitTimeout), String(installTimeout)] + opener
         process.environment = ["PATH": "/usr/bin:/bin:/usr/sbin:/sbin"]
         process.currentDirectoryURL = URL(fileURLWithPath: "/", isDirectory: true)
         process.standardInput = FileHandle.nullDevice
@@ -151,6 +165,8 @@ final class LocalUpdateMonitor: ObservableObject {
         let runningBuild: String?
         let serviceTarget: String
         var opener = ["/usr/bin/open"]
+        /// The updater's installed copy; nil for synthetic runs, which only kickstart a stub job.
+        var workerURL: URL? = nil
         let quitTimeout = 60
         let installTimeout = 120
     }
@@ -215,7 +231,7 @@ final class LocalUpdateMonitor: ObservableObject {
             helper = try LocalUpdateRestartHelper.launch(
                 pid: ProcessInfo.processInfo.processIdentifier, pendingURL: ready.pendingURL,
                 appPath: configuration.bundleURL.path, serviceTarget: configuration.serviceTarget,
-                quitTimeout: configuration.quitTimeout, installTimeout: configuration.installTimeout,
+                workerURL: configuration.workerURL, quitTimeout: configuration.quitTimeout, installTimeout: configuration.installTimeout,
                 opener: configuration.opener)
             logger.notice("Restarting to install queued build \(ready.build, privacy: .public)")
         }
@@ -248,7 +264,8 @@ extension LocalUpdateMonitor.Configuration {
         }
         let support = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Application Support/LCP Desktop Updates", isDirectory: true)
-        return Self(root: support, bundleURL: bundle.bundleURL, runningBuild: build, serviceTarget: domain + label)
+        return Self(root: support, bundleURL: bundle.bundleURL, runningBuild: build, serviceTarget: domain + label,
+                    workerURL: support.appendingPathComponent("local_updates.py"))
     }
 
     private static func isSynthetic(_ arguments: [String]) -> Bool {

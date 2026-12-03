@@ -2,18 +2,28 @@ import AppKit
 import SwiftUI
 
 enum WorkspacePalette {
-    static let canvas = adaptive(0xF6F7F4, 0x161A1A)
-    static let surface = adaptive(0xFDFEFC, 0x202625)
-    static let ink = adaptive(0x182526, 0xF2F6F2)
-    static let muted = adaptive(0x546560, 0xB1C0B9)
-    /// LCP's teal. The app's AccentColor asset (system controls) uses the same two values.
-    static let accentHex = (light: 0x10695D, dark: 0x85DCC4)
+    /// Cool neutrals that sit quietly under the cobalt accent (the earlier grays leaned green).
+    static let canvasHex = (light: 0xF5F6F8, dark: 0x16181B)
+    static let surfaceHex = (light: 0xFFFFFF, dark: 0x1F2226)
+    static let canvas = adaptive(canvasHex.light, canvasHex.dark)
+    static let surface = adaptive(surfaceHex.light, surfaceHex.dark)
+    static let inkHex = (light: 0x1B1F24, dark: 0xE8EAED)
+    static let ink = adaptive(inkHex.light, inkHex.dark)
+    static let muted = adaptive(0x5A626C, 0xA2A9B2)
+    /// LCP's cobalt, from the website (site.css). The app's AccentColor asset (system controls)
+    /// uses the same two values. Dark mode uses a lighter cobalt: 5.7:1 on the dark canvas, and
+    /// a white system checkmark on it still reaches 3:1.
+    static let accentHex = (light: 0x2F5FE3, dark: 0x6890F2)
     static let accent = adaptive(accentHex.light, accentHex.dark)
-    /// Glyphs drawn on an accent fill: white on the deep light-mode teal, dark green on the
-    /// light dark-mode teal (white there would be unreadable).
-    static let onAccent = adaptive(0xFFFFFF, 0x0F2E28)
-    static let line = adaptive(0xCDD6CF, 0x46534D)
-    static let tintSurface = adaptive(0xE0EEE6, 0x293F38)
+    /// Text and glyphs on an accent fill: white on the light-mode cobalt (5.4:1), navy on the
+    /// lighter dark-mode cobalt (6.0:1; white there would be 3.1:1).
+    static let onAccentHex = (light: 0xFFFFFF, dark: 0x0D1424)
+    static let onAccent = adaptive(onAccentHex.light, onAccentHex.dark)
+    static let line = adaptive(0xD9DDE3, 0x363B42)
+    /// An accent-tinted surface (selected rows, icon chips, your own chat messages): a soft blue
+    /// wash in light mode and a muted slate blue in dark mode, not a saturated navy block.
+    static let tintSurfaceHex = (light: 0xE8EEFC, dark: 0x252C3A)
+    static let tintSurface = adaptive(tintSurfaceHex.light, tintSurfaceHex.dark)
 
     private static let covers = [
         Color(red: 0.23, green: 0.26, blue: 0.40),
@@ -55,4 +65,34 @@ struct CourseCoverLines: View {
         .accessibilityHidden(true)
         .allowsHitTesting(false)
     }
+}
+
+/// LCP's filled accent button. The system's prominent button draws white text, which reads on
+/// the light-mode cobalt (5.4:1) but not on the lighter dark-mode cobalt (3.1:1); this one draws
+/// `onAccent` (white or navy) so the label stays at 4.5:1 or better in both appearances.
+/// Record and destructive buttons stay red and keep the system style.
+struct AccentProminentButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.controlSize) private var controlSize
+
+    func makeBody(configuration: Configuration) -> some View {
+        let (horizontal, vertical, radius): (CGFloat, CGFloat, CGFloat) = switch controlSize {
+        case .mini, .small: (8, 3, 5)
+        case .large, .extraLarge: (16, 8, 8)
+        default: (12, 5, 6)
+        }
+        configuration.label
+            .font(controlSize == .small || controlSize == .mini ? .callout.weight(.medium) : .body.weight(.medium))
+            .foregroundStyle(WorkspacePalette.onAccent)
+            .padding(.horizontal, horizontal)
+            .padding(.vertical, vertical)
+            .background(WorkspacePalette.accent.opacity(configuration.isPressed ? 0.8 : 1),
+                        in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+            .opacity(isEnabled ? 1 : 0.45)
+            .contentShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+    }
+}
+
+extension ButtonStyle where Self == AccentProminentButtonStyle {
+    static var accentProminent: AccentProminentButtonStyle { AccentProminentButtonStyle() }
 }

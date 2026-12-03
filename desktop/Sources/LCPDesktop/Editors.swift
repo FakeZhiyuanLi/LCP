@@ -19,7 +19,7 @@ struct EditorFrame<Content: View>: View {
             HStack { Text(title).font(.title2.weight(.semibold)).foregroundStyle(WorkspacePalette.ink).accessibilityAddTraits(.isHeader); Spacer() }.padding(24)
             content.frame(maxWidth: .infinity, maxHeight: .infinity).padding(.horizontal, 24)
             Divider()
-            HStack { Spacer(); Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction); Button(saveLabel, action: save).keyboardShortcut(.defaultAction).disabled(!canSave) }.padding(20)
+            HStack { Spacer(); Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction); Button(saveLabel, action: save).keyboardShortcut(.defaultAction).buttonStyle(.accentProminent).disabled(!canSave) }.padding(20)
         }
         .frame(width: width, height: height)
         .background(WorkspacePalette.canvas)
@@ -512,7 +512,7 @@ private struct TranscriptCitationCorrectionView: View {
                     guard let selection else { return }
                     do { choose(try review.choose(cueIndex: selection)) }
                     catch { failure = error.localizedDescription }
-                }.keyboardShortcut(.defaultAction).disabled(selection == nil)
+                }.keyboardShortcut(.defaultAction).buttonStyle(.accentProminent).disabled(selection == nil)
             }
         }.padding(20).frame(minWidth: 640, minHeight: 460)
     }

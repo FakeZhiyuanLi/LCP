@@ -8,7 +8,7 @@ import LCPContextCore
 @testable import LCPDesktop
 
 /// Build 109 fixes from a real backlog run: recordings left on with no clear end, a Retry for
-/// failed Transcribe Missing rows, Remove Recording for the old inbox, and teal checkboxes.
+/// failed Transcribe Missing rows, Remove Recording for the old inbox, and accent checkboxes.
 /// Fictional classes, synthetic audio and a fake ElevenLabs only.
 @MainActor
 final class LongRecordingTests: XCTestCase {
@@ -188,7 +188,7 @@ final class LongRecordingTests: XCTestCase {
 
     // MARK: Colors
 
-    func testTranscribeMissingCheckboxesAreTeal() {
+    func testTranscribeMissingCheckboxesUseTheAccent() {
         XCTAssertEqual(RecordingColors.checkbox, WorkspacePalette.accent)
     }
 

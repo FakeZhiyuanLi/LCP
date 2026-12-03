@@ -99,7 +99,7 @@ struct UniversityConnectionManager: View {
                             Button("Check Connection") {
                                 run("Checking connection…") { try await credentials.checkConnection(service) }
                             }
-                            .buttonStyle(.borderedProminent)
+                            .buttonStyle(.accentProminent)
                             Button("Disconnect", role: .destructive) { disconnect() }
                         }
                         if service == .drive {
@@ -124,7 +124,7 @@ struct UniversityConnectionManager: View {
                                 token = ""
                             }
                         }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.accentProminent)
                         .disabled(token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     } else if let kind = service.googleKind, status == .disconnected {
                         if kind == .drive {
@@ -135,7 +135,7 @@ struct UniversityConnectionManager: View {
                         }
                         Button("Sign In with Google…") {
                             signIn(kind, enableFolders: kind == .drive && requestFolderCreation)
-                        }.buttonStyle(.borderedProminent)
+                        }.buttonStyle(.accentProminent)
                     }
                     if service.googleKind != nil {
                         if status != .needsClient { Divider() }

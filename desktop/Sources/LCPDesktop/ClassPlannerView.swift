@@ -91,7 +91,7 @@ struct ClassPlannerView: View {
                 Button("Add BYOK Provider…", systemImage: "key") {
                     model.addBYOKProvider()
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.accentProminent)
                 Button("Open Agent Connections", systemImage: "arrow.right") {
                     model.showConnections(.agents)
                 }
@@ -181,7 +181,7 @@ struct ClassPlannerView: View {
                 Button(session.isGenerating ? "Generating…" : "Generate Plan", systemImage: "sparkles") {
                     if let selectedProfile { session.generate(in: model, using: selectedProfile) }
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.accentProminent)
                 .disabled(session.isGenerating || activeClassIDs.isEmpty || selectedProfile == nil || session.objective.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
@@ -241,7 +241,7 @@ struct ClassPlannerView: View {
                     model.saveAgentPlan(classIDs: result.context.classIDs, objective: plan.objective,
                                         plan: result.response.text, profile: plan.profile, context: result.context, generatedLocally: result.isLocalReply)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.accentProminent)
             }
             AgentOutputView(source: result.response.text)
             DisclosureGroup("Sources for this plan · \(result.context.sourceCitations.count)") {

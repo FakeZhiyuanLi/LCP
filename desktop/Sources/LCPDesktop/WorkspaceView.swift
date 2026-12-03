@@ -15,7 +15,7 @@ struct WorkspaceView: View {
                 if !model.isReady {
                     VStack(spacing: 18) {
                         ContentUnavailableView("Library Unavailable", systemImage: "externaldrive.badge.exclamationmark", description: Text("Existing files are preserved. Recover a verified backup into a new library, or inspect the storage location in Settings."))
-                        Button("Recover Backup to a New Library…") { model.chooseRestore() }.buttonStyle(.borderedProminent)
+                        Button("Recover Backup to a New Library…") { model.chooseRestore() }.buttonStyle(.accentProminent)
                     }
                 } else {
                     switch model.selection {
@@ -391,7 +391,7 @@ struct WelcomeView: View {
                             .buttonBorderShape(.capsule).controlSize(.large)
                         if !classes.isEmpty {
                             Button(HomeControl.newClass.title, systemImage: "plus") { HomeControl.newClass.perform(model) }
-                                .buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
+                                .buttonStyle(.accentProminent).buttonBorderShape(.capsule)
                                 .controlSize(.large)
                         }
                     }
@@ -451,7 +451,7 @@ struct WelcomeView: View {
                     Button("Show archived classes") { model.showArchived = true }
                 }
                 Button("New Class…") { model.presentedEditor = .newClass }
-                .buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
+                .buttonStyle(.accentProminent).buttonBorderShape(.capsule)
             }.padding(.top, 4)
         }
         .padding(26).frame(maxWidth: .infinity, alignment: .leading)

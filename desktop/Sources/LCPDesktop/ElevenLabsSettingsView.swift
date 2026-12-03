@@ -41,7 +41,7 @@ struct ElevenLabsSettingsView: View {
                                 apiKey = ""
                             }
                         }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.accentProminent)
                         .disabled(apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         Link("Get an API Key", destination: URL(string: "https://elevenlabs.io/app/developers/api-keys")!)
                     }

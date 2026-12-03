@@ -18,6 +18,11 @@ uses synchronized filesystem groups introduced in Xcode 16. The release was
 built with Xcode 27.2. In Mac Terminal, clone the repository into an empty
 location and run the commands from its root.
 
+The app icon is an Icon Composer document (`desktop/Resources/LCP.icon`, light "Paper" and dark
+"Navy" appearances in the website's colors). `xcrun swift desktop/scripts/make-app-icon.swift layers`
+redraws its layers, and `… package` renders it with Icon Composer's `ictool` into `LCP.icns`
+(macOS 14–15), the sidebar marks and the website's icon images.
+
 ```sh
 git clone https://github.com/FakeZhiyuanLi/LCP.git
 cd LCP

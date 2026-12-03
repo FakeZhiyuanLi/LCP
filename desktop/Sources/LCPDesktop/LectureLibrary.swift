@@ -4,11 +4,11 @@ import LCPClient
 import LCPContextCore
 import LCPContextServices
 
-/// The colors of recording controls: every Record and Start Recording is red; the level meter is LCP's teal.
+/// The colors of recording controls: every Record and Start Recording is red; the level meter is LCP's accent.
 enum RecordingColors {
     static let startRecording = Color.red
     static let levelMeter = WorkspacePalette.accent
-    /// Checkboxes in LCP's own sheets (Transcribe Missing) use the teal, not the system blue.
+    /// Checkboxes in LCP's own sheets (Transcribe Missing) use LCP's accent.
     static let checkbox = WorkspacePalette.accent
 }
 
@@ -535,7 +535,7 @@ struct TranscribeMissingSheet: View {
                     if run?.finished != true {
                         Button("Start") { model.startTranscribeMissing(lectures.filter { selected.contains($0.id) }.map(\.id)) }
                             .keyboardShortcut(.defaultAction)
-                            .buttonStyle(.borderedProminent).tint(WorkspacePalette.accent)
+                            .buttonStyle(.accentProminent).tint(WorkspacePalette.accent)
                             .disabled(!connected || selected.isEmpty)
                     }
                 }
@@ -573,7 +573,7 @@ struct TranscribeMissingSheet: View {
         return HStack(alignment: .top, spacing: 12) {
             Toggle(isOn: Binding(get: { selected.contains(lecture.id) },
                                  set: { if $0 { selected.insert(lecture.id) } else { selected.remove(lecture.id) } })) { EmptyView() }
-                .toggleStyle(TealCheckboxStyle())
+                .toggleStyle(AccentCheckboxStyle())
                 .labelsHidden()
                 .disabled(run != nil)
                 .accessibilityLabel("Transcribe \(LectureRowPresentation.title(for: lecture))")
@@ -730,9 +730,9 @@ struct SendLimitPicker: View {
     }
 }
 
-/// A checkbox in LCP's teal. The system checkbox ignores the tint and turns grey in inactive
+/// A checkbox in LCP's accent. The system checkbox ignores the tint and turns grey in inactive
 /// windows; this one keeps the Toggle's behavior and accessibility.
-struct TealCheckboxStyle: ToggleStyle {
+struct AccentCheckboxStyle: ToggleStyle {
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {

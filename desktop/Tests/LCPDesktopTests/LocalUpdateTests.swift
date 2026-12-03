@@ -179,9 +179,32 @@ final class LocalUpdateRestartHelperTests: XCTestCase {
         return process.processIdentifier
     }
 
-    private func launch(pid: Int32, quitTimeout: Int = 5, installTimeout: Int = 10) throws -> Process {
+    private func launch(pid: Int32, worker: URL? = nil, quitTimeout: Int = 5, installTimeout: Int = 10) throws -> Process {
         try LocalUpdateRestartHelper.launch(pid: pid, pendingURL: pending, appPath: app, serviceTarget: stubService,
-                                            quitTimeout: quitTimeout, installTimeout: installTimeout, opener: stubOpener)
+                                            workerURL: worker, quitTimeout: quitTimeout, installTimeout: installTimeout,
+                                            opener: stubOpener)
+    }
+
+    /// A stand-in for local_updates.py: records its arguments, then clears the queue on
+    /// its `installOnRun`-th run, like an updater that first sees the app still exiting.
+    private func stubWorker(installOnRun: Int) throws -> URL {
+        let worker = folder.appendingPathComponent("worker dir $(id)/local_updates.py")
+        try FileManager.default.createDirectory(at: worker.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let script = """
+        import pathlib, sys
+        here = pathlib.Path(sys.argv[0]).parent
+        log = here / "runs.txt"
+        runs = (log.read_text().count("\\n") if log.exists() else 0) + 1
+        with log.open("a") as f: f.write(" ".join(sys.argv[1:]) + "\\n")
+        if runs >= \(installOnRun): pathlib.Path(\(String(reflecting: pending.path))).unlink()
+        """
+        try Data(script.utf8).write(to: worker)
+        return worker
+    }
+
+    private func workerRuns(_ worker: URL) -> [String] {
+        let log = worker.deletingLastPathComponent().appendingPathComponent("runs.txt")
+        return ((try? String(contentsOf: log, encoding: .utf8)) ?? "").split(separator: "\n").map(String.init)
     }
 
     private func wait(for process: Process, seconds: TimeInterval) {
@@ -218,6 +241,42 @@ final class LocalUpdateRestartHelperTests: XCTestCase {
         wait(for: helper, seconds: 5)
         XCTAssertEqual(helper.terminationStatus, 0)
         XCTAssertEqual(openedPaths(), [])
+    }
+
+    /// The fix for Restart to Update leaving LCP closed: the helper runs the updater itself
+    /// right after LCP quits, instead of waiting on launchd's 10-second throttle.
+    func testRunsTheInstalledUpdaterRightAfterQuitAndReopens() throws {
+        let worker = try stubWorker(installOnRun: 1)
+        let started = Date()
+        let helper = try launch(pid: try exitedPID(), worker: worker)
+        wait(for: helper, seconds: 5)
+        XCTAssertLessThan(Date().timeIntervalSince(started), 3, "installs without waiting for launchd")
+        XCTAssertEqual(workerRuns(worker), ["apply"])
+        XCTAssertEqual(openedPaths(), [app])
+    }
+
+    /// An updater run that still sees the app exiting returns "waiting"; the helper tries again.
+    func testRetriesTheUpdaterUntilTheQueueClears() throws {
+        let worker = try stubWorker(installOnRun: 3)
+        let helper = try launch(pid: try exitedPID(), worker: worker)
+        wait(for: helper, seconds: 8)
+        XCTAssertEqual(workerRuns(worker), ["apply", "apply", "apply"])
+        XCTAssertEqual(openedPaths(), [app])
+    }
+
+    func testMissingUpdaterFallsBackToLaunchd() throws {
+        let missing = folder.appendingPathComponent("absent/local_updates.py")
+        let helper = try launch(pid: try exitedPID(), worker: missing, installTimeout: 1)
+        wait(for: helper, seconds: 5)
+        XCTAssertEqual(openedPaths(), [app], "still reopens LCP")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: pending.path))
+    }
+
+    func testLiveConfigurationRunsTheInstalledUpdater() {
+        let bundle = Bundle(path: "/System/Applications/Calculator.app")!
+        let live = LocalUpdateMonitor.Configuration.live(arguments: ["LCPDesktop"], bundle: bundle)
+        XCTAssertEqual(live?.workerURL?.lastPathComponent, "local_updates.py")
+        XCTAssertEqual(live?.workerURL?.deletingLastPathComponent(), live?.root)
     }
 
     func testScriptTextNeverContainsArguments() {
