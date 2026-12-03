@@ -375,6 +375,24 @@ Collapsed terms and the Appearance setting are device preferences in UserDefault
 (collapsed terms keyed per library and term), not library data, and are not backed
 up. Demo and temporary libraries keep them in memory.
 
+Saving (build 125). `ContextRepository.update` still reloads the state under the
+exclusive lock, applies the mutation, runs every graph validation rule, reads and
+hashes the bytes of every newly referenced payload and new citation, and writes one
+transaction. Two things are no longer repeated on every save. First, payload
+availability: payloads are content-addressed and LCP never rewrites a verified one,
+so a reference that was already checked and found available stays available; a save
+re-reads only references new to the state and those already known to be unavailable
+(a repaired payload is noticed on the next save). Second, the desktop adopts the
+state `update` just wrote instead of reading, validating and hashing it again. The
+full check (read, validate, hash every payload) still runs on open, on `refresh()`
+and after transcript cache cleanup, so damage made outside the app is reported as
+before. Within one save each payload is read and hashed at most once. There is no
+digest cache that outlives a save.
+
+Sidebar reorders (Move Up/Down, drag, Sort Term A to Z) update the workspace's state
+at once and save after the next frame, one at a time in order; a failed save restores
+the saved order and reports the error.
+
 ## Reviewed lecture association corrections
 
 A recording can move between academic classes or become unassigned without

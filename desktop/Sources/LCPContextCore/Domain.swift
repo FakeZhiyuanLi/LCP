@@ -162,7 +162,7 @@ public enum SourceLocator: Codable, Equatable, Hashable, Sendable {
     case whole
 }
 
-public struct SourceCitation: Codable, Equatable, Identifiable, Sendable {
+public struct SourceCitation: Codable, Hashable, Identifiable, Sendable {
     public var id: UUID
     public var classID: UUID
     /// material, activity, or transcript. These are deliberately portable strings.

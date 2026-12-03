@@ -388,12 +388,19 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { NSApp.terminate(nil) }
     }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        // A sidebar reorder saves a frame after it shows; save any still waiting before quitting.
+        workspace?.flushPendingClassOrders()
         // A recording in progress or awaiting its decision asks first; quit resumes after it.
         if workspace?.interceptQuitForPendingRecording() == true { return .terminateCancel }
         // Sparkle installs a prepared update once LCP exits. LCP finalizes its own
         // recording before exiting; another recorder's recording keeps LCP open.
         if workspace?.holdsCaptureLease != true, !AppUpdater.shared.mayQuitNow() { return .terminateCancel }
         return workspace?.prepareToTerminate() == true ? .terminateLater : .terminateNow
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        // Any path that skipped `applicationShouldTerminate` still saves pending reorders.
+        workspace?.flushPendingClassOrders()
     }
 }
 

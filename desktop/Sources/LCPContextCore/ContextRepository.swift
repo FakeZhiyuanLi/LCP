@@ -80,10 +80,32 @@ public final class ContextRepository {
     nonisolated public static let maximumStateBytes: UInt64 = 64 * 1_024 * 1_024
     public private(set) var state: ContextState
     public private(set) var unavailablePayloads: [PayloadReference] = []
+    /// The payload references `unavailablePayloads` was last fully worked out for (build 125). A save
+    /// re-reads only references outside this set and those already known to be unavailable.
+    private var checkedPayloads: Set<PayloadReference> = []
+    /// Diagnostics only (tests, through `@testable import`): called for each payload read and hashed.
+    nonisolated(unsafe) var payloadReadObserver: ((PayloadReference) -> Void)?
+    /// Diagnostics only (tests): the most payload bytes the last `update` held in memory at once.
+    private(set) var lastSaveRetainedPayloadBytes = 0
+    /// Bytes a save may keep for reuse: small payloads only, within a total.
+    nonisolated static let retainedPayloadLimit = 4 * 1_024 * 1_024
+    nonisolated static let retainedPayloadTotal = 64 * 1_024 * 1_024
     nonisolated public let rootURL: URL
     private let container: ModelContainer
     private let lockURL: URL
     nonisolated private var fileManager: FileManager { .default }
+    /// Diagnostics only (benchmarks and tests, through `@testable import`): receives each phase of
+    /// `update` and `refresh` with its duration. Nil in normal use.
+    nonisolated(unsafe) static var phaseObserver: ((String, Duration) -> Void)?
+
+    @discardableResult
+    nonisolated private static func phase<T>(_ name: String, _ work: () throws -> T) rethrows -> T {
+        guard let observer = phaseObserver else { return try work() }
+        let clock = ContinuousClock()
+        let start = clock.now
+        defer { observer(name, clock.now - start) }
+        return try work()
+    }
 
     public nonisolated static var defaultRootURL: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -119,7 +141,7 @@ public final class ContextRepository {
                                             configurations: [configuration])
         self.state = try readState()
         try Self.validate(self.state, requirePayloadBytes: false, payload: { try self.readPayload($0) })
-        self.unavailablePayloads = try Self.allPayloads(self.state).filter { (try? self.readPayload($0)) == nil }
+        try fullAvailabilityCheck(self.state)
         if !fileManager.fileExists(atPath: versionURL.path) {
             try JSONEncoder().encode(1).write(to: versionURL, options: .atomic)
         }
@@ -128,44 +150,95 @@ public final class ContextRepository {
     /// Re-read through a fresh SwiftData context on each external tool request.
     /// This makes revocation visible across the desktop and its stdio adapter.
     public func refresh() throws {
-        let snapshot: (ContextState, [PayloadReference]) = try autoreleasepool {
+        let snapshot: (ContextState, [PayloadReference], Set<PayloadReference>) = try autoreleasepool {
             try withLock(exclusive: false) {
-                let next = try readState()
-                try Self.validate(next, requirePayloadBytes: false, payload: { try self.readPayload($0) })
-                let unavailable = try Self.allPayloads(next).filter { (try? self.readPayload($0)) == nil }
-                return (next, unavailable)
+                let next = try Self.phase("refresh.readState") { try readState() }
+                try Self.phase("refresh.validate") { try Self.validate(next, requirePayloadBytes: false, payload: { try self.readPayload($0) }) }
+                let all = try Self.allPayloads(next)
+                let unavailable = Self.phase("refresh.payloadHashing") { all.filter { (try? self.readPayload($0)) == nil } }
+                return (next, unavailable, Set(all))
             }
         }
         state = snapshot.0
         unavailablePayloads = snapshot.1
+        checkedPayloads = snapshot.2
+    }
+
+    /// Reads and hashes every payload the state references: on open, refresh and after cleanup.
+    private func fullAvailabilityCheck(_ state: ContextState) throws {
+        let all = try Self.allPayloads(state)
+        unavailablePayloads = all.filter { (try? self.readPayload($0)) == nil }
+        checkedPayloads = Set(all)
+    }
+
+    /// After a save: payloads are content-addressed and LCP never rewrites a verified one, so a
+    /// reference that was already checked and available stays available. Only references new to
+    /// the state, and those already known to be unavailable, are read again. Damage made outside
+    /// the app is found by the full check in `refresh()` and on open, as before.
+    /// References this save already read and hashed successfully are available too.
+    private func availabilityAfterSave(_ state: ContextState, verifiedNow: Set<PayloadReference>) throws {
+        let all = try Self.allPayloads(state)
+        let unavailable = Set(unavailablePayloads)
+        unavailablePayloads = all.filter { reference in
+            if verifiedNow.contains(reference) { return false }
+            if checkedPayloads.contains(reference) && !unavailable.contains(reference) { return false }
+            return (try? self.readPayload(reference)) == nil
+        }
+        checkedPayloads = Set(all)
     }
 
     /// Reload, mutate a value snapshot, validate the entire graph and its bytes,
     /// then save one SwiftData transaction. A throwing mutation never commits.
     public func update(_ mutation: (inout ContextState) throws -> Void) throws {
         try withLock(exclusive: true) {
-            let previous = try readState()
+            let previous = try Self.phase("update.readState") { try readState() }
             var next = previous
             try mutation(&next)
             try prepareRecordingAssociations(&next, previous: previous)
             try prepareActivities(&next, previous: previous)
             try preserveImmutableHistory(previous: previous, next: next)
             try verifyChatAttachmentPayloads(previous: previous, next: next)
-            for revision in next.materialRevisions where !previous.materialRevisions.contains(where: { $0.id == revision.id }) {
-                _ = try readPayload(revision.original)
-                if let text = revision.text { _ = try readPayload(text) }
+            // Each payload is read and hashed at most once per save, however many new records cite it.
+            // Verified references are remembered, not their bytes: `verify` drops the bytes at once.
+            // `payload` is for callers that need the bytes (citation locators read extracted text);
+            // it keeps only small payloads, within a total, and otherwise reads again when needed.
+            var verified: Set<PayloadReference> = []
+            var kept: [String: Data] = [:]
+            var keptBytes = 0
+            lastSaveRetainedPayloadBytes = 0
+            let verify: (PayloadReference) throws -> Void = { reference in
+                guard !verified.contains(reference) else { return }
+                _ = try self.readPayload(reference)
+                verified.insert(reference)
             }
-            for revision in next.transcriptRevisions where !previous.transcriptRevisions.contains(where: { $0.id == revision.id }) {
-                _ = try readPayload(revision.content)
+            let payload: (PayloadReference) throws -> Data = { reference in
+                if let data = kept[reference.sha256], UInt64(data.count) == reference.byteCount { return data }
+                let data = try self.readPayload(reference)
+                verified.insert(reference)
+                if data.count <= Self.retainedPayloadLimit, keptBytes + data.count <= Self.retainedPayloadTotal {
+                    kept[reference.sha256] = data
+                    keptBytes += data.count
+                    self.lastSaveRetainedPayloadBytes = keptBytes
+                }
+                return data
             }
-            try pinCitations(&next, previous: previous)
-            try Self.validate(next, requirePayloadBytes: false, payload: { try self.readPayload($0) })
+            let previousMaterialRevisions = Set(previous.materialRevisions.map(\.id))
+            for revision in next.materialRevisions where !previousMaterialRevisions.contains(revision.id) {
+                try verify(revision.original)
+                if let text = revision.text { try verify(text) }
+            }
+            let previousTranscripts = Set(previous.transcriptRevisions.map(\.id))
+            for revision in next.transcriptRevisions where !previousTranscripts.contains(revision.id) {
+                try verify(revision.content)
+            }
+            try Self.phase("update.pinCitations") { try pinCitations(&next, previous: previous, verify: verify, payload: payload) }
+            try Self.phase("update.validate") { try Self.validate(next, requirePayloadBytes: false, payload: payload) }
             let (revision, overflow) = previous.revision.addingReportingOverflow(1)
             guard !overflow else { throw ContextRepositoryError.invalidState("revision overflow") }
             next.revision = revision
-            try writeState(next)
+            try Self.phase("update.writeState") { try writeState(next) }
             state = next
-            unavailablePayloads = try Self.allPayloads(next).filter { (try? self.readPayload($0)) == nil }
+            try Self.phase("update.payloadAvailability") { try availabilityAfterSave(next, verifiedNow: verified) }
         }
     }
 
@@ -220,7 +293,7 @@ public final class ContextRepository {
                     result.payloadsRemoved += 1; result.bytesRemoved += revision.content.byteCount
                 }
             }
-            unavailablePayloads = try Self.allPayloads(next).filter { (try? self.readPayload($0)) == nil }
+            try fullAvailabilityCheck(next)
             return result
         }
     }
@@ -228,7 +301,7 @@ public final class ContextRepository {
     /// Used for both cache cleanup and portable export. This only edits the value
     /// snapshot; the caller decides whether to commit it and clean up local files.
     nonisolated private func removeUnpinnedTranscriptRows(from state: inout ContextState, original: ContextState) throws -> [TranscriptRevision] {
-        try pinCitations(&state, previous: original)
+        try pinCitations(&state, previous: original, verify: { _ = try self.readPayload($0) }, payload: { try self.readPayload($0) })
         let pins = Set(state.pinnedPayloads.map(\.sha256))
         let removed = state.transcriptRevisions.filter { !pins.contains($0.content.sha256) }
         let removedIDs = Set(removed.map(\.id))
@@ -371,6 +444,7 @@ public final class ContextRepository {
             try writeState(next)
             state = next
             unavailablePayloads = []
+            checkedPayloads = Set((try? Self.allPayloads(next)) ?? [])
         }
     }
 
@@ -423,6 +497,7 @@ public final class ContextRepository {
         guard Self.validDigest(reference.sha256), reference.byteCount <= Self.maximumPayloadBytes else {
             throw ContextRepositoryError.invalidPayload
         }
+        payloadReadObserver?(reference)
         try Self.requireDirectory(rootURL.appendingPathComponent("payloads", isDirectory: true))
         let data = try Self.readRegularFile(payloadPath(reference), maximum: Self.maximumPayloadBytes)
         guard data.count == reference.byteCount, Self.digest(data) == reference.sha256 else {
@@ -554,20 +629,24 @@ public final class ContextRepository {
         }
     }
 
-    nonisolated private func pinCitations(_ next: inout ContextState, previous: ContextState) throws {
+    nonisolated private func pinCitations(_ next: inout ContextState, previous: ContextState,
+                                          verify: (PayloadReference) throws -> Void,
+                                          payload: (PayloadReference) throws -> Data) throws {
         let citations = Self.allCitations(next)
-        let existingCitations = Self.allCitations(previous)
-        for reference in next.pinnedPayloads where !previous.pinnedPayloads.contains(reference) {
-            _ = try readPayload(reference)
+        let existingCitations = Set(Self.allCitations(previous))
+        let previousPins = Set(previous.pinnedPayloads)
+        for reference in next.pinnedPayloads where !previousPins.contains(reference) {
+            try verify(reference)
         }
         var pins = Dictionary(next.pinnedPayloads.map { ($0.sha256, $0) }, uniquingKeysWith: { first, _ in first })
         for citation in citations {
-            if !existingCitations.contains(citation) {
-                try Self.validateCitationBytes(citation, state: next, payload: { try self.readPayload($0) })
+            let isNew = !existingCitations.contains(citation)
+            if isNew {
+                try Self.validateCitationBytes(citation, state: next, payload: payload)
             }
             for reference in try Self.references(for: citation, state: next) {
-                if !existingCitations.contains(citation) {
-                    _ = try readPayload(reference) // New citations require their bytes before committing.
+                if isNew {
+                    try verify(reference) // New citations require their bytes before committing.
                 }
                 pins[reference.sha256] = reference
             }

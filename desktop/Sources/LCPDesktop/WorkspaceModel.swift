@@ -132,6 +132,11 @@ final class WorkspaceModel: ObservableObject {
     var previewOwnsAppearance = false
     /// Synthetic previews only: an insertion line to show in the sidebar.
     var previewDropGap: ClassDropGap?
+    /// Reorders shown in the sidebar and waiting to save, oldest first (build 125).
+    var pendingClassOrders: [PendingClassOrder] = []
+    var classOrderSaveTask: Task<Void, Never>?
+    /// Tests only: makes the next class order save fail.
+    var classOrderSaveFault: (() throws -> Void)?
     /// Synthetic previews only (`--preview-context-menu`): sidebar class row frames in window points.
     var previewRowFrames: [String: CGRect] = [:]
     var recordsPreviewRowFrames: Bool {
@@ -239,7 +244,8 @@ final class WorkspaceModel: ObservableObject {
         guard let repository else { return }
         do {
             try repository.refresh()
-            if state != repository.state { state = repository.state }
+            let refreshed = applyingPendingClassOrders(to: repository.state)
+            if state != refreshed { state = refreshed }
             let threads = state.chatThreads ?? []
             for session in chatSessions.values { session.initializeSelection(from: threads) }
             missingPayloadCount = repository.unavailablePayloads.count
@@ -260,7 +266,24 @@ final class WorkspaceModel: ObservableObject {
     }
     func mutate(_ operation: (inout ContextState) throws -> Void) {
         guard let repository else { return }
-        perform { try repository.update(operation) }
+        do {
+            try repository.update(operation)
+            adoptRepositoryState()
+        } catch { errorMessage = error.localizedDescription }
+    }
+
+    /// After a save: `update` just validated and wrote exactly `repository.state` under the exclusive
+    /// lock, so the workspace adopts it instead of reading, validating and hashing it all again.
+    /// Reorders still waiting to save are laid over it, so the sidebar never jumps back. Changes
+    /// made outside this workspace are picked up by `refresh()` (launch, `refreshIfChanged`).
+    func adoptRepositoryState() {
+        guard let repository else { return }
+        let adopted = applyingPendingClassOrders(to: repository.state)
+        if state != adopted { state = adopted }
+        let threads = state.chatThreads ?? []
+        for session in chatSessions.values { session.initializeSelection(from: threads) }
+        missingPayloadCount = repository.unavailablePayloads.count
+        lastRepositoryFingerprint = repositoryFingerprint()
     }
 
     func setCanvasSyncInterval(_ interval: CanvasSyncInterval) {

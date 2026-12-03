@@ -10,11 +10,55 @@ extension WorkspaceModel {
     /// Classes shown in a term's list: archived ones only with Show Archived.
     func isListed(_ course: ClassEnrollment) -> Bool { showArchived || !course.archived }
 
-    private func applyPositions(_ positions: [UUID: Int?]) {
-        mutate { state in
-            for index in state.classes.indices {
-                if let position = positions[state.classes[index].id] { state.classes[index].sidebarPosition = position }
-            }
+    /// Shows a new order at once, then saves it after the next frame (build 125). Saves run one at a
+    /// time in order, so the last reorder wins. A failed save puts the saved order back and shows
+    /// the error, as `mutate` does.
+    private func reorder(_ positions: [UUID: Int?], termID: UUID?) {
+        let order = PendingClassOrder(termID: termID, positions: positions)
+        pendingClassOrders.append(order)
+        state = order.applied(to: state)
+        let previous = classOrderSaveTask
+        classOrderSaveTask = Task { @MainActor [weak self] in
+            await previous?.value
+            // Let SwiftUI draw the new order before any save work runs on the main actor.
+            try? await Task.sleep(for: .milliseconds(16))
+            self?.saveClassOrder(order)
+        }
+    }
+
+    private func saveClassOrder(_ order: PendingClassOrder) {
+        // Already saved by `flushPendingClassOrders` (on quit).
+        guard pendingClassOrders.contains(where: { $0.id == order.id }) else { return }
+        defer { pendingClassOrders.removeAll { $0.id == order.id } }
+        guard let repository else { return }
+        do {
+            try classOrderSaveFault?()
+            try repository.update { state in state = order.applied(to: state) }
+            pendingClassOrders.removeAll { $0.id == order.id }
+            adoptRepositoryState()
+        } catch {
+            pendingClassOrders.removeAll { $0.id == order.id }
+            adoptRepositoryState()
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    /// Saves every reorder still waiting, now and in order. Called when LCP is about to quit or
+    /// relaunch (⌘Q, Install and Relaunch), so a reorder made just before isn't lost.
+    func flushPendingClassOrders() {
+        for order in pendingClassOrders { saveClassOrder(order) }
+    }
+
+    /// The saved state with the reorders still waiting to save laid over it.
+    func applyingPendingClassOrders(to saved: ContextState) -> ContextState {
+        pendingClassOrders.reduce(saved) { $1.applied(to: $0) }
+    }
+
+    /// Waits until every reorder made so far has been saved (or failed).
+    func pendingClassOrderSaves() async {
+        while let task = classOrderSaveTask {
+            await task.value
+            if pendingClassOrders.isEmpty { break }
         }
     }
 
@@ -26,8 +70,8 @@ extension WorkspaceModel {
     @discardableResult
     func moveClass(_ id: UUID, by delta: Int) -> Bool {
         guard let positions = ClassOrder.positions(moving: id, by: delta, in: state.classes, visible: isListed) else { return false }
-        applyPositions(positions)
-        return errorMessage == nil
+        reorder(positions, termID: state.classes.first { $0.id == id }?.termID)
+        return true
     }
 
     /// A class dropped into a gap of its term's visible rows (gap k is between row k−1 and row k).
@@ -35,13 +79,13 @@ extension WorkspaceModel {
     @discardableResult
     func dropClass(_ id: UUID, toGap gap: Int, termID: UUID?) -> Bool {
         guard let positions = ClassOrder.positions(moving: id, toGap: gap, termID: termID, in: state.classes, visible: isListed) else { return false }
-        applyPositions(positions)
-        return errorMessage == nil
+        reorder(positions, termID: termID)
+        return true
     }
 
     /// Sort Term A to Z: clears the term's saved order.
     func sortTermAToZ(_ termID: UUID?) {
-        applyPositions(ClassOrder.clearedPositions(termID: termID, in: state.classes))
+        reorder(ClassOrder.clearedPositions(termID: termID, in: state.classes), termID: termID)
     }
 
     func termHasCustomOrder(_ termID: UUID?) -> Bool {
@@ -105,6 +149,22 @@ extension WorkspaceModel {
     func sidebarRows(in group: WorkspaceClassGroup) -> [ClassEnrollment] {
         guard isTermCollapsed(group.term?.id) else { return group.classes }
         return group.classes.filter { $0.id == selectedClassID }
+    }
+}
+
+/// One reorder: positions for the classes of one term. Applied only to classes still in that term,
+/// so a class moved to another term meanwhile keeps the place it has there.
+struct PendingClassOrder: Equatable {
+    let id = UUID()
+    let termID: UUID?
+    let positions: [UUID: Int?]
+
+    func applied(to state: ContextState) -> ContextState {
+        var state = state
+        for index in state.classes.indices where state.classes[index].termID == termID {
+            if let position = positions[state.classes[index].id] { state.classes[index].sidebarPosition = position }
+        }
+        return state
     }
 }
 
