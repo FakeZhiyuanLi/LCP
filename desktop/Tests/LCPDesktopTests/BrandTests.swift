@@ -109,27 +109,55 @@ final class BrandTests: XCTestCase {
         XCTAssertEqual(offenders, [], "Use .buttonStyle(.accentProminent)")
     }
 
-    // MARK: Icon
+    // MARK: Icon (build 119: stacked pages with a bookmark)
+
+    /// The icon's flat colours: tile, back sheet, front sheet (light / dark) and the peach ribbon.
+    static let icon = (tile: (light: 0xF6F8FF, dark: 0x13203F), back: (light: 0xA9BEF4, dark: 0x3A4B78),
+                       front: (light: 0x2F5FE3, dark: 0x4B7CF3), ribbon: 0xFFBFA3)
+
+    /// The pixel's sRGB bytes, read by drawing the image into an 8-bit sRGB context (NSColor's
+    /// conversion of bitmap colours isn't exact enough to compare hex values).
+    private func srgbPixel(_ image: NSBitmapImageRep, _ x: Int, _ y: Int) throws -> [Int] {
+        let cgImage = try XCTUnwrap(image.cgImage)
+        let context = try XCTUnwrap(CGContext(data: nil, width: cgImage.width, height: cgImage.height, bitsPerComponent: 8,
+                                              bytesPerRow: cgImage.width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.draw(cgImage, in: CGRect(x: 0, y: 0, width: cgImage.width, height: cgImage.height))
+        let bytes = try XCTUnwrap(context.data).bindMemory(to: UInt8.self, capacity: cgImage.width * cgImage.height * 4)
+        let offset = (y * cgImage.width + x) * 4 // the context's rows run top-down in memory
+        return (0..<3).map { Int(bytes[offset + $0]) }
+    }
+
+    private func assertColor(_ image: NSBitmapImageRep, _ x: Int, _ y: Int, _ hex: Int, _ label: String,
+                             file: StaticString = #filePath, line: UInt = #line) throws {
+        let actual = try srgbPixel(image, x, y)
+        let expected = [(hex >> 16) & 255, (hex >> 8) & 255, hex & 255]
+        XCTAssertTrue(zip(actual, expected).allSatisfy { abs($0 - $1) <= 3 },
+                      "\(label) at (\(x), \(y)): \(actual) vs \(expected)", file: file, line: line)
+    }
 
     func testTheIconDocumentHasBothAppearancesAndOnlyExistingAssets() throws {
         let document = desktop.appendingPathComponent("Resources/LCP.icon")
         let json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: document.appendingPathComponent("icon.json"))) as? [String: Any])
         let fills = try XCTUnwrap(json["fill-specializations"] as? [[String: Any]])
-        XCTAssertTrue(fills.contains { $0["appearance"] == nil && ($0["value"] as? [String: Any])?["linear-gradient"] != nil }, "Paper gradient")
-        XCTAssertTrue(fills.contains { $0["appearance"] as? String == "dark" && ($0["value"] as? [String: Any])?["linear-gradient"] != nil }, "Navy gradient")
+        XCTAssertTrue(fills.contains { $0["appearance"] == nil && ($0["value"] as? [String: Any])?["solid"] != nil }, "Flat light tile")
+        XCTAssertTrue(fills.contains { $0["appearance"] as? String == "dark" && ($0["value"] as? [String: Any])?["solid"] != nil }, "Flat dark tile")
         let groups = try XCTUnwrap(json["groups"] as? [[String: Any]])
         var names: Set<String> = []
+        var layerNames: [String] = []
         for group in groups {
             XCTAssertEqual((group["translucency"] as? [String: Any])?["enabled"] as? Bool, false)
             XCTAssertEqual((group["shadow"] as? [String: Any])?["kind"] as? String, "neutral")
             for layer in try XCTUnwrap(group["layers"] as? [[String: Any]]) {
+                layerNames.append(try XCTUnwrap(layer["name"] as? String))
                 let specializations = try XCTUnwrap(layer["image-name-specializations"] as? [[String: Any]], "\(layer["name"] ?? "")")
                 XCTAssertTrue(specializations.contains { $0["appearance"] == nil })
                 XCTAssertTrue(specializations.contains { $0["appearance"] as? String == "dark" })
                 for entry in specializations { names.insert(try XCTUnwrap(entry["value"] as? String)) }
             }
         }
-        XCTAssertGreaterThanOrEqual(names.count, 5, "Pages, edges and the dark-only dot, for both appearances")
+        XCTAssertEqual(layerNames, ["ribbon", "front", "back"], "Top to bottom: ribbon, front sheet, back sheet")
+        XCTAssertEqual(names, ["ribbon.png", "front-light.png", "front-dark.png", "back-light.png", "back-dark.png"])
         for name in names {
             XCTAssertTrue(FileManager.default.fileExists(atPath: document.appendingPathComponent("Assets/\(name)").path), name)
         }
@@ -137,7 +165,7 @@ final class BrandTests: XCTestCase {
         XCTAssertEqual(Set(assets.filter { !$0.hasPrefix(".") }), names, "No unreferenced assets")
     }
 
-    func testTheClassicIconHasEverySize() throws {
+    func testTheClassicIconHasEverySizeAndTheExactColours() throws {
         let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("LCP-icns-\(UUID())")
         defer { try? FileManager.default.removeItem(at: scratch) }
         try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
@@ -156,11 +184,19 @@ final class BrandTests: XCTestCase {
                 XCTAssertEqual(image.pixelsHigh, size * scale)
             }
         }
-        // The Paper tile: near-white at the top of the tile, cobalt pages in the middle.
+        // On the macOS grid an icon unit u (0–100) sits at 100 + 8.24 u pixels of 1024.
+        func px(_ u: Double) -> Int { Int((100 + 8.24 * u).rounded()) }
         let large = try XCTUnwrap(NSBitmapImageRep(data: Data(contentsOf: iconset.appendingPathComponent("icon_512x512@2x.png"))))
-        let top = try XCTUnwrap(large.colorAt(x: 512, y: 140)?.usingColorSpace(.sRGB))
-        XCTAssertGreaterThan(top.redComponent, 0.9)
-        let page = try XCTUnwrap(large.colorAt(x: 340, y: 512)?.usingColorSpace(.sRGB))
-        XCTAssertGreaterThan(page.blueComponent, page.redComponent + 0.3, "Cobalt pages")
+        try assertColor(large, px(10), px(50), Self.icon.tile.light, "Tile")
+        try assertColor(large, px(30), px(70), Self.icon.front.light, "Front sheet")
+        try assertColor(large, px(73), px(45), Self.icon.back.light, "Back sheet")
+        try assertColor(large, px(52), px(35), Self.icon.ribbon, "Ribbon")
+
+        // The sidebar's dark mark: the same design on the navy tile.
+        let mark = try XCTUnwrap(NSBitmapImageRep(data: Data(contentsOf: desktop.appendingPathComponent("Resources/LCPMark-Dark.png"))))
+        func mpx(_ u: Double) -> Int { Int((Double(mark.pixelsWide) * (100 + 8.24 * u) / 1024).rounded()) }
+        try assertColor(mark, mpx(10), mpx(50), Self.icon.tile.dark, "Dark tile")
+        try assertColor(mark, mpx(30), mpx(70), Self.icon.front.dark, "Dark front sheet")
+        try assertColor(mark, mpx(73), mpx(45), Self.icon.back.dark, "Dark back sheet")
     }
 }

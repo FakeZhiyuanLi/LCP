@@ -1,13 +1,15 @@
-// Makes LCP's app icon artwork (build 114: "Paper" light, "Navy" dark).
+// Makes LCP's app icon artwork (build 119: stacked pages with a bookmark).
 //
 //   xcrun swift desktop/scripts/make-app-icon.swift layers   # Icon Composer layers + icon.json
 //   xcrun swift desktop/scripts/make-app-icon.swift package  # LCP.icns, sidebar marks, website copies
 //
-// `layers` draws the open book (two curved pages over a page-edge layer) with CoreGraphics into
-// desktop/Resources/LCP.icon. `package` renders that document with Icon Composer's ictool and
-// places each rendering on the standard macOS icon grid (an 824 px tile on a 1024 px canvas,
-// scaled per size) with a soft drop shadow, for macOS 14–15 (LCP.icns), the sidebar marks and the
-// website's copies. Colors come from website/site.css.
+// The design is flat: two rounded sheets, one behind the other, and a peach bookmark ribbon on
+// the front sheet, on a pale (light) or navy (dark) tile. Coordinates are on a 100 × 100 tile.
+// `layers` draws each shape as its own layer in desktop/Resources/LCP.icon (macOS 26 and later
+// add their own lighting). `package` draws the same shapes flat, in the exact colours, inside the
+// tile shape Icon Composer's ictool renders, and places it on the standard macOS icon grid (an
+// 824 px tile on a 1024 px canvas, scaled per size) with a soft drop shadow: LCP.icns for macOS
+// 14–15, the sidebar marks and the website's copies. Colours come from website/site.css.
 
 import AppKit
 import CoreGraphics
@@ -33,72 +35,50 @@ func write(_ context: CGContext, to url: URL) throws {
     try rep.representation(using: .png, properties: [:])!.write(to: url, options: .atomic)
 }
 
-// MARK: Book geometry (1024 px canvas = the Icon Composer tile; y grows downwards)
+// MARK: Design (100 × 100 tile units; y grows downwards)
 
-/// The original silhouette (build 108's book-light.png), scaled to 78% of the tile's width and
-/// optically centred (its box sits a little above the tile's centre, since the page curves
-/// carry visual weight at the bottom).
-let original = (center: CGPoint(x: 511.5, y: 561.5), width: 662.0)
-let scale = 0.78 * 1024 / original.width
-let center = CGPoint(x: 512, y: 515)
+struct Palette { let tile: Int; let back: Int; let front: Int; let ribbon: Int }
+let light = Palette(tile: 0xF6F8FF, back: 0xA9BEF4, front: 0x2F5FE3, ribbon: 0xFFBFA3)
+let dark = Palette(tile: 0x13203F, back: 0x3A4B78, front: 0x4B7CF3, ribbon: 0xFFBFA3)
 
-func point(_ x: Double, _ y: Double) -> CGPoint {
-    CGPoint(x: center.x + (x - original.center.x) * scale, y: center.y + (y - original.center.y) * scale)
-}
+let backSheet = CGRect(x: 33, y: 14, width: 46, height: 58)
+let frontSheet = CGRect(x: 21, y: 24, width: 46, height: 58)
+let sheetRadius: CGFloat = 10
+/// Hangs from the front sheet's top edge, with a V notch at the bottom. 16 units wide (the mockup's
+/// 12 smeared at 16 px, where the tile is 13 px), centred on the same line x = 52.
+let ribbon: [CGPoint] = [CGPoint(x: 44, y: 24), CGPoint(x: 60, y: 24), CGPoint(x: 60, y: 54), CGPoint(x: 52, y: 48), CGPoint(x: 44, y: 54)]
 
-/// One page: curved top and bottom edges, straight outer and spine edges. `mirror` gives the right page.
-func page(mirror: Bool, offset: CGPoint = .zero) -> CGPath {
-    func p(_ x: Double, _ y: Double) -> CGPoint {
-        let mirrored = mirror ? 2 * original.center.x - x : x
-        let q = point(mirrored, y)
-        return CGPoint(x: q.x + (mirror ? -offset.x : offset.x) * scale, y: q.y + offset.y * scale)
-    }
-    let path = CGMutablePath()
-    path.move(to: p(196, 338))
-    path.addQuadCurve(to: p(503, 378), control: p(380, 346))
-    path.addLine(to: p(503, 765))
-    path.addQuadCurve(to: p(196, 716), control: p(380, 720))
-    path.closeSubpath()
-    return path
-}
+enum Shape { case back, front, ribbon }
 
-/// Draws in a top-left-origin coordinate space.
-func flipped(_ size: Int, _ draw: (CGContext) -> Void) -> CGContext {
-    let context = canvas(size)
-    context.translateBy(x: 0, y: CGFloat(size))
-    context.scaleBy(x: 1, y: -1)
-    draw(context)
-    return context
-}
-
-func pagesLayer(gradient: (top: Int, bottom: Int)) -> CGContext {
-    flipped(1024) { context in
-        context.addPath(page(mirror: false)); context.addPath(page(mirror: true))
-        context.clip()
-        let top = point(0, 338).y, bottom = point(0, 765).y
-        let colors = [color(gradient.top), color(gradient.bottom)] as CFArray
-        let fill = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB), colors: colors, locations: [0, 1])!
-        context.drawLinearGradient(fill, start: CGPoint(x: 0, y: top), end: CGPoint(x: 0, y: bottom), options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
-    }
-}
-
-func edgesLayer(_ hex: Int) -> CGContext {
-    flipped(1024) { context in
-        context.setFillColor(color(hex))
-        context.addPath(page(mirror: false, offset: CGPoint(x: -15, y: 19)))
-        context.addPath(page(mirror: true, offset: CGPoint(x: -15, y: 19)))
+/// Draws one shape in tile units scaled to `size` pixels, in a top-left-origin context.
+func draw(_ shape: Shape, _ palette: Palette, in context: CGContext, size: CGFloat) {
+    let unit = size / 100
+    switch shape {
+    case .back, .front:
+        let rect = shape == .back ? backSheet : frontSheet
+        let scaled = CGRect(x: rect.minX * unit, y: rect.minY * unit, width: rect.width * unit, height: rect.height * unit)
+        context.setFillColor(color(shape == .back ? palette.back : palette.front))
+        context.addPath(CGPath(roundedRect: scaled, cornerWidth: sheetRadius * unit, cornerHeight: sheetRadius * unit, transform: nil))
+        context.fillPath()
+    case .ribbon:
+        context.setFillColor(color(palette.ribbon))
+        context.addLines(between: ribbon.map { CGPoint(x: $0.x * unit, y: $0.y * unit) })
+        context.closePath()
         context.fillPath()
     }
 }
 
-/// Mint dot near the top-right of the tile, about 12% of its width (Navy only).
-func dotLayer(_ hex: Int?) -> CGContext {
-    flipped(1024) { context in
-        guard let hex else { return }
-        let diameter = 0.12 * 1024
-        context.setFillColor(color(hex))
-        context.fillEllipse(in: CGRect(x: 848 - diameter / 2, y: 150 - diameter / 2, width: diameter, height: diameter))
-    }
+/// Draws in a top-left-origin coordinate space.
+func flipped(_ size: Int, _ body: (CGContext) -> Void) -> CGContext {
+    let context = canvas(size)
+    context.translateBy(x: 0, y: CGFloat(size))
+    context.scaleBy(x: 1, y: -1)
+    body(context)
+    return context
+}
+
+func layer(_ shape: Shape, _ palette: Palette) -> CGContext {
+    flipped(1024) { draw(shape, palette, in: $0, size: 1024) }
 }
 
 func srgb(_ hex: Int) -> String {
@@ -109,23 +89,24 @@ func makeLayers() throws {
     let assets = document.appendingPathComponent("Assets")
     try? FileManager.default.removeItem(at: assets)
     try FileManager.default.createDirectory(at: assets, withIntermediateDirectories: true)
-    try write(pagesLayer(gradient: (0x3D6CE8, 0x2448C2)), to: assets.appendingPathComponent("pages-light.png"))
-    try write(pagesLayer(gradient: (0xDBE7FB, 0xDBE7FB)), to: assets.appendingPathComponent("pages-dark.png"))
-    try write(edgesLayer(0xFFC7B0), to: assets.appendingPathComponent("edges-light.png"))
-    try write(edgesLayer(0x2F5FE3), to: assets.appendingPathComponent("edges-dark.png"))
-    try write(dotLayer(nil), to: assets.appendingPathComponent("dot-light.png"))
-    try write(dotLayer(0x9FF0C7), to: assets.appendingPathComponent("dot-dark.png"))
-    func layer(_ name: String) -> [String: Any] {
-        ["name": name, "image-name-specializations": [["value": "\(name)-light.png"], ["appearance": "dark", "value": "\(name)-dark.png"]]]
+    try write(layer(.back, light), to: assets.appendingPathComponent("back-light.png"))
+    try write(layer(.back, dark), to: assets.appendingPathComponent("back-dark.png"))
+    try write(layer(.front, light), to: assets.appendingPathComponent("front-light.png"))
+    try write(layer(.front, dark), to: assets.appendingPathComponent("front-dark.png"))
+    try write(layer(.ribbon, light), to: assets.appendingPathComponent("ribbon.png")) // the same peach in both
+    func entry(_ name: String, light: String, dark: String) -> [String: Any] {
+        ["name": name, "image-name-specializations": [["value": light], ["appearance": "dark", "value": dark]]]
     }
     let json: [String: Any] = [
         "fill-specializations": [
-            ["value": ["linear-gradient": [srgb(0xFFFFFF), srgb(0xE3EBFF)]]],
-            ["appearance": "dark", "value": ["linear-gradient": [srgb(0x1D2D57), srgb(0x0D1424)]]],
+            ["value": ["solid": srgb(light.tile)]],
+            ["appearance": "dark", "value": ["solid": srgb(dark.tile)]],
         ],
         "groups": [[
             // The first layer is drawn on top.
-            "layers": [layer("dot"), layer("pages"), layer("edges")],
+            "layers": [entry("ribbon", light: "ribbon.png", dark: "ribbon.png"),
+                       entry("front", light: "front-light.png", dark: "front-dark.png"),
+                       entry("back", light: "back-light.png", dark: "back-dark.png")],
             "shadow": ["kind": "neutral", "opacity": 0.5],
             "translucency": ["enabled": false, "value": 0.5],
         ]],
@@ -147,18 +128,39 @@ func render(_ rendition: String, size: Int, to url: URL) throws {
     guard process.terminationStatus == 0 else { throw CocoaError(.fileWriteUnknown) }
 }
 
-/// The rendition on the macOS icon grid: the tile at 824/1024 of the canvas, centred, with a
-/// soft drop shadow.
+/// The flat icon on the macOS icon grid: the tile at 824/1024 of the canvas, centred, in the
+/// tile shape ictool renders (its alpha), with a soft drop shadow.
 func gridIcon(_ rendition: String, size: Int, scratch: URL) throws -> CGContext {
+    let palette = rendition == "Dark" ? dark : light
     let tile = max(1, Int((Double(size) * 824 / 1024).rounded()))
     let rendered = scratch.appendingPathComponent("\(rendition)-\(tile).png")
     if !FileManager.default.fileExists(atPath: rendered.path) { try render(rendition, size: tile, to: rendered) }
-    let image = NSBitmapImageRep(data: try Data(contentsOf: rendered))!.cgImage!
+    let shape = NSBitmapImageRep(data: try Data(contentsOf: rendered))!
+    // The tile's shape as a grey mask.
+    let mask = CGContext(data: nil, width: tile, height: tile, bitsPerComponent: 8, bytesPerRow: 0,
+                         space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)!
+    let pixels = mask.data!.bindMemory(to: UInt8.self, capacity: mask.bytesPerRow * tile)
+    for y in 0..<tile {
+        for x in 0..<tile {
+            pixels[y * mask.bytesPerRow + x] = UInt8((shape.colorAt(x: x, y: y)?.alphaComponent ?? 0) * 255)
+        }
+    }
+    let flat = flipped(tile) { context in
+        context.setFillColor(color(palette.tile))
+        context.fill(CGRect(x: 0, y: 0, width: tile, height: tile))
+        for part in [Shape.back, .front, .ribbon] { draw(part, palette, in: context, size: CGFloat(tile)) }
+    }
+    let masked = canvas(tile)
+    // The mask image is top-down like the rendering; flip it into CoreGraphics' bottom-up space.
+    masked.translateBy(x: 0, y: CGFloat(tile)); masked.scaleBy(x: 1, y: -1)
+    masked.clip(to: CGRect(x: 0, y: 0, width: tile, height: tile), mask: mask.makeImage()!)
+    masked.translateBy(x: 0, y: CGFloat(tile)); masked.scaleBy(x: 1, y: -1)
+    masked.draw(flat.makeImage()!, in: CGRect(x: 0, y: 0, width: tile, height: tile))
     let context = canvas(size)
     let unit = CGFloat(size) / 1024
     context.setShadow(offset: CGSize(width: 0, height: -10 * unit), blur: 24 * unit, color: color(0x000000, 0.28))
     let origin = CGFloat(size - tile) / 2
-    context.draw(image, in: CGRect(x: origin, y: origin, width: CGFloat(tile), height: CGFloat(tile)))
+    context.draw(masked.makeImage()!, in: CGRect(x: origin, y: origin, width: CGFloat(tile), height: CGFloat(tile)))
     return context
 }
 
