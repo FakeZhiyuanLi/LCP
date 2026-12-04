@@ -18,16 +18,35 @@ enum NoteDrawnGlyph {
     case toggle(open: Bool, title: String)
     /// A pipe table drawn as a grid (read views and print).
     case table(NoteTable)
+    /// `[TOC]`: the note's headings as links (build 130).
+    case toc([NoteTOCEntry])
+    /// An image, file card, player, lecture or bookmark (build 131).
+    case media(NoteMediaItem)
 }
 
-/// An equation being edited: its rendering is previewed in space reserved under its source.
-struct NoteMathPreview {
-    let span: NoteMath.Span
-    let rendering: NoteMathRenderer.Rendering
-    /// The last character of the source; the line holding it reserves the preview's space.
-    var anchor: Int { NSMaxRange(span.range) - 1 }
-    /// The height the rendered equation's block takes (display), so editing doesn't move what follows.
-    let renderedBlockHeight: CGFloat
+/// A heading listed in a table of contents or the margin outline.
+struct NoteTOCEntry: Equatable {
+    let level: Int
+    let title: String
+    /// Where the heading line starts.
+    let location: Int
+
+    /// The note's headings, toggle headings included, in order.
+    static func entries(in text: String) -> [NoteTOCEntry] {
+        let ns = text as NSString
+        return NoteBlocks.lines(in: text).compactMap { line in
+            switch line.kind {
+            case .heading(let level):
+                let marker = line.markerRange.map { NSMaxRange($0) } ?? line.range.location
+                let title = ns.substring(with: NSRange(location: marker, length: NSMaxRange(line.range) - marker))
+                return NoteTOCEntry(level: level, title: NoteInline.plainText(title).trimmingCharacters(in: .whitespaces), location: line.range.location)
+            case .calloutHeader(.toggle):
+                guard let title = line.title, let hashes = title.range(of: #"^#{1,6} "#, options: .regularExpression) else { return nil }
+                return NoteTOCEntry(level: title[hashes].count - 1, title: NoteInline.plainText(String(title[hashes.upperBound...])), location: line.range.location)
+            default: return nil
+            }
+        }.filter { !$0.title.isEmpty }
+    }
 }
 
 struct NoteBackground {
@@ -44,27 +63,78 @@ final class NotePresentation {
     /// Characters on lines drawn with no height (a folded toggle's body, the inside of a display equation).
     var collapsed = IndexSet()
     var backgrounds: [NoteBackground] = []
-    /// Equations being edited, previewed under their source.
-    var previews: [NoteMathPreview] = []
+    /// The equation selected as one unit (its first character), highlighted.
+    var selectedMath: Int?
+    /// The grid cell being edited (its table's first character, drawn row, column): left blank under the field.
+    var editingCell: (table: Int, row: Int, column: Int)?
     /// Space above and below a display equation or table (the same in the editor, read views and print).
     var displayGap: CGFloat = 10
     /// The paragraph spacing ordinary lines end with (part of the gap above a display block).
     var paragraphSpacing: CGFloat = 5
+    /// The line spacing of body text.
+    var lineSpacing: CGFloat = 3
+    /// Extra space below a grid table in the editor, for its hover "+" bar.
+    var tableControlsGap: CGFloat = 0
+    /// Room reserved below the line holding this character (the AI panel, build 132).
+    var extraBelow: (character: Int, height: CGFloat)?
     var lines: [NoteLine] = []
 }
 
 // MARK: Styling
 
+/// The note colours (build 130). System colours, so they follow dark mode and Increase Contrast;
+/// print uses the light appearance.
+enum NoteColorPalette {
+    static func text(_ name: String) -> NSColor {
+        switch name {
+        case "gray": .systemGray
+        case "brown": .systemBrown
+        case "orange": .systemOrange
+        case "yellow": .systemYellow
+        case "green": .systemGreen
+        case "blue": .systemBlue
+        case "purple": .systemPurple
+        case "pink": .systemPink
+        case "red": .systemRed
+        default: .textColor
+        }
+    }
+
+    static func background(_ name: String) -> NSColor { text(name).withAlphaComponent(0.22) }
+
+    static func apply(_ kind: NoteInlineSpan.Kind, to storage: NSMutableAttributedString, range: NSRange) {
+        switch kind {
+        case .underline: storage.addAttribute(.underlineStyle, value: NSUnderlineStyle.single.rawValue, range: range)
+        case .highlight: storage.addAttribute(.backgroundColor, value: background("yellow"), range: range)
+        case .color(let name): storage.addAttribute(.foregroundColor, value: text(name), range: range)
+        case .background(let name): storage.addAttribute(.backgroundColor, value: background(name), range: range)
+        default: break
+        }
+    }
+}
+
 struct NoteStyler {
     var baseSize: CGFloat = 15
     /// Read-only views render everything; the editor reveals syntax on the caret's line.
     var revealsCaretLine = true
+    /// Wait for MathJax (print, read views, tests) rather than show placeholders (the editor).
+    var waitsForMath: Bool? = nil
+    /// Build 131: where media bytes and lectures come from (nil: media draws as placeholders).
+    var media: NoteMediaSource? = nil
+    /// File cards whose PDF preview is open (keyed by the line's text; view state, never saved).
+    var expandedPDFs: Set<String> = []
+    /// The media line (its first character) whose caption is being added, and a width being dragged.
+    var captionLine: Int? = nil
+    var liveWidth: (line: Int, width: CGFloat)? = nil
+    /// Build 132: room below a block for the AI panel (the block's last character, the height).
+    var aiPanel: (anchorEnd: Int, height: CGFloat)? = nil
 
     var bodyFont: NSFont { .systemFont(ofSize: baseSize) }
     /// Space above and below display math and tables: 0.7 em.
     var displayGap: CGFloat { (baseSize * 0.7).rounded() }
     /// Latin Modern Math's x-height as a fraction of its size.
-    static let mathXHeight: CGFloat = 0.431
+    /// MathJax's TeX font x-height as a fraction of its size.
+    static let mathXHeight: CGFloat = 0.442
     /// Inline math typeset so its x-height matches the body font's; fractions then come out at
     /// about 85% of body size (TeX's script size is 70% of the math size).
     static func inlineMathFontSize(for body: NSFont) -> CGFloat { ((body.xHeight / mathXHeight) * 2).rounded() / 2 }
@@ -122,6 +192,9 @@ struct NoteStyler {
         paragraph.lineSpacing = baseSize * 0.22
         paragraph.paragraphSpacing = baseSize * 0.35
         p.paragraphSpacing = paragraph.paragraphSpacing
+        p.lineSpacing = paragraph.lineSpacing
+        p.tableControlsGap = revealsCaretLine ? 8 : 0
+        p.extraBelow = aiPanel.map { ($0.anchorEnd, $0.height) }
         let base: [NSAttributedString.Key: Any] = [.font: bodyFont, .foregroundColor: NSColor.textColor, .paragraphStyle: paragraph]
         let dim = NSColor.tertiaryLabelColor
         let caretLines: Set<Int> = {
@@ -157,6 +230,13 @@ struct NoteStyler {
             p.collapsed.insert(integersIn: r.location..<(r.location + length))
             hide(NSRange(location: r.location, length: length))
         }
+        /// The last line of a block drawn in place (a table, media): no height, but its line break
+        /// stays a real break, so the text after the block starts on a line of its own (with the break
+        /// hidden too, a narrow first letter after the block could join the block's line).
+        func collapseLastLine(_ r: NSRange) {
+            collapse(r)
+            if NSMaxRange(r) < ns.length { p.hidden.remove(NSMaxRange(r)) }
+        }
         /// Leading spaces of a nested list item, widened so nesting reads clearly.
         func widenIndent(_ line: NoteLine) {
             guard line.indent > 0 else { return }
@@ -164,6 +244,59 @@ struct NoteStyler {
             storage.addAttribute(.kern, value: charWidth * 1.4, range: NSRange(location: line.range.location, length: spaces))
         }
 
+        // Build 130: tables are drawn as grids, in the editor too, unless the caret is in one (then
+        // its Markdown shows, as with every other marker). Keyed by the table's first line.
+        var gridTables: [Int: (range: NSRange, grid: NoteTable)] = [:]
+        var gridLineStart: [Int: Int] = [:]
+        var tableLine = 0
+        while tableLine < lines.count {
+            guard case .tableRow = lines[tableLine].kind else { tableLine += 1; continue }
+            var end = tableLine
+            while end + 1 < lines.count, case .tableRow = lines[end + 1].kind { end += 1 }
+            let range = NSRange(location: lines[tableLine].range.location, length: NSMaxRange(lines[end].range) - lines[tableLine].range.location)
+            let hasCaret = (tableLine...end).contains { caretLines.contains($0) }
+            if !hasCaret {
+                let color = Self.resolvedTextColor(appearance)
+                var grid: NoteTable?
+                if let table = NoteTableEditing.Table(markdown: ns.substring(with: range)) {
+                    grid = NoteTable(table, font: bodyFont, mathSize: mathFontSize, mathColor: color)
+                } else if !revealsCaretLine {
+                    // Read views and print: rows without a delimiter row still draw as a grid.
+                    let rows = lines[tableLine...end].filter { $0.kind != .tableRow(delimiter: true) }.map { NoteBlocks.tableCells(ns.substring(with: $0.range)) }
+                    grid = NoteTable(rows: rows, font: bodyFont, mathSize: mathFontSize, mathColor: color)
+                }
+                if let grid {
+                    gridTables[tableLine] = (range, grid)
+                    for line in tableLine...end { gridLineStart[line] = tableLine }
+                }
+            }
+            tableLine = end + 1
+        }
+
+        // Build 131: media blocks — a line of its own (or a bookmark's quote lines), always drawn.
+        var mediaStarts: [Int: (end: Int, block: NoteMedia.Block)] = [:]
+        var mediaLine: [Int: Int] = [:]
+        for (index, line) in lines.enumerated() {
+            let block: NoteMedia.Block?
+            var end = index
+            switch line.kind {
+            case .paragraph:
+                block = NoteMedia.block(line: ns.substring(with: line.range))
+            case .quote where index == 0 || lines[index - 1].kind != .quote || mediaLine[index - 1] == nil:
+                // A web bookmark is a run of quote lines headed `> [!BOOKMARK] [title](url)`.
+                let text = ns.substring(with: line.range)
+                guard text.hasPrefix("> [!BOOKMARK] ") else { block = nil; break }
+                let following = lines.dropFirst(index + 1).prefix { $0.kind == .quote }.map { ns.substring(with: $0.range) }
+                block = NoteMedia.block(line: text, following: Array(following))
+                if case .bookmark? = block { end = index + NoteMedia.bookmarkBody(Array(following)).count }
+            default: block = nil
+            }
+            guard let block else { continue }
+            mediaStarts[index] = (end, block)
+            for i in index...end { mediaLine[i] = index }
+        }
+
+        var codeTops: [(NSRange, NSParagraphStyle)] = []
         storage.beginEditing()
         storage.setAttributes(base, range: full)
         var foldedBlock: Int?
@@ -177,6 +310,15 @@ struct NoteStyler {
                 continue
             }
             foldedBlock = nil
+            if let start = mediaLine[index] {
+                if index == start, let entry = mediaStarts[start] {
+                    let range = NSRange(location: r.location, length: NSMaxRange(lines[entry.end].range) - r.location)
+                    hide(range)
+                    p.drawn[r.location] = .media(mediaItem(entry.block, line: r.location))
+                    storage.addAttribute(.paragraphStyle, value: indentStyle(0, spacing: 0), range: r)
+                } else if mediaStarts[start]?.end == index { collapseLastLine(r) } else { collapse(r) }
+                continue
+            }
             let listIndent = CGFloat(line.indent) * charWidth * 2.4
             switch line.kind { case .bullet, .ordered, .task: widenIndent(line); default: break }
             switch line.kind {
@@ -224,6 +366,15 @@ struct NoteStyler {
                 marker(line.markerRange, line: index,
                        replacement: isToggle ? .toggle(open: open, title: line.title ?? "") : .calloutIcon(kind))
                 if isToggle && !open { foldedBlock = index }
+                // A toggle heading (`> [!TOGGLE]- ## Title`) is set in that heading's type.
+                if isToggle, let title = line.title, let marker = line.markerRange,
+                   let hashes = title.range(of: #"^#{1,6} "#, options: .regularExpression) {
+                    let level = title[hashes].count - 1
+                    let titleStart = NSMaxRange(marker)
+                    let hashRange = NSRange(location: titleStart, length: title[hashes].utf16.count)
+                    storage.addAttribute(.font, value: headingFont(level), range: NSRange(location: titleStart, length: NSMaxRange(r) - titleStart))
+                    if caretLines.contains(index) { storage.addAttribute(.foregroundColor, value: dim, range: hashRange) } else { hide(hashRange) }
+                }
                 if !isToggle {
                     // The box covers the header and its body lines.
                     var end = NSMaxRange(r)
@@ -240,29 +391,40 @@ struct NoteStyler {
             case .fence:
                 storage.addAttributes([.font: monoFont, .foregroundColor: dim], range: r)
                 if !revealsCaretLine { collapse(r) }
+                else if !caretLines.contains(index) {
+                    // Build 130: the fences hide off the caret's line, like other markers. The opening
+                    // one becomes a slim strip at the block's top that the language label sits in; the
+                    // closing one takes no height.
+                    collapse(r)
+                    if line.blockStart == index, index + 1 < lines.count, lines[index + 1].kind == .code {
+                        // Room above the first code line for the language label.
+                        let top = paragraph.mutableCopy() as! NSMutableParagraphStyle
+                        top.paragraphSpacingBefore = 20
+                        codeTops.append((lines[index + 1].range, top))
+                    }
+                }
             case .code:
                 storage.addAttribute(.font, value: monoFont, range: r)
+                if let start = line.blockStart, lines.indices.contains(start) {
+                    let fence = ns.substring(with: lines[start].range).trimmingCharacters(in: .whitespaces)
+                    let language = NoteCodeHighlighter.language(String(fence.drop { $0 == "`" || $0 == "~" }))
+                    for (range, token) in NoteCodeHighlighter.highlight(lineText, language: language) {
+                        storage.addAttribute(.foregroundColor, value: NoteCodeHighlighter.color(token),
+                                             range: NSRange(location: r.location + range.location, length: range.length))
+                    }
+                }
             case .divider:
                 if caretLines.contains(index) { storage.addAttribute(.foregroundColor, value: dim, range: r) }
                 else { hide(r); p.backgrounds.append(NoteBackground(kind: .divider, range: r)) }
             case .tableRow(let delimiter):
                 let firstRow = index == 0 || { if case .tableRow = lines[index - 1].kind { return false }; return true }()
-                if !revealsCaretLine {
-                    // Read views and print draw the whole table as a grid in place of its first row.
-                    if firstRow {
-                        var rows: [String] = []
-                        var end = NSMaxRange(r)
-                        for next in lines[index...] {
-                            guard case .tableRow(let isDelimiter) = next.kind else { break }
-                            if !isDelimiter { rows.append(ns.substring(with: next.range)) }
-                            end = NSMaxRange(next.range)
-                        }
-                        let block = NSRange(location: r.location, length: end - r.location)
-                        hide(block)
-                        p.drawn[r.location] = .table(NoteTable(rows: rows.map(NoteBlocks.tableCells), font: bodyFont, mathSize: mathFontSize,
-                                                               mathColor: Self.resolvedTextColor(appearance)))
+                if let start = gridLineStart[index] {
+                    // Drawn as a grid in place of its first row; the pipes and the delimiter row are hidden.
+                    if index == start, let table = gridTables[start] {
+                        hide(table.range)
+                        p.drawn[r.location] = .table(table.grid)
                         storage.addAttribute(.paragraphStyle, value: indentStyle(0, spacing: 0), range: r)
-                    } else { collapse(r) }
+                    } else if index + 1 == lines.count || gridLineStart[index + 1] != start { collapseLastLine(r) } else { collapse(r) }
                     break
                 }
                 storage.addAttribute(.font, value: monoFont, range: r)
@@ -277,7 +439,16 @@ struct NoteStyler {
                     for next in lines.dropFirst(index + 1) { guard case .tableRow = next.kind else { break }; end = NSMaxRange(next.range) }
                     p.backgrounds.append(NoteBackground(kind: .table, range: NSRange(location: r.location, length: end - r.location)))
                 }
-            case .mathFence, .math, .blank, .paragraph:
+            case .toc:
+                if caretLines.contains(index) { storage.addAttribute(.foregroundColor, value: dim, range: r) }
+                else {
+                    p.drawn[r.location] = .toc(NoteTOCEntry.entries(in: text))
+                    hide(NSRange(location: r.location + 1, length: r.length - 1))
+                }
+            case .blank:
+                // Exactly one body line: no paragraph spacing on an empty line (build 130).
+                storage.addAttribute(.paragraphStyle, value: indentStyle(0, spacing: 0), range: NSRange(location: r.location, length: min(ns.length - r.location, max(1, r.length + 1))))
+            case .mathFence, .math, .paragraph:
                 break
             }
             // Code block backgrounds, from the opening fence to the closing one.
@@ -308,40 +479,48 @@ struct NoteStyler {
                                 storage.addAttribute(.toolTip, value: "Open the cited source", range: span.contentRange)
                             }
                         }
+                    case .underline, .highlight, .color, .background:
+                        NoteColorPalette.apply(span.kind, to: storage, range: span.contentRange)
                     }
                     for m in span.markers {
                         if reveal { storage.addAttribute(.foregroundColor, value: dim, range: m) } else { hide(m) }
                     }
                 }
+                // Build 131: `[12:34]` plays the lecture embedded above it from that moment.
+                for stamp in NoteMedia.timestamps(in: lineText) where !mathRanges.contains(where: { NSLocationInRange(r.location + stamp.range.location, $0) }) {
+                    let range = NSRange(location: r.location + stamp.range.location, length: stamp.range.length)
+                    storage.addAttributes([.link: URL(string: "lcp-time:\(Int(stamp.seconds))")!, .foregroundColor: NSColor.controlAccentColor,
+                                           .underlineStyle: 0, .backgroundColor: NSColor.controlAccentColor.withAlphaComponent(0.1),
+                                           .toolTip: "Play the lecture from \(NoteMedia.timestampLabel(stamp.seconds))"], range: range)
+                }
             }
         }
-        // Equations: drawn in place unless the caret is in them.
+        for (range, style) in codeTops { storage.addAttribute(.paragraphStyle, value: style, range: range) }
+        // Equations: always drawn in place (build 129).
         let color = Self.resolvedTextColor(appearance)
         let gap = displayGap
         var displayBlocks: [NSRange] = []
         // In read views and print, a table's equations are drawn inside its grid.
-        let tableLines = revealsCaretLine ? [] : lines.filter { if case .tableRow = $0.kind { return true }; return false }.map(\.range)
+        let tableLines = gridTables.values.map(\.range) + mediaStarts.map { start, entry in
+            NSRange(location: lines[start].range.location, length: NSMaxRange(lines[entry.end].range) - lines[start].range.location)
+        }
         for span in math where !tableLines.contains(where: { NSIntersectionRange($0, span.range).length > 0 }) {
-            let caretInside = revealsCaretLine && caret.map { c in
-                c.location >= span.range.location && c.location <= NSMaxRange(span.range)
-                    || (c.length > 0 && NSIntersectionRange(c, span.range).length > 0)
-            } == true
-            let rendering = NoteMathRenderer.shared.render(span.latex, display: span.display, fontSize: mathFontSize, color: color)
-            // A display block's height: the gap above (less the paragraph spacing before it), the
-            // equation, and the gap below. Editing the source keeps exactly this height.
-            let blockHeight = max(0, gap - paragraph.paragraphSpacing) + rendering.size.height + gap
+            // Build 129: equations always render; they're edited in a popover, not on the line.
+            let waits = waitsForMath ?? !revealsCaretLine
+            let rendering = waits
+                ? NoteMathRenderer.shared.render(span.latex, display: span.display, fontSize: mathFontSize, color: color)
+                : NoteMathRenderer.shared.renderWithoutWaiting(span.latex, display: span.display, fontSize: mathFontSize, color: color)
             if span.display { displayBlocks.append(span.range) }
             let tight = paragraph.mutableCopy() as! NSMutableParagraphStyle
             tight.lineSpacing = 0; tight.paragraphSpacing = 0; tight.paragraphSpacingBefore = 0
-            if caretInside || rendering.image == nil {
+            if rendering.error != nil {
+                // Doesn't typeset: the source in the warning colour (the popover shows the message).
                 storage.addAttributes([.font: span.display ? NSFont.monospacedSystemFont(ofSize: baseSize - 3, weight: .regular) : monoFont,
-                                       .foregroundColor: rendering.image == nil ? NSColor.systemOrange : NSColor.textColor], range: span.range)
+                                       .foregroundColor: NSColor.systemOrange,
+                                       .toolTip: "Can't typeset: " + (rendering.error ?? "")], range: span.range)
                 if span.display { storage.addAttribute(.paragraphStyle, value: tight, range: span.range) }
-                p.backgrounds.append(NoteBackground(kind: .mathSource(error: rendering.image == nil), range: span.range))
+                p.backgrounds.append(NoteBackground(kind: .mathSource(error: true), range: span.range))
                 p.hidden.remove(integersIn: span.range.location..<NSMaxRange(span.range))
-                if caretInside || (rendering.error != nil && revealsCaretLine) {
-                    p.previews.append(NoteMathPreview(span: span, rendering: rendering, renderedBlockHeight: span.display ? blockHeight : 0))
-                }
                 continue
             }
             p.hidden.remove(integersIn: span.range.location..<NSMaxRange(span.range))
@@ -355,7 +534,9 @@ struct NoteStyler {
         }
         // Blank lines next to a display equation or a table take no height (unless the caret is on
         // them), so the gap around the block is the display gap, not a whole empty line.
-        var blocks = displayBlocks
+        var blocks = displayBlocks + mediaStarts.map { start, entry in
+            NSRange(location: lines[start].range.location, length: NSMaxRange(lines[entry.end].range) - lines[start].range.location)
+        }
         for (index, line) in lines.enumerated() where index == 0 || { if case .tableRow = lines[index - 1].kind { return false }; return true }() {
             if case .tableRow = line.kind { blocks.append(line.range) }
         }
@@ -370,6 +551,30 @@ struct NoteStyler {
         }
         storage.endEditing()
         return p
+    }
+}
+
+extension NoteStyler {
+    /// The drawn form of a media block, with its image or icon resolved.
+    @MainActor
+    func mediaItem(_ block: NoteMedia.Block, line: Int) -> NoteMediaItem {
+        let content: NoteMediaItem.Content
+        switch block {
+        case .embed(let asset, let caption):
+            if asset.isAudio { content = .audio(asset, caption: caption) }
+            else if asset.isVideo { content = .video(asset, caption: caption) }
+            else if asset.isImage || asset.isPDF { content = .image(asset, caption: caption, image: NoteMediaCache.image(asset, source: media)) }
+            else { content = .file(asset, label: caption.isEmpty ? asset.name : caption, expanded: false) }
+        case .file(let asset, let label):
+            content = .file(asset, label: label, expanded: expandedPDFs.contains(NoteMedia.markdown(block)))
+        case .lecture(let id, let title):
+            // Without a media source (an AI answer under review, some read views), don't claim the audio is missing.
+            content = .lecture(id, title: media?.lectureTitle(id) ?? title, available: media.map { $0.lectureAudioURL(id) != nil } ?? true)
+        case .bookmark(let bookmark):
+            content = .bookmark(bookmark, icon: bookmark.icon.flatMap { NoteMediaCache.image($0, source: media) })
+        }
+        return NoteMediaItem(content: content, block: block, interactive: revealsCaretLine, reservesCaption: captionLine == line,
+                             liveWidth: liveWidth?.line == line ? liveWidth?.width : nil, font: bodyFont)
     }
 }
 
@@ -425,6 +630,8 @@ final class NoteLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
         case .checkbox: return CGSize(width: font.pointSize * 1.5, height: line)
         case .calloutIcon, .toggle: return CGSize(width: font.pointSize * 1.45, height: line)
         case .table(let table): return CGSize(width: displayWidth(), height: table.layout(width: displayWidth()).size.height)
+        case .toc(let entries): return CGSize(width: displayWidth(), height: Self.tocHeight(entries, font: font))
+        case .media(let item): return CGSize(width: displayWidth(), height: item.height(width: displayWidth()))
         }
     }
 
@@ -434,13 +641,29 @@ final class NoteLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
         let font = (textStorage?.attribute(.font, at: charIndex, effectiveRange: nil) as? NSFont) ?? .systemFont(ofSize: 15)
         var size = size(of: glyph, font: font)
         if case .math(_, _, true) = glyph { size.width = max(10, proposedRect.width - glyphPosition.x - 10) }
-        if case .table = glyph { size.width = max(10, proposedRect.width - glyphPosition.x - 2) }
+        if case .table = glyph { size.width = max(10, proposedRect.width - glyphPosition.x - 10) }
+        if case .toc = glyph { size.width = max(10, proposedRect.width - glyphPosition.x - 10) }
+        if case .media = glyph { size.width = max(10, proposedRect.width - glyphPosition.x - 10) }
         return NSRect(x: glyphPosition.x, y: 0, width: size.width, height: size.height)
     }
 
     func layoutManager(_ layoutManager: NSLayoutManager, shouldSetLineFragmentRect lineFragmentRect: UnsafeMutablePointer<NSRect>,
                        lineFragmentUsedRect: UnsafeMutablePointer<NSRect>, baselineOffset: UnsafeMutablePointer<CGFloat>,
                        in textContainer: NSTextContainer, forGlyphRange glyphRange: NSRange) -> Bool {
+        var changed = fragment(lineFragmentRect, lineFragmentUsedRect: lineFragmentUsedRect, baselineOffset: baselineOffset, forGlyphRange: glyphRange)
+        // Room for the AI panel below its block (the rect grows; the text's own size doesn't).
+        if let extra = presentation.extraBelow, extra.height > 0 {
+            let characters = characterRange(forGlyphRange: glyphRange, actualGlyphRange: nil)
+            if NSLocationInRange(extra.character, characters) {
+                lineFragmentRect.pointee.size.height += extra.height
+                changed = true
+            }
+        }
+        return changed
+    }
+
+    private func fragment(_ lineFragmentRect: UnsafeMutablePointer<NSRect>, lineFragmentUsedRect: UnsafeMutablePointer<NSRect>,
+                          baselineOffset: UnsafeMutablePointer<CGFloat>, forGlyphRange glyphRange: NSRange) -> Bool {
         let characters = characterRange(forGlyphRange: glyphRange, actualGlyphRange: nil)
         guard characters.length > 0 else { return false }
         if (characters.location..<NSMaxRange(characters)).allSatisfy({ presentation.collapsed.contains($0) }) {
@@ -458,17 +681,32 @@ final class NoteLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
             switch presentation.drawn[character] {
             case .math(let rendering, _, let display)?:
                 if display {
-                    // Exactly the gap above, the equation, and the gap below.
-                    let height = gapAbove + rendering.size.height + gap
+                    // Exactly the gap above, the equation (scaled to fit the column if wider), and the gap below.
+                    let scale = displayScale(rendering)
+                    let height = gapAbove + rendering.size.height * scale + gap
                     lineFragmentRect.pointee.size.height = height
                     lineFragmentUsedRect.pointee.size.height = height
-                    baselineOffset.pointee = gapAbove + rendering.ascent
+                    baselineOffset.pointee = gapAbove + rendering.ascent * scale
                     return true
                 }
                 extraTop = max(extraTop, rendering.ascent + 1 - baseline)
                 extraBottom = max(extraBottom, rendering.descent + 1 - below)
+            case .toc(let entries)?:
+                // Spaced like a paragraph (build 130): its rows, then ordinary line and paragraph spacing.
+                let font = (textStorage?.attribute(.font, at: character, effectiveRange: nil) as? NSFont) ?? .systemFont(ofSize: 15)
+                let height = Self.tocHeight(entries, font: font) + presentation.lineSpacing + presentation.paragraphSpacing
+                lineFragmentRect.pointee.size.height = height
+                lineFragmentUsedRect.pointee.size.height = height - presentation.paragraphSpacing
+                baselineOffset.pointee = font.ascender
+                return true
+            case .media(let item)?:
+                let height = gapAbove + item.height(width: displayWidth()) + gap
+                lineFragmentRect.pointee.size.height = height
+                lineFragmentUsedRect.pointee.size.height = height
+                baselineOffset.pointee = gapAbove + 12
+                return true
             case .table(let table)?:
-                let height = gapAbove + table.layout(width: displayWidth()).size.height + gap
+                let height = gapAbove + table.layout(width: displayWidth()).size.height + gap + presentation.tableControlsGap
                 lineFragmentRect.pointee.size.height = height
                 lineFragmentUsedRect.pointee.size.height = height
                 baselineOffset.pointee = gapAbove + 12
@@ -477,20 +715,6 @@ final class NoteLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
             }
         }
         extraTop = max(0, extraTop); extraBottom = max(0, extraBottom)
-        // An equation being edited: its preview takes space under the line that ends its source.
-        if let preview = presentation.previews.first(where: { NSLocationInRange($0.anchor, characters) }) {
-            let previewHeight = Self.previewHeight(preview)
-            if preview.span.display {
-                // The source lines plus the preview take the rendered block's height (at least), so
-                // nothing after the equation moves.
-                let start = glyphIndexForCharacter(at: preview.span.range.location)
-                let sourceTop = start < glyphRange.location ? self.lineFragmentRect(forGlyphAt: start, effectiveRange: nil).minY : lineFragmentRect.pointee.minY
-                let sourceHeight = lineFragmentRect.pointee.maxY - sourceTop + extraTop
-                extraBottom += max(previewHeight, preview.renderedBlockHeight - sourceHeight)
-            } else {
-                extraBottom += previewHeight + Self.previewGap * 2
-            }
-        }
         guard extraTop > 0 || extraBottom > 0 else { return false }
         lineFragmentRect.pointee.size.height += extraTop + extraBottom
         lineFragmentUsedRect.pointee.size.height += extraTop + extraBottom
@@ -498,37 +722,24 @@ final class NoteLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
         return true
     }
 
-    static let previewGap: CGFloat = 2
-
-    /// The preview's height: the rendered equation, or one line for an error message.
-    static func previewHeight(_ preview: NoteMathPreview) -> CGFloat {
-        preview.rendering.image == nil ? 18 : preview.rendering.size.height
+    static func tocRowHeight(_ font: NSFont) -> CGFloat { ceil((font.ascender - font.descender) * 1.45) }
+    /// Rows 1.45 lines apart; the last row is one line high, so the block ends where its text does.
+    static func tocHeight(_ entries: [NoteTOCEntry], font: NSFont) -> CGFloat {
+        CGFloat(max(1, entries.count) - 1) * tocRowHeight(font) + ceil(font.ascender - font.descender)
     }
 
-    /// Where an equation's preview is drawn, in text-container coordinates: under its source, in
-    /// the space its line reserved.
-    func previewRect(_ preview: NoteMathPreview) -> NSRect? {
-        guard let storage = textStorage, preview.anchor < storage.length else { return nil }
-        let anchorGlyph = glyphIndexForCharacter(at: preview.anchor)
-        guard anchorGlyph < numberOfGlyphs else { return nil }
-        var effective = NSRange()
-        let line = lineFragmentRect(forGlyphAt: anchorGlyph, effectiveRange: &effective)
-        let used = lineFragmentUsedRect(forGlyphAt: anchorGlyph, effectiveRange: nil)
-        let width = preview.rendering.image == nil ? min(line.width, 360) : preview.rendering.width + 8
-        let height = Self.previewHeight(preview)
-        // The source text's bottom on that line: its baseline plus the font's descent.
-        let font = (storage.attribute(.font, at: preview.anchor, effectiveRange: nil) as? NSFont) ?? .systemFont(ofSize: 13)
-        let textBottom = min(line.maxY - height, line.minY + location(forGlyphAt: anchorGlyph).y - font.descender)
-        _ = used
-        let x: CGFloat
-        if preview.span.display {
-            x = line.minX + max(0, (line.width - width) / 2)
-        } else {
-            let start = glyphIndexForCharacter(at: preview.span.range.location)
-            let startLine = lineFragmentRect(forGlyphAt: start, effectiveRange: nil)
-            x = min(max(line.minX, startLine.minX + location(forGlyphAt: start).x - 4), max(line.minX, line.maxX - width))
-        }
-        return NSRect(x: x, y: textBottom + (preview.span.display ? 0 : Self.previewGap), width: width, height: height)
+    /// The heading a click on a table of contents row goes to.
+    func tocEntry(at point: NSPoint, character: Int) -> NoteTOCEntry? {
+        guard case .toc(let entries)? = presentation.drawn[character], let (rect, _) = rect(forDrawnCharacter: character) else { return nil }
+        let font = (textStorage?.attribute(.font, at: character, effectiveRange: nil) as? NSFont) ?? .systemFont(ofSize: 15)
+        let row = Int((point.y - rect.minY) / Self.tocRowHeight(font))
+        return entries.indices.contains(row) ? entries[row] : nil
+    }
+
+    /// A display equation wider than the column is drawn scaled down to fit.
+    func displayScale(_ rendering: NoteMathRenderer.Rendering) -> CGFloat {
+        let available = displayWidth()
+        return rendering.width > available && rendering.width > 0 ? max(0.4, available / rendering.width) : 1
     }
 
     /// Where a drawn glyph sits, in text-container coordinates (flipped), with its baseline.
@@ -543,13 +754,26 @@ final class NoteLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
         var size = size(of: glyph, font: font)
         let baseline = line.minY + location.y
         if case .math(let rendering, _, true) = glyph {
-            size.width = rendering.width
-            let x = line.minX + max(0, (line.width - rendering.width) / 2)
-            return (NSRect(x: x, y: baseline - rendering.ascent, width: rendering.width, height: rendering.size.height), baseline)
+            let scale = displayScale(rendering)
+            let width = rendering.width * scale
+            let x = line.minX + max(0, (line.width - width) / 2)
+            return (NSRect(x: x, y: baseline - rendering.ascent * scale, width: width, height: rendering.size.height * scale), baseline)
+        }
+        if case .toc(let entries) = glyph {
+            let font = (storage.attribute(.font, at: character, effectiveRange: nil) as? NSFont) ?? .systemFont(ofSize: 15)
+            return (NSRect(x: line.minX, y: line.minY, width: displayWidth(), height: Self.tocHeight(entries, font: font)), baseline)
+        }
+        if case .media(let item) = glyph {
+            let gapAbove = max(0, presentation.displayGap - presentation.paragraphSpacing)
+            let padding = textContainers.first?.lineFragmentPadding ?? 0
+            return (NSRect(x: line.minX + padding, y: line.minY + gapAbove, width: displayWidth(), height: item.height(width: displayWidth())), baseline)
         }
         if case .table(let table) = glyph {
+            // The grid's own size, from the text's left edge (so clicks find the cell drawn there).
             let gapAbove = max(0, presentation.displayGap - presentation.paragraphSpacing)
-            return (NSRect(x: line.minX, y: line.minY + gapAbove, width: displayWidth(), height: table.layout(width: displayWidth()).size.height), baseline)
+            let size = table.layout(width: displayWidth()).size
+            let padding = textContainers.first?.lineFragmentPadding ?? 0
+            return (NSRect(x: line.minX + padding, y: line.minY + gapAbove, width: size.width, height: size.height), baseline)
         }
         if case .math(let rendering, _, false) = glyph {
             return (NSRect(x: line.minX + location.x, y: baseline - rendering.ascent, width: size.width, height: size.height), baseline)
@@ -566,7 +790,18 @@ final class NoteLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
             let font = (textStorage?.attribute(.font, at: character, effectiveRange: nil) as? NSFont) ?? .systemFont(ofSize: 15)
             switch glyph {
             case .math(let rendering, _, _):
-                rendering.image?.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+                if let image = rendering.image {
+                    image.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+                } else if rendering.isPlaceholder {
+                    // Not typeset yet: a light box of about the right size.
+                    NSColor.textColor.withAlphaComponent(0.07).setFill()
+                    NSBezierPath(roundedRect: rect.insetBy(dx: 1, dy: 1), xRadius: 3, yRadius: 3).fill()
+                }
+                if presentation.selectedMath == character {
+                    NSColor.selectedTextBackgroundColor.withAlphaComponent(0.45).setFill()
+                    NSBezierPath(roundedRect: rect.insetBy(dx: -2, dy: -1), xRadius: 3, yRadius: 3).fill()
+                    rendering.image?.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+                }
             case .bullet(let level):
                 let d = font.pointSize * 0.36
                 let center = NSPoint(x: rect.minX + font.pointSize * 0.35, y: origin.y + baseline - font.xHeight / 2)
@@ -610,25 +845,25 @@ final class NoteLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
                 }
                 path.close()
                 NSColor.secondaryLabelColor.setFill(); path.fill()
+            case .toc(let entries):
+                let row = Self.tocRowHeight(font)
+                if entries.isEmpty {
+                    NSAttributedString(string: "Add headings to build a table of contents.", attributes: [.font: font, .foregroundColor: NSColor.tertiaryLabelColor])
+                        .draw(at: NSPoint(x: rect.minX + 2, y: rect.minY))
+                }
+                for (index, entry) in entries.enumerated() {
+                    let indent = CGFloat(max(0, entry.level - 1)) * font.pointSize * 1.2
+                    NSAttributedString(string: entry.title, attributes: [.font: font, .foregroundColor: NSColor.secondaryLabelColor,
+                                                                         .underlineStyle: NSUnderlineStyle.single.rawValue,
+                                                                         .underlineColor: NSColor.separatorColor])
+                        .draw(with: NSRect(x: rect.minX + 2 + indent, y: rect.minY + CGFloat(index) * row, width: rect.width - indent - 4, height: row),
+                              options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+                }
+            case .media(let item):
+                item.draw(in: rect)
             case .table(let table):
-                let top = rect.minY
-                table.draw(at: NSPoint(x: origin.x + (textContainers.first?.lineFragmentPadding ?? 0), y: top), width: displayWidth())
-            }
-        }
-        for preview in presentation.previews {
-            let glyph = glyphIndexForCharacter(at: preview.anchor)
-            guard NSLocationInRange(glyph, glyphsToShow) || glyphsToShow.length > 0, let box = previewRect(preview) else { continue }
-            let frame = box.offsetBy(dx: origin.x, dy: origin.y)
-            let error = preview.rendering.image == nil
-            (error ? NSColor.systemOrange.withAlphaComponent(0.12) : NSColor.textColor.withAlphaComponent(0.04)).setFill()
-            NSBezierPath(roundedRect: frame, xRadius: 5, yRadius: 5).fill()
-            if let image = preview.rendering.image {
-                image.draw(in: NSRect(x: frame.minX + 4, y: frame.minY + 2, width: preview.rendering.width, height: preview.rendering.size.height),
-                           from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
-            } else {
-                let message = "Can't typeset: " + (preview.rendering.error ?? "unknown error")
-                NSAttributedString(string: message, attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.systemOrange])
-                    .draw(with: frame.insetBy(dx: 6, dy: 2), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+                let editing = presentation.editingCell.flatMap { $0.table == character ? ($0.row, $0.column) : nil }
+                table.draw(at: rect.origin, width: displayWidth(), skipping: editing)
             }
         }
     }
@@ -647,6 +882,9 @@ final class NoteLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
                 let fragment = self.characterRange(forGlyphRange: fragmentGlyphs, actualGlyphRange: nil)
                 if fragment.location < background.range.location, background.range.length > 0,
                    self.presentation.drawn[fragment.location] != nil { return }
+                // Nor one whose only characters in the block are hidden (a hidden code fence after a blank line).
+                if fragment.location < background.range.location, background.range.length > 0,
+                   (background.range.location..<min(NSMaxRange(fragment), NSMaxRange(background.range))).allSatisfy(self.presentation.hidden.contains) { return }
                 union = union.union(NSRect(x: rect.minX, y: rect.minY, width: rect.width, height: used.height))
             }
             guard !union.isNull else { continue }

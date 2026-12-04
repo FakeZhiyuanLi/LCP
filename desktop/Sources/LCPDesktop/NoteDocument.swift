@@ -25,6 +25,8 @@ struct NoteDraft: Codable, Equatable {
     var inputContext: [SourceCitation]
     /// Sources attached before mentions existed that are still attached (nil in drafts from before this field).
     var attached: [SourceCitation]?
+    /// Build 132: AI insertions accepted since the last save (optional in older drafts).
+    var aiAssists: [NoteAIAssist]?
     var savedAt: Date
 }
 
@@ -88,6 +90,10 @@ final class NoteDocument: ObservableObject, Identifiable {
     @Published private(set) var base: ActivityEntry?
     /// Changes the editor and title field focus on (a new note focuses its title).
     @Published var focusTitle: UUID?
+    /// A heading to scroll to (the margin outline), as a character location.
+    @Published var scrollTarget: Int?
+    /// Build 132: AI-written text accepted since the last save; recorded on the next revision.
+    private(set) var aiAssists: [NoteAIAssist] = []
     var lastEdit = Date.distantPast
     weak var sessions: NoteSessions?
     private var loading = false
@@ -123,6 +129,7 @@ final class NoteDocument: ObservableObject, Identifiable {
         title = draft.title; body = draft.body; kind = draft.kind; eventAt = draft.eventAt
         agentIdentity = draft.agentIdentity; reviewedInputContext = draft.reviewedInputContext; inputContext = draft.inputContext
         attached = draft.attached ?? base.map(Self.attachedCitations(of:)) ?? []
+        aiAssists = draft.aiAssists ?? []
         if let base, base.version == draft.baseVersion, base.revisionID == draft.baseRevisionID {
             self.base = base
         } else if let base {
@@ -141,7 +148,8 @@ final class NoteDocument: ObservableObject, Identifiable {
     var draft: NoteDraft {
         NoteDraft(draftID: id, classID: classID, noteID: noteID, baseVersion: base?.version, baseRevisionID: base?.revisionID,
                   title: title, body: body, kind: kind, eventAt: eventAt, agentIdentity: agentIdentity,
-                  reviewedInputContext: reviewedInputContext, inputContext: inputContext, attached: attached, savedAt: Date())
+                  reviewedInputContext: reviewedInputContext, inputContext: inputContext, attached: attached,
+                  aiAssists: aiAssists.isEmpty ? nil : aiAssists, savedAt: Date())
     }
 
     /// The citations the note will carry: the mentions in its body, then the still-attached older sources.
@@ -153,6 +161,12 @@ final class NoteDocument: ObservableObject, Identifiable {
 
     /// The mentions in the body.
     var mentionedCitations: [SourceCitation] { NoteCitations.citations(in: body) }
+
+    /// Build 132: an accepted AI insertion, recorded on the next saved revision.
+    func recordAIAssist(_ assist: NoteAIAssist) {
+        aiAssists.append(assist)
+        edited()
+    }
 
     /// Removes an older attached source; the next revision no longer carries it.
     func removeAttached(_ id: UUID) { attached.removeAll { $0.id == id } }
@@ -249,6 +263,7 @@ final class NoteDocument: ObservableObject, Identifiable {
             entry.citations = citations
             entry.agentIdentity = hasAgentAttribution ? (agentIdentity.isEmpty ? "Unspecified external agent (manual save)" : agentIdentity) : nil
             entry.inputContextManifest = hasAgentAttribution && reviewedInputContext ? inputContext : nil
+            entry.aiAssists = aiAssists.isEmpty ? nil : Array(aiAssists.suffix(64))
             if base != nil { entry.version += 1; entry.revisionID = UUID(); entry.recordedAt = Date(); entry.content = nil }
             let expected = base
             let saved = entry
@@ -267,6 +282,7 @@ final class NoteDocument: ObservableObject, Identifiable {
             model.adoptRepositoryState()
             guard let committed = model.state.activities.first(where: { $0.id == saved.id }) else { return .failed("The note wasn't saved.") }
             reload(from: committed)
+            aiAssists = []
             return .saved(committed.id)
         } catch {
             if let base, let current = model.repository?.state.activities.first(where: { $0.id == base.id }),
@@ -341,6 +357,9 @@ final class NoteSessions: ObservableObject {
         current[entry.classID] = document
         return document
     }
+
+    /// Closes the class's open note without saving (after it has been left, trashed or moved).
+    func close(classID: UUID) { current[classID] = nil }
 
     /// Opens a recovered draft.
     func open(draft: NoteDocument) {

@@ -269,6 +269,11 @@ public struct ActivityEntry: Codable, Equatable, Identifiable, Sendable {
     /// nil: the agent's actual input context is unknown. []: explicitly reviewed with no LCP inputs.
     public var inputContextManifest: [SourceCitation]?
     public var supersedesID: UUID?
+    /// Build 131: the media payloads the body links with `lcp-asset:` (images, files, audio, video,
+    /// bookmark icons), set by the repository from the body on every save. nil when there are none.
+    public var assets: [PayloadReference]?
+    /// Build 132: AI-written text the student inserted while editing this revision (nil: none).
+    public var aiAssists: [NoteAIAssist]?
     public init(id: UUID = UUID(), classID: UUID, kind: String = "note", title: String, body: String = "",
                 eventAt: Date = Date(), recordedAt: Date = Date(), version: UInt64 = 1,
                 revisionID: UUID = UUID(), content: PayloadReference? = nil, citations: [SourceCitation] = [],
@@ -295,12 +300,38 @@ public struct ActivityRevision: Codable, Equatable, Identifiable, Sendable {
     public var recordedAt: Date
     public var agentIdentity: String?
     public var inputContextManifest: [SourceCitation]?
+    /// Build 131: the media payloads this revision's body links (`lcp-asset:`). Every revision keeps
+    /// its own list, so an asset stays in the library and in backups while any revision links it.
+    public var assets: [PayloadReference]?
+    /// Build 132: AI-written text inserted (after the student's review) in this revision.
+    public var aiAssists: [NoteAIAssist]?
     public init(id: UUID, activityID: UUID, classID: UUID, version: UInt64, title: String, body: String,
                 content: PayloadReference, citations: [SourceCitation] = [], recordedAt: Date = Date(),
-                agentIdentity: String? = nil, inputContextManifest: [SourceCitation]? = nil) {
+                agentIdentity: String? = nil, inputContextManifest: [SourceCitation]? = nil, assets: [PayloadReference]? = nil,
+                aiAssists: [NoteAIAssist]? = nil) {
         self.id = id; self.activityID = activityID; self.classID = classID; self.version = version
         self.title = title; self.body = body; self.content = content; self.citations = citations; self.recordedAt = recordedAt
-        self.agentIdentity = agentIdentity; self.inputContextManifest = inputContextManifest
+        self.agentIdentity = agentIdentity; self.inputContextManifest = inputContextManifest; self.assets = assets
+        self.aiAssists = aiAssists
+    }
+}
+
+/// Build 132: one AI insertion the student accepted into a note — the action, which provider and
+/// model wrote it, when, and how much text. The note stays the student's (no agent identity).
+public struct NoteAIAssist: Codable, Equatable, Sendable {
+    public var action: String
+    public var provider: String
+    public var model: String
+    public var insertedAt: Date
+    public var characters: Int
+
+    public init(action: String, provider: String, model: String, insertedAt: Date = Date(), characters: Int) {
+        self.action = action; self.provider = provider; self.model = model; self.insertedAt = insertedAt; self.characters = characters
+    }
+
+    public var isValid: Bool {
+        [action, provider, model].allSatisfy { !$0.isEmpty && $0.utf8.count <= 256 && $0.rangeOfCharacter(from: .controlCharacters) == nil }
+            && characters >= 0 && insertedAt.timeIntervalSinceReferenceDate.isFinite
     }
 }
 
@@ -644,6 +675,9 @@ public struct ContextState: Codable, Equatable, Sendable {
     /// Optional for compatibility with libraries written before persistent chat.
     /// A nil value is equivalent to an empty chat collection.
     public var chatThreads: [ChatThread]?
+    /// Notes moved to Trash (build 130): hidden from the Notes list, search and context bundles, but
+    /// kept with every revision so citations still resolve. Optional: older libraries have none.
+    public var trashedActivityIDs: [UUID]?
     private var driveFolderReservations: [DriveFolderReservation]?
     public init() {}
 

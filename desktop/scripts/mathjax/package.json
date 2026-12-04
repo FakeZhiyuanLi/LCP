@@ -1,0 +1,8 @@
+{
+  "name": "lcp-mathjax-bundle",
+  "private": true,
+  "description": "Builds Sources/LCPDesktop/Resources/MathJax/mathjax-lcp.js: MathJax (TeX input with all packages including mhchem, SVG output, lite DOM) as one script for JavaScriptCore.",
+  "license": "Apache-2.0",
+  "dependencies": { "mathjax-full": "3.2.2" },
+  "devDependencies": { "esbuild": "0.24.2" }
+}

@@ -17,7 +17,6 @@
 		100000000000000000000008 /* LCPMark-Light.png in Resources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000007 /* LCPMark-Light.png */; };
 		100000000000000000000009 /* LCPMark-Dark.png in Resources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000008 /* LCPMark-Dark.png */; };
 		10000000000000000000000A /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = 900000000000000000000007 /* Sparkle */; };
-		10000000000000000000000B /* SwiftMath in Frameworks */ = {isa = PBXBuildFile; productRef = 900000000000000000000009 /* SwiftMath */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -37,7 +36,7 @@
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
-		400000000000000000000001 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (100000000000000000000001, 100000000000000000000002, 100000000000000000000003, 10000000000000000000000A /* Sparkle in Frameworks */, 10000000000000000000000B /* SwiftMath in Frameworks */, ); runOnlyForDeploymentPostprocessing = 0; };
+		400000000000000000000001 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (100000000000000000000001, 100000000000000000000002, 100000000000000000000003, 10000000000000000000000A /* Sparkle in Frameworks */, ); runOnlyForDeploymentPostprocessing = 0; };
 		400000000000000000000002 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (100000000000000000000005, ); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXFrameworksBuildPhase section */
 
@@ -55,7 +54,7 @@
 			dependencies = ();
 			fileSystemSynchronizedGroups = (300000000000000000000001, );
 			name = LCPDesktop;
-			packageProductDependencies = (900000000000000000000001, 900000000000000000000002, 900000000000000000000003, 900000000000000000000007 /* Sparkle */, 900000000000000000000009 /* SwiftMath */, );
+			packageProductDependencies = (900000000000000000000001, 900000000000000000000002, 900000000000000000000003, 900000000000000000000007 /* Sparkle */, );
 			productName = "LCP Desktop";
 			productReference = 200000000000000000000001;
 			productType = "com.apple.product-type.application";
@@ -84,7 +83,7 @@
 			knownRegions = (en, Base, );
 			mainGroup = 500000000000000000000001;
 			minimizedProjectReferenceProxies = 1;
-			packageReferences = (900000000000000000000005, 900000000000000000000006, 900000000000000000000008 /* XCRemoteSwiftPackageReference "Sparkle" */, 90000000000000000000000A /* XCRemoteSwiftPackageReference "SwiftMath" */, );
+			packageReferences = (900000000000000000000005, 900000000000000000000006, 900000000000000000000008 /* XCRemoteSwiftPackageReference "Sparkle" */, );
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 500000000000000000000002;
 			projectDirPath = "";
@@ -146,14 +145,6 @@
 				version = 2.10.1;
 			};
 		};
-		90000000000000000000000A /* XCRemoteSwiftPackageReference "SwiftMath" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/mgriebling/SwiftMath";
-			requirement = {
-				kind = exactVersion;
-				version = 1.7.3;
-			};
-		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -162,7 +153,6 @@
 		900000000000000000000003 /* LCPClient */ = {isa = XCSwiftPackageProductDependency; package = 900000000000000000000006; productName = LCPClient; };
 		900000000000000000000004 /* LCPContextCore */ = {isa = XCSwiftPackageProductDependency; package = 900000000000000000000005; productName = LCPContextCore; };
 		900000000000000000000007 /* Sparkle */ = {isa = XCSwiftPackageProductDependency; package = 900000000000000000000008 /* XCRemoteSwiftPackageReference "Sparkle" */; productName = Sparkle; };
-		900000000000000000000009 /* SwiftMath */ = {isa = XCSwiftPackageProductDependency; package = 90000000000000000000000A /* XCRemoteSwiftPackageReference "SwiftMath" */; productName = SwiftMath; };
 /* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 700000000000000000000001 /* Project object */;

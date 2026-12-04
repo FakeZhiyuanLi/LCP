@@ -25,7 +25,10 @@ enum NotePDF {
             guard let source = title(mention.citation), !source.isEmpty, !label.localizedCaseInsensitiveContains(source) else { return "*\(label)*" }
             return "*\(label) · \(source)*"
         }
+        // No lcp:// link is printed; a lecture embed (drawn as a labelled box) keeps its link so it's recognised.
+        .replacingOccurrences(of: "lcp://recording/", with: "lcp-recording-embed/")
         .replacingOccurrences(of: "lcp://", with: "")
+        .replacingOccurrences(of: "lcp-recording-embed/", with: "lcp://recording/")
     }
 
     /// A short title for a cited source, for print.
@@ -43,9 +46,10 @@ enum NotePDF {
     }
 
     /// PDF data for a note, paginated.
-    static func render(title: String, subtitle: String, body: String, paper: NSSize = paperSize()) -> Data {
+    static func render(title: String, subtitle: String, body: String, paper: NSSize = paperSize(), media: NoteMediaSource? = nil) -> Data {
         let width = paper.width - margin * 2
         let view = NoteTextView.make(readOnly: true, baseSize: 11.5)
+        view.media = media
         view.appearance = NSAppearance(named: .aqua)
         let header = "# " + (title.isEmpty ? "Untitled" : title.replacingOccurrences(of: "\n", with: " ")) + "\n" + subtitle + "\n\n"
         view.textContainer?.size = NSSize(width: width, height: .greatestFiniteMagnitude)
@@ -81,7 +85,7 @@ enum NotePDF {
         let meta = [course?.displayLabel, NoteKinds.title(document.kind), document.eventAt.formatted(date: .long, time: .shortened)]
             .compactMap { $0 }.joined(separator: " · ")
         let body = printableBody(document.body) { sourceTitle($0, in: state) }
-        return render(title: document.title, subtitle: "*\(meta)*", body: body)
+        return render(title: document.title, subtitle: "*\(meta)*", body: body, media: model.noteMedia(for: document.classID))
     }
 }
 

@@ -577,14 +577,38 @@ public final class ContextRepository {
             }
             let content = try writePayload(Data(entry.body.utf8), mediaType: "text/plain; charset=utf-8")
             entry.content = content
+            entry.assets = try assetReferences(for: entry.body, previous: previous)
             let revision = ActivityRevision(id: entry.revisionID, activityID: entry.id, classID: entry.classID,
                                             version: entry.version, title: entry.title, body: entry.body,
                                             content: content, citations: entry.citations, recordedAt: entry.recordedAt,
-                                            agentIdentity: entry.agentIdentity, inputContextManifest: entry.inputContextManifest)
+                                            agentIdentity: entry.agentIdentity, inputContextManifest: entry.inputContextManifest,
+                                            assets: entry.assets, aiAssists: entry.aiAssists)
             if let existing = next.activityRevisions.first(where: { $0.id == entry.revisionID }) {
                 guard existing == revision else { throw ContextRepositoryError.invalidState("activity revision changed") }
             } else { next.activityRevisions.append(revision) }
             next.activities[index] = entry
+        }
+    }
+
+    /// Build 131: the payloads a note body links with `lcp-asset:`. A digest already in the library
+    /// reuses its reference; otherwise the stored bytes are read and hashed. A link to bytes that
+    /// aren't in this library is refused, so no revision can point at a missing asset.
+    private func assetReferences(for body: String, previous: ContextState) throws -> [PayloadReference]? {
+        let links = NoteAssetLinks.links(in: body)
+        guard !links.isEmpty else { return nil }
+        guard links.count <= 512 else { throw ContextRepositoryError.invalidState("a note links too many assets") }
+        let known = Dictionary(previous.activityRevisions.flatMap { $0.assets ?? [] }.map { ($0.sha256, $0) }, uniquingKeysWith: { a, _ in a })
+        return try links.map { link in
+            if let reference = known[link.sha256] { return reference }
+            let path = payloadPath(PayloadReference(sha256: link.sha256, byteCount: 0))
+            guard fileManager.fileExists(atPath: path.path) else {
+                throw ContextRepositoryError.invalidState("a note links an asset that isn't in this library")
+            }
+            let data = try Self.readRegularFile(path, maximum: Self.maximumPayloadBytes)
+            let reference = PayloadReference(sha256: link.sha256, byteCount: UInt64(data.count),
+                                             mediaType: String(link.mediaType.prefix(256)))
+            guard Self.digest(data) == link.sha256 else { throw ContextRepositoryError.invalidPayload }
+            return reference
         }
     }
 
@@ -761,7 +785,8 @@ public final class ContextRepository {
 
     nonisolated private static func allPayloads(_ state: ContextState) throws -> [PayloadReference] {
         let references = state.materialRevisions.flatMap { [$0.original] + [$0.text].compactMap { $0 } }
-            + state.activityRevisions.map(\.content) + state.transcriptRevisions.map(\.content) + state.pinnedPayloads
+            + state.activityRevisions.map(\.content) + state.activityRevisions.flatMap { $0.assets ?? [] }
+            + state.transcriptRevisions.map(\.content) + state.pinnedPayloads
         let attachments = (state.chatThreads ?? []).flatMap { $0.messages.flatMap { $0.attachments ?? [] } }
         var unique: [String: PayloadReference] = [:]
         for reference in references + attachments.map(\.original) + attachments.compactMap(\.text) {
@@ -838,6 +863,7 @@ public final class ContextRepository {
                   state.activityRevisions.contains(where: {
                       $0.id == activity.revisionID && $0.activityID == activity.id && $0.classID == activity.classID
                           && $0.content == content && $0.inputContextManifest == activity.inputContextManifest
+                          && $0.assets == activity.assets && $0.aiAssists == activity.aiAssists
                   }),
                   try !requirePayloadBytes || Data(activity.body.utf8) == payload(content) else {
                 throw ContextRepositoryError.invalidState("activity revision or content is invalid")
@@ -872,6 +898,14 @@ public final class ContextRepository {
                 throw ContextRepositoryError.invalidState("activity history is invalid")
             }
             try validateInputContext(revision.inputContextManifest, classID: revision.classID)
+            guard (revision.aiAssists ?? []).count <= 64, (revision.aiAssists ?? []).allSatisfy(\.isValid) else {
+                throw ContextRepositoryError.invalidState("a note revision's AI record is invalid")
+            }
+            // Every asset the body links is retained by this revision.
+            let linked = Set(NoteAssetLinks.links(in: revision.body).map(\.sha256))
+            guard linked.isSubset(of: Set((revision.assets ?? []).map(\.sha256))) else {
+                throw ContextRepositoryError.invalidState("a note revision links an asset it doesn't retain")
+            }
         }
         for item in state.coursework {
             guard classIDs.contains(item.classID) else { throw ContextRepositoryError.invalidState("coursework class is missing") }

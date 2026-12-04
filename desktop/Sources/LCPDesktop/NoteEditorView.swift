@@ -1,4 +1,6 @@
 import AppKit
+import Quartz
+import UniformTypeIdentifiers
 import SwiftUI
 import LCPContextCore
 import LCPContextServices
@@ -10,6 +12,8 @@ struct NoteSourceItem: Identifiable, Equatable {
     let subtitle: String
     let symbol: String
     let citation: SourceCitation
+    /// Build 131: a recording to embed by reference ("@" on a lecture), not a citation.
+    var lectureID: UUID? = nil
     var accessibilityLabel: String { subtitle.isEmpty ? title : "\(title), \(subtitle)" }
 }
 
@@ -30,10 +34,100 @@ final class NoteTextView: NSTextView {
     var validateCitation: ((SourceCitation) throws -> Void)?
     private var lastCaretKey: String?
     private var restyling = false
+    var mathObserver: NSObjectProtocol?
+    private var equationPopover: NSPopover?
+
+    deinit { if let mathObserver { NotificationCenter.default.removeObserver(mathObserver) } }
+
+    // MARK: Equation editor (build 129)
+
+    /// Opens the equation popover under an equation (or at the caret for a new one).
+    func openEquationEditor(_ target: NoteEquationEditing.Target, initial: String? = nil) {
+        guard isEditable else { return }
+        equationPopover?.close()
+        let latex: String
+        let anchorRange: NSRange
+        switch target {
+        case .existing(let span): latex = span.latex.trimmingCharacters(in: .whitespacesAndNewlines); anchorRange = span.range
+        case .new(let range, _): latex = initial ?? ""; anchorRange = range
+        }
+        let controller = NoteEquationEditorController(latex: latex, display: target.display)
+        let popover = NSPopover()
+        popover.contentViewController = controller
+        popover.behavior = .transient
+        popover.animates = false
+        popover.appearance = effectiveAppearance
+        controller.onDone = { [weak self, weak popover] source in
+            guard let self else { return }
+            popover?.close()
+            if let edit = NoteEquationEditing.edit(in: self.string, target: self.current(target), latex: source) { self.apply(edit) }
+            self.window?.makeFirstResponder(self)
+        }
+        controller.onCancel = { [weak self, weak popover] in
+            popover?.close()
+            self?.window?.makeFirstResponder(self)
+        }
+        equationPopover = popover
+        lastEquationTarget = target
+        popover.show(relativeTo: anchorRect(for: anchorRange), of: self, preferredEdge: .maxY)
+    }
+
+    /// The target re-read from the current text (the note may have changed while the popover was open).
+    private func current(_ target: NoteEquationEditing.Target) -> NoteEquationEditing.Target {
+        guard case .existing(let span) = target else { return target }
+        return NoteMath.spans(in: string).first(where: { $0.range.location == span.range.location }).map { .existing($0) } ?? target
+    }
+
+    /// Tests and previews: the target the popover was last opened for, and whether it's showing.
+    private(set) var lastEquationTarget: NoteEquationEditing.Target?
+    var isEquationEditorShown: Bool { equationPopover?.isShown == true }
+    var equationEditor: NoteEquationEditorController? { equationPopover?.contentViewController as? NoteEquationEditorController }
+
+    private func anchorRect(for range: NSRange) -> NSRect {
+        if let (rect, _) = noteLayout.rect(forDrawnCharacter: range.location) {
+            return rect.offsetBy(dx: textContainerOrigin.x, dy: textContainerOrigin.y)
+        }
+        let glyphs = noteLayout.glyphRange(forCharacterRange: NSRange(location: range.location, length: max(0, min(1, (string as NSString).length - range.location))), actualCharacterRange: nil)
+        var rect = textContainer.map { noteLayout.boundingRect(forGlyphRange: glyphs, in: $0) } ?? .zero
+        if rect.width < 2 { rect.size.width = 2 }
+        return rect.offsetBy(dx: textContainerOrigin.x, dy: textContainerOrigin.y)
+    }
+
     /// Printing: keep the layout exactly as prepared (no restyle while pages are drawn).
     var stylingFrozen = false
-    private let popup = NotePopupController()
+    let popup = NotePopupController()
+    // Build 131: media.
+    let mediaState = NoteMediaState()
+    // Build 132: AI in notes.
+    var aiEnvironment: NoteAIEnvironment?
+    var aiSession: NoteAISession?
+    var media: NoteMediaSource? {
+        get { styler.media }
+        set { styler.media = newValue }
+    }
     private var trigger: (kind: Character, location: Int)?
+    // Build 130: block tools.
+    var draggingBlock: Int?
+    var dropGap: Int?
+    /// Notes this block can move to (id, title), and the move itself (true when it was saved there).
+    var noteTargets: (() -> [(UUID, String)])?
+    var moveBlockToNote: ((String, UUID) -> Bool)?
+    /// "/" Date: dates and the class's coursework due dates.
+    var dateItems: (() -> [NoteDateItem])?
+    let selectionToolbar = NoteSelectionToolbarController()
+    // Build 130: grid tables.
+    var cellEditor: NoteTableCellEditor?
+    var hoveredTable: Int?
+    var lastGridCell: NoteTableCell?
+    private lazy var handle: NoteBlockHandleView = {
+        let view = NoteBlockHandleView(frame: NSRect(x: 0, y: 0, width: 32, height: 20))
+        view.editor = self
+        view.isHidden = true
+        addSubview(view)
+        return view
+    }()
+    /// The left margin the block handle sits in.
+    static let handleMargin: CGFloat = 36
 
     static func make(readOnly: Bool, baseSize: CGFloat = 15) -> NoteTextView {
         let storage = NSTextStorage()
@@ -62,7 +156,7 @@ final class NoteTextView: NSTextView {
         view.isAutomaticDataDetectionEnabled = false
         view.smartInsertDeleteEnabled = false
         view.isContinuousSpellCheckingEnabled = !readOnly
-        view.textContainerInset = readOnly ? .zero : NSSize(width: 0, height: 6)
+        view.textContainerInset = readOnly ? .zero : NSSize(width: handleMargin, height: 6)
         view.isVerticallyResizable = true
         view.isHorizontallyResizable = false
         view.minSize = .zero
@@ -72,6 +166,10 @@ final class NoteTextView: NSTextView {
         view.font = view.styler.bodyFont
         view.typingAttributes = [.font: view.styler.bodyFont, .foregroundColor: NSColor.textColor]
         layout.displayWidth = { [weak view] in max(40, (view?.textContainer?.size.width ?? 400) - 12) }
+        // Equations typeset in the background swap in when they arrive.
+        view.mathObserver = NotificationCenter.default.addObserver(forName: NoteMathRenderer.didRender, object: nil, queue: .main) { [weak view] _ in
+            MainActor.assumeIsolated { view?.restyle(force: true) }
+        }
         return view
     }
 
@@ -112,10 +210,96 @@ final class NoteTextView: NSTextView {
     }
 
     override func setSelectedRanges(_ ranges: [NSValue], affinity: NSSelectionAffinity, stillSelecting: Bool) {
+        var ranges = ranges
+        // Undoing or redoing a grid table's edit selects the table's text, which would show its
+        // Markdown: a grid stays a grid, with the caret just outside it.
+        if let undo = undoManager, undo.isUndoing || undo.isRedoing, ranges.count == 1, let range = ranges.first?.rangeValue,
+           let block = blocks.first(where: { $0.kind == .table && NSIntersectionRange($0.range, range).length > 0 }),
+           gridTableStarts.contains(block.range.location) {
+            ranges = [NSValue(range: NSRange(location: caretOutside(block.range.location, length: block.range.length), length: 0))]
+        }
         super.setSelectedRanges(ranges, affinity: affinity, stillSelecting: stillSelecting)
         guard !stillSelecting else { return }
         restyle(force: false)
         if trigger != nil { updateTrigger() }
+        updateSelectionToolbar()
+    }
+
+    /// The formatting toolbar shows over a text selection (not a selected equation).
+    func updateSelectionToolbar() {
+        let selection = selectedRange()
+        guard isEditable, selection.length > 0, window?.firstResponder === self,
+              !NoteMath.spans(in: string).contains(where: { $0.range == selection }) else { selectionToolbar.hide(); return }
+        let rect = firstRect(forCharacterRange: NSRange(location: selection.location, length: min(selection.length, 1)), actualRange: nil)
+        selectionToolbar.show(above: rect, in: window) { [weak self] action in self?.applyToolbar(action) }
+    }
+
+    // MARK: Hover handle (build 130)
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.filter { $0.userInfo?["noteHandle"] != nil }.forEach(removeTrackingArea)
+        guard isEditable else { return }
+        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+                                       owner: self, userInfo: ["noteHandle": true]))
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        super.mouseMoved(with: event)
+        guard draggingBlock == nil else { return }
+        let point = convert(event.locationInWindow, from: nil)
+        showHandle(at: point)
+        updateTableHover(at: point)
+        updateMediaHover(at: point)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        super.mouseExited(with: event)
+        if draggingBlock == nil, !handle.frame.contains(convert(event.locationInWindow, from: nil)) { handle.isHidden = true }
+        if hoveredTable != nil { hoveredTable = nil; needsDisplay = true }
+    }
+
+    /// Shows + and ⋮⋮ beside the block under `point` (or hides them).
+    func showHandle(at point: NSPoint) {
+        guard isEditable, let index = blockIndex(at: point) else { if !handle.frame.contains(point) { handle.isHidden = true }; return }
+        let frame = blockFrames(blocks)[index]
+        let firstLine = min(frame.height, (styler.bodyFont.ascender - styler.bodyFont.descender) + 4)
+        handle.blockIndex = index
+        handle.frame = NSRect(x: 2, y: frame.minY + max(0, (firstLine - 20) / 2), width: 32, height: 20)
+        handle.isHidden = false
+        handle.needsDisplay = true
+    }
+
+    var isHandleShown: Bool { !handle.isHidden }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        // Each code block's language, at its top right; a click opens the language picker.
+        if isEditable {
+            for (fence, rect) in codeLanguageLabels() where rect.intersects(dirtyRect) {
+                let info = (string as NSString).substring(with: fence.range).trimmingCharacters(in: .whitespaces).drop { $0 == "`" || $0 == "~" }
+                let title = NoteCodeHighlighter.title(NoteCodeHighlighter.language(String(info))) + " ⌄"
+                let attributes: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 11, weight: .medium), .foregroundColor: NSColor.secondaryLabelColor]
+                let size = (title as NSString).size(withAttributes: attributes)
+                let box = NSRect(x: rect.maxX - size.width - 12, y: rect.minY, width: size.width + 12, height: rect.height)
+                NSColor.textColor.withAlphaComponent(0.06).setFill()
+                NSBezierPath(roundedRect: box, xRadius: 5, yRadius: 5).fill()
+                (title as NSString).draw(at: NSPoint(x: box.minX + 6, y: box.midY - size.height / 2), withAttributes: attributes)
+            }
+        }
+        drawTableControls()
+        drawMediaControls()
+        // The drop line while a block is dragged.
+        if let gap = dropGap, let y = dropLineY(for: gap) {
+            NSColor.controlAccentColor.setFill()
+            NSBezierPath(roundedRect: NSRect(x: Self.handleMargin - 4, y: y - 1.5, width: bounds.width - Self.handleMargin, height: 3), xRadius: 1.5, yRadius: 1.5).fill()
+        }
+    }
+
+    /// Opens the "/" menu for a "/" already in the text at `location`.
+    func openSlashMenu(at location: Int) {
+        trigger = ("/", location)
+        updateTrigger()
     }
 
     override func viewDidChangeEffectiveAppearance() {
@@ -131,7 +315,7 @@ final class NoteTextView: NSTextView {
         let line = lines.lastIndex { $0.range.location <= caret.location } ?? -1
         let lastLine = lines.lastIndex { $0.range.location <= NSMaxRange(caret) } ?? -1
         let inMath = NoteMath.spans(in: string).firstIndex { caret.location >= $0.range.location && caret.location <= NSMaxRange($0.range) } ?? -1
-        return "\(line)-\(lastLine)-\(inMath)"
+        return "\(line)-\(lastLine)-\(inMath)-\(caret.length)"
     }
 
     func restyle(force: Bool) {
@@ -142,13 +326,22 @@ final class NoteTextView: NSTextView {
         restyling = true
         defer { restyling = false }
         let caret: NSRange? = isEditable && styler.revealsCaretLine && key != "none" ? selectedRange() : nil
+        reserveAIPanel()
         let presentation = styler.style(storage, caret: caret, folded: folded, appearance: effectiveAppearance)
+        let selection = selectedRange()
+        if selection.length > 0, presentation.drawn[selection.location] != nil,
+           NoteMath.spans(in: storage.string).contains(where: { $0.range == selection }) {
+            presentation.selectedMath = selection.location
+        }
         noteLayout.presentation = presentation
         let full = NSRange(location: 0, length: storage.length)
         noteLayout.invalidateGlyphs(forCharacterRange: full, changeInLength: 0, actualCharacterRange: nil)
         noteLayout.invalidateLayout(forCharacterRange: full, actualCharacterRange: nil)
         typingAttributes = [.font: styler.bodyFont, .foregroundColor: NSColor.textColor]
         if let container = textContainer { noteLayout.ensureLayout(for: container) }
+        positionCellEditor()
+        layoutMediaViews()
+        positionAIPanel()
         needsDisplay = true
         invalidateIntrinsicContentSize()
         NSAccessibility.post(element: self, notification: .layoutChanged)
@@ -163,6 +356,7 @@ final class NoteTextView: NSTextView {
     override func resignFirstResponder() -> Bool {
         let result = super.resignFirstResponder()
         popup.hide(); trigger = nil
+        selectionToolbar.hide()
         DispatchQueue.main.async { [weak self] in self?.restyle(force: false) }
         return result
     }
@@ -188,10 +382,35 @@ final class NoteTextView: NSTextView {
         case ([.command], "i"): apply(NoteEditing.toggleWrap(in: string, selection: selection, marker: "*")); return true
         case ([.command], "e"): apply(NoteEditing.toggleWrap(in: string, selection: selection, marker: "`")); return true
         case ([.command], "k"): apply(NoteEditing.link(in: string, selection: selection)); return true
-        case ([.command, .shift], "e"): apply(NoteEditing.inlineMath(in: string, selection: selection)); return true
+        case ([.command, .shift], "e"):
+            // The selection (if any) becomes the new inline equation's source.
+            openEquationEditor(.new(range: selection, display: false), initial: (string as NSString).substring(with: selection))
+            return true
         case ([.command], "s"): onSave?(); return true
+        case ([.command], "u"): applyToolbar(.underline); return true
+        case ([.command], "j"): openAI(.ask("")); return true
+        case ([.command], "d"):
+            if let block = blocks.last(where: { $0.range.location <= selection.location }) { apply(NoteBlockEditing.duplicate(block, in: string)) }
+            return true
+        case ([.command, .shift], "\u{F700}"), ([.command, .shift, .numericPad], "\u{F700}"), ([.command, .shift, .function], "\u{F700}"),
+             ([.command, .shift, .numericPad, .function], "\u{F700}"):
+            if let edit = NoteBlockEditing.moveBlock(at: selection.location, up: true, in: string) { apply(edit) }
+            return true
+        case ([.command, .shift], "\u{F701}"), ([.command, .shift, .numericPad], "\u{F701}"), ([.command, .shift, .function], "\u{F701}"),
+             ([.command, .shift, .numericPad, .function], "\u{F701}"):
+            if let edit = NoteBlockEditing.moveBlock(at: selection.location, up: false, in: string) { apply(edit) }
+            return true
+        case ([.command], "f"): findAction(.showFindInterface); return true
+        case ([.command, .option], "f"): findAction(.showReplaceInterface); return true
         default: return super.performKeyEquivalent(with: event)
         }
+    }
+
+    /// ⌘F and ⌥⌘F: the find bar, with replace (build 130).
+    func findAction(_ action: NSTextFinder.Action) {
+        let item = NSMenuItem()
+        item.tag = action.rawValue
+        performTextFinderAction(item)
     }
 
     override func keyDown(with event: NSEvent) {
@@ -206,6 +425,15 @@ final class NoteTextView: NSTextView {
 
     override func insertNewline(_ sender: Any?) {
         if popup.isVisible { confirmPopup(); return }
+        // Return on a selected equation edits it.
+        if let span = NoteMath.spans(in: string).first(where: { $0.range == selectedRange() }) { openEquationEditor(.existing(span)); return }
+        // "$$" + Return: a new display equation in the popover, replacing the "$$" line.
+        if let (line, index, lines) = NoteEditing.line(at: selectedRange().location, in: string), line.kind == .mathFence,
+           selectedRange() == NSRange(location: NSMaxRange(line.range), length: 0),
+           !lines.dropFirst(index + 1).contains(where: { $0.kind == .mathFence && $0.blockStart == index }) {
+            openEquationEditor(.new(range: line.range, display: true))
+            return
+        }
         if let edit = NoteEditing.newline(in: string, selection: selectedRange()) { apply(edit); return }
         super.insertNewline(sender)
     }
@@ -221,10 +449,20 @@ final class NoteTextView: NSTextView {
         super.insertBacktab(sender)
     }
 
+    // Equations move as one unit (build 129).
+    override func moveRight(_ sender: Any?) {
+        if let range = NoteEquationEditing.move(in: string, selection: selectedRange(), forward: true) { setSelectedRange(range); return }
+        super.moveRight(sender)
+    }
+    override func moveLeft(_ sender: Any?) {
+        if let range = NoteEquationEditing.move(in: string, selection: selectedRange(), forward: false) { setSelectedRange(range); return }
+        super.moveLeft(sender)
+    }
+
     override func moveUp(_ sender: Any?) { if popup.isVisible { popup.move(-1) } else { super.moveUp(sender) } }
     override func moveDown(_ sender: Any?) { if popup.isVisible { popup.move(1) } else { super.moveDown(sender) } }
     override func cancelOperation(_ sender: Any?) {
-        if popup.isVisible { popup.hide(); trigger = nil } else { super.cancelOperation(sender) }
+        if popup.isVisible { popup.hide(); trigger = nil } else if cancelAI() { return } else { super.cancelOperation(sender) }
     }
 
     override func insertText(_ string: Any, replacementRange: NSRange) {
@@ -274,12 +512,48 @@ final class NoteTextView: NSTextView {
         let range = NSRange(location: current.location, length: max(1, caret - current.location))
         popup.hide(); trigger = nil
         if current.kind == "/" {
-            guard let block = NoteEditing.Block(rawValue: item.id), let edit = NoteEditing.apply(block, in: string, trigger: range) else { return }
+            guard let block = NoteEditing.Block(rawValue: item.id) else { return }
+            if block == .emoji || block == .date {
+                apply(NoteEdit(range: range, replacement: "", selection: NSRange(location: range.location, length: 0)))
+                if block == .emoji { NSApp.orderFrontCharacterPalette(self) } else { openDatePicker(at: range.location) }
+                return
+            }
+            if block == .lectureNotes {
+                apply(NoteEdit(range: range, replacement: "", selection: NSRange(location: range.location, length: 0)))
+                openLectureNotesPicker(at: range.location)
+                return
+            }
+            if [.image, .file, .media, .lecture].contains(block) {
+                apply(NoteEdit(range: range, replacement: "", selection: NSRange(location: range.location, length: 0)))
+                switch block {
+                case .image: openImagePicker(at: range.location)
+                case .lecture: openLecturePicker(at: range.location)
+                default: openFilePicker(at: range.location, audiovisual: block == .media)
+                }
+                return
+            }
+            if block == .inlineMath || block == .mathBlock {
+                // Remove "/query", then edit the new equation in the popover.
+                apply(NoteEdit(range: range, replacement: "", selection: NSRange(location: range.location, length: 0)))
+                let line = NoteEditing.line(at: range.location, in: string)?.line
+                let emptyLine = line.map { (string as NSString).substring(with: $0.range).trimmingCharacters(in: .whitespaces).isEmpty } ?? true
+                let target: NoteEquationEditing.Target = block == .mathBlock && emptyLine
+                    ? .new(range: line?.range ?? NSRange(location: range.location, length: 0), display: true)
+                    : .new(range: NSRange(location: range.location, length: 0), display: block == .mathBlock)
+                openEquationEditor(target)
+                return
+            }
+            guard let edit = NoteEditing.apply(block, in: string, trigger: range) else { return }
             apply(edit)
             if block == .cite {
                 trigger = ("@", edit.selection.location - 1)
                 updateTrigger()
             }
+        } else if let source = sources?(String((string as NSString).substring(with: range).dropFirst())).first(where: { $0.id == item.id })
+                    ?? sources?("").first(where: { $0.id == item.id }), let lecture = source.lectureID {
+            // "@" on a recording embeds it by reference (build 131).
+            apply(NoteEdit(range: range, replacement: "", selection: NSRange(location: range.location, length: 0)))
+            insertMedia([.lecture(lecture, title: source.title)], at: range.location)
         } else if let source = sources?(String((string as NSString).substring(with: range).dropFirst())).first(where: { $0.id == item.id })
                     ?? sources?("").first(where: { $0.id == item.id }) {
             let link = NoteCitations.link(for: source.citation, label: source.title)
@@ -291,6 +565,10 @@ final class NoteTextView: NSTextView {
 
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
+        // Grid tables: a cell opens its editor; the hover "+" bars add a row or column.
+        if handleTableClick(at: point) { return }
+        // Media: hover controls, Quick Look, file card buttons, bookmarks (build 131).
+        if handleMediaClick(at: point, event: event) { return }
         if let (character, glyph) = drawnGlyph(at: point) {
             switch glyph {
             case .checkbox where isEditable:
@@ -300,6 +578,16 @@ final class NoteTextView: NSTextView {
                     apply(edit)
                     setSelectedRange(keep)
                 }
+                return
+            case .math:
+                if let span = NoteMath.spans(in: string).first(where: { $0.range.location == character }) {
+                    setSelectedRange(span.range)
+                    if isEditable { openEquationEditor(.existing(span)) }
+                }
+                return
+            case .toc:
+                let local = NSPoint(x: point.x - textContainerOrigin.x, y: point.y - textContainerOrigin.y)
+                if let entry = noteLayout.tocEntry(at: local, character: character) { scrollToCharacter(entry.location) }
                 return
             case .toggle:
                 if let line = noteLayout.presentation.lines.first(where: { $0.markerRange?.location == character }) {
@@ -311,21 +599,96 @@ final class NoteTextView: NSTextView {
             default: break
             }
         }
+        // The code block's language label.
+        if isEditable, let (fence, label) = codeLanguageLabel(at: point) { showLanguageMenu(fence: fence, at: label); return }
         super.mouseDown(with: event)
+    }
+
+    /// Moves the caret to a heading and scrolls it into view (TOC rows, the margin outline).
+    func scrollToCharacter(_ location: Int) {
+        let target = NSRange(location: min(location, (string as NSString).length), length: 0)
+        setSelectedRange(target)
+        scrollRangeToVisible(target)
+        window?.makeFirstResponder(self)
+    }
+
+    /// The language label at a code block's top right: its fence line and the label's rect.
+    func codeLanguageLabel(at point: NSPoint) -> (NoteLine, NSRect)? {
+        for (fence, rect) in codeLanguageLabels() where rect.insetBy(dx: -4, dy: -4).contains(point) { return (fence, rect) }
+        return nil
+    }
+
+    func codeLanguageLabels() -> [(NoteLine, NSRect)] {
+        guard let container = textContainer else { return [] }
+        return noteLayout.presentation.lines.compactMap { line in
+            guard line.kind == .fence, line.blockStart == noteLayout.presentation.lines.firstIndex(of: line) else { return nil }
+            // A hidden fence: the label sits in the space above the first code line.
+            let lines = noteLayout.presentation.lines
+            let index = lines.firstIndex(of: line) ?? 0
+            let rect: NSRect
+            if noteLayout.presentation.hidden.contains(line.range.location), index + 1 < lines.count, lines[index + 1].kind == .code,
+               NSMaxRange(lines[index + 1].range) <= noteLayout.textStorage?.length ?? 0 {
+                let first = noteLayout.glyphIndexForCharacter(at: lines[index + 1].range.location)
+                rect = noteLayout.lineFragmentRect(forGlyphAt: first, effectiveRange: nil)
+            } else {
+                let glyphs = noteLayout.glyphRange(forCharacterRange: NSRange(location: line.range.location, length: max(1, line.range.length)), actualCharacterRange: nil)
+                rect = noteLayout.boundingRect(forGlyphRange: glyphs, in: container)
+            }
+            let width: CGFloat = 96
+            return (line, NSRect(x: textContainerOrigin.x + container.size.width - width - 8, y: textContainerOrigin.y + rect.minY + 2, width: width, height: 18))
+        }
+    }
+
+    private func showLanguageMenu(fence: NoteLine, at rect: NSRect) {
+        let menu = NSMenu(title: "Language")
+        let current = NoteCodeHighlighter.language(String((string as NSString).substring(with: fence.range).trimmingCharacters(in: .whitespaces).drop { $0 == "`" || $0 == "~" }))
+        for (name, title) in NoteCodeHighlighter.languages {
+            let item = ClosureMenuItem(title) { [weak self] in
+                guard let self else { return }
+                let text = (self.string as NSString).substring(with: fence.range)
+                let indent = String(text.prefix { $0 == " " })
+                let ticks = String(text.trimmingCharacters(in: .whitespaces).prefix { $0 == "`" || $0 == "~" })
+                self.apply(NoteEdit(range: fence.range, replacement: indent + ticks + name, selection: self.selectedRange()))
+            }
+            item.state = name == current ? .on : .off
+            menu.addItem(item)
+        }
+        menu.popUp(positioning: nil, at: NSPoint(x: rect.minX, y: rect.maxY + 2), in: self)
+    }
+
+    /// "/" Date: today, tomorrow, next week, and the class's coursework due dates.
+    func openDatePicker(at location: Int) {
+        let items = dateItems?() ?? NoteDateItem.defaults()
+        let anchor = firstRect(forCharacterRange: NSRange(location: max(0, location - 1), length: 1), actualRange: nil)
+        popup.show(items: items.map { NotePopupItem(id: $0.id, title: $0.title, detail: $0.detail, symbol: $0.symbol, accessibilityLabel: $0.title + ", " + $0.detail) },
+                   title: "Date", below: anchor, in: window) { [weak self] chosen in
+            guard let self, let item = items.first(where: { $0.id == chosen.id }) else { return }
+            self.popup.hide()
+            let insert = item.markdown
+            self.apply(NoteEdit(range: NSRange(location: location, length: 0), replacement: insert, selection: NSRange(location: location + insert.utf16.count, length: 0)))
+        }
     }
 
     private func drawnGlyph(at point: NSPoint) -> (Int, NoteDrawnGlyph)? {
         let local = NSPoint(x: point.x - textContainerOrigin.x, y: point.y - textContainerOrigin.y)
         for (character, glyph) in noteLayout.presentation.drawn {
-            switch glyph { case .checkbox, .toggle: break; default: continue }
+            switch glyph { case .checkbox, .toggle, .math, .toc: break; default: continue }
             if let (rect, _) = noteLayout.rect(forDrawnCharacter: character), rect.insetBy(dx: -3, dy: -3).contains(local) { return (character, glyph) }
         }
         return nil
     }
 
     override func clicked(onLink link: Any, at charIndex: Int) {
+        if let url = link as? URL ?? (link as? String).flatMap(URL.init(string:)), url.scheme == "lcp-time" {
+            _ = playTimestamp(at: charIndex)
+            return
+        }
         if let url = link as? URL ?? (link as? String).flatMap(URL.init(string:)), url.scheme == "lcp" {
-            if let citation = try? CitationLink.decode(url) { onOpenCitation?(citation) }
+            // A transcript moment in a note that embeds its lecture plays from that moment (build 131).
+            if let citation = try? CitationLink.decode(url) {
+                if isEditable, playCitation(citation) { return }
+                onOpenCitation?(citation)
+            }
             return
         }
         if let url = link as? URL, ["https", "http"].contains(url.scheme?.lowercased() ?? "") { NSWorkspace.shared.open(url) }
@@ -341,6 +704,8 @@ final class NoteTextView: NSTextView {
     /// basic Markdown; images aren't supported in notes yet.
     func pasteMarkdown(from pasteboard: NSPasteboard) {
         let range = selectedRange()
+        // Build 131: files and images become media blocks.
+        if importMedia(from: pasteboard, at: range.location) { return }
         if let markdown = NotePaste.markdown(from: pasteboard) {
             var text = markdown
             if let url = URL(string: markdown.trimmingCharacters(in: .whitespacesAndNewlines)), url.scheme == "lcp" {
@@ -354,10 +719,37 @@ final class NoteTextView: NSTextView {
                 }
             }
             apply(NoteEdit(range: range, replacement: text, selection: NSRange(location: range.location + text.utf16.count, length: 0)))
-        } else if NotePaste.hasImage(pasteboard) {
-            onNotice?("Images can't be pasted into notes yet. Paste text, or add the image to the class's materials.")
+            // A bare web link on a line of its own: offer a bookmark (nothing is fetched unless chosen).
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.contains(" "), !trimmed.contains("\n"), trimmed.hasPrefix("http") {
+                let inserted = NSRange(location: range.location + (text as NSString).range(of: trimmed).location, length: (trimmed as NSString).length)
+                let line = (string as NSString).lineRange(for: inserted)
+                if (string as NSString).substring(with: line).trimmingCharacters(in: .whitespacesAndNewlines) == trimmed { offerBookmark(for: inserted) }
+            }
         }
     }
+
+    // MARK: Drop (build 131)
+
+    override var acceptableDragTypes: [NSPasteboard.PasteboardType] {
+        super.acceptableDragTypes + [.fileURL, .png, .tiff, NSPasteboard.PasteboardType(UTType.jpeg.identifier)]
+    }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        let pasteboard = sender.draggingPasteboard
+        if sender.draggingSource as? NoteTextView !== self, isEditable,
+           !Self.fileURLs(pasteboard).isEmpty || Self.pastedImage(pasteboard) != nil {
+            let location = characterIndexForInsertion(at: convert(sender.draggingLocation, from: nil))
+            if importMedia(from: pasteboard, at: location) { return true }
+        }
+        return super.performDragOperation(sender)
+    }
+
+    // MARK: Quick Look (build 131)
+
+    override func acceptsPreviewPanelControl(_ panel: QLPreviewPanel!) -> Bool { mediaState.quickLookURL != nil }
+    override func beginPreviewPanelControl(_ panel: QLPreviewPanel!) { panel.dataSource = self }
+    override func endPreviewPanelControl(_ panel: QLPreviewPanel!) { panel.dataSource = nil }
 
     // MARK: Accessibility
 
@@ -630,7 +1022,13 @@ struct NotePopupList: View {
 /// The note body editor.
 struct NoteEditorView: NSViewRepresentable {
     @Binding var text: String
+    var media: NoteMediaSource? = nil
+    var ai: NoteAIEnvironment? = nil
     var focusToken: UUID?
+    var scrollTarget: Int? = nil
+    var noteTargets: (() -> [(UUID, String)])? = nil
+    var moveBlockToNote: ((String, UUID) -> Bool)? = nil
+    var dateItems: (() -> [NoteDateItem])? = nil
     let onSave: () -> Void
     let openCitation: (SourceCitation) -> Void
     let notice: (String) -> Void
@@ -638,7 +1036,7 @@ struct NoteEditorView: NSViewRepresentable {
     let validateCitation: (SourceCitation) throws -> Void
     var accessibilityLabel = "Note text"
 
-    final class Coordinator { var focused: UUID? }
+    final class Coordinator { var focused: UUID?; var scrolled: Int? }
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeNSView(context: Context) -> NSScrollView {
@@ -664,6 +1062,15 @@ struct NoteEditorView: NSViewRepresentable {
         view.onNotice = notice
         view.sources = sources
         view.validateCitation = validateCitation
+        view.noteTargets = noteTargets
+        view.moveBlockToNote = moveBlockToNote
+        view.dateItems = dateItems
+        if view.media !== media { view.media = media; view.restyle(force: true) }
+        view.aiEnvironment = ai
+        if let scrollTarget, scrollTarget != context.coordinator.scrolled {
+            context.coordinator.scrolled = scrollTarget
+            DispatchQueue.main.async { view.scrollToCharacter(scrollTarget) }
+        }
         if view.string != text { view.load(text) }
         if let token = focusToken, token != context.coordinator.focused {
             context.coordinator.focused = token
@@ -700,5 +1107,14 @@ struct NoteMarkdownView: NSViewRepresentable {
         view.noteLayout.ensureLayout(for: container)
         let used = view.noteLayout.usedRect(for: container)
         return CGSize(width: width, height: ceil(used.height))
+    }
+}
+
+extension NoteTextView: QLPreviewPanelDataSource {
+    nonisolated func numberOfPreviewItems(in panel: QLPreviewPanel!) -> Int {
+        MainActor.assumeIsolated { mediaState.quickLookURL == nil ? 0 : 1 }
+    }
+    nonisolated func previewPanel(_ panel: QLPreviewPanel!, previewItemAt index: Int) -> (any QLPreviewItem)! {
+        MainActor.assumeIsolated { mediaState.quickLookURL.map { $0 as NSURL } }
     }
 }

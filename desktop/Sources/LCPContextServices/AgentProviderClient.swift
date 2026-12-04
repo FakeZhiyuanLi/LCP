@@ -287,6 +287,7 @@ public struct OpenAICompatibleAgentClient: Sendable {
     }
 
     public func generateStream(prompt: String, maxOutputTokens: Int = 1_200, files: [ChatFileInput] = [],
+                               displayTools: Bool = true,
                                diagnostics: AgentRequestDiagnostics = .init(),
                                onUpdate: @escaping @Sendable (AgentProviderStreamUpdate) -> Void) async throws -> AgentProviderGenerationResult {
         try await diagnostics.run(.stream) {
@@ -311,7 +312,7 @@ public struct OpenAICompatibleAgentClient: Sendable {
                     try parser.finish()
                 }
             }
-            let first = try await withGenerationBody(prompt: prompt, maximum: maxOutputTokens, stream: true, files: files) { body, tools in
+            let first = try await withGenerationBody(prompt: prompt, maximum: maxOutputTokens, stream: true, files: files, displayTools: displayTools) { body, tools in
                 try await stream(body, tools: tools, update: onUpdate)
             }
             guard !files.isEmpty, let continuation = first.fileContinuation else { return first }

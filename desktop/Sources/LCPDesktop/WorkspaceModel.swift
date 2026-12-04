@@ -150,6 +150,8 @@ final class WorkspaceModel: ObservableObject {
     var lastOrderRenderCPUMilliseconds: Double?
     /// How long the last class order save took on the main actor.
     var lastOrderSaveMilliseconds: Double?
+    /// Synthetic previews only: show the Notes list's Trash.
+    var previewShowsNoteTrash = false
     /// Synthetic previews only: open the note History popover.
     var previewShowsNoteHistory = false
     /// Open notes, drafts and autosave (build 128).

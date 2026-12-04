@@ -508,6 +508,248 @@ key; credential-bearing query values remain rejected.
   Letter regions) or A4 paper, 0.75 in margins, toggles open, tables as grids.
 - Rendering (editor, read views, print): inline math is sized so its x-height matches the body
   font (fractions at about 85% of body size); display math and tables have 0.7 em above and below,
-  and blank lines next to them take no extra height. Editing an equation shows its source with the
-  rendered preview underneath, in the space the equation took, so following blocks don't move. Mentions print as their label with the
+  and blank lines next to them take no extra height.
+- **Math engine (build 129).** MathJax 3.2.2 (bundled, Apache-2.0; TeX with all extensions except
+  `noundefined`, `noerrors` and `bussproofs`, so unknown commands and TeX errors are reported)
+  typesets to SVG inside one JavaScriptCore context on a background queue, created on first use;
+  AppKit draws the SVG natively. No web view and no network. Results are cached by source and
+  mode; images by size and colour. The editor shows a light placeholder until an equation is
+  typeset; print, read views and tables wait for the engine. MathJax lays `\tag{…}` out across
+  the full width, so LCP draws the tag after the equation instead (`\qquad (…)`); the note keeps
+  its source. A display equation wider than the column is scaled down to fit.
+- **Equation editing (build 129).** Equations render everywhere, including on the caret's line;
+  they're edited in a popover under the equation (click it, or Return when it's selected; ⌘⇧E, "/"
+  Inline equation and Math block, or "$$" then Return for a new one): a highlighted TeX field, a
+  live preview, any error, Done (Return), Shift-Return for a new line, Esc to cancel. Done keeps the
+  equation's own delimiters (`$…$`, `$$…$$`, `\(…\)`, `\[…\]`, a multi-line `$$` block stays
+  multi-line) and is one undoable edit; Done with an empty source removes the equation. The arrow
+  keys treat an equation as one unit (moving onto it selects it). VoiceOver reads "Equation:
+  <source>", and copying gives the source. Mentions print as their label with the
   source's title; no `lcp://` link or local path is printed.
+
+### Block tools and page (build 130)
+
+Every form below is plain Markdown or an allow-listed HTML-like form, kept byte-for-byte and
+readable in other tools; LCP never renders arbitrary HTML.
+
+- **Underline** `<u>text</u>` (exactly that tag, no attributes). **Highlight** `==text==` (yellow).
+- **Colour** `<span data-color="NAME">text</span>` and **background** `<span data-bg="NAME">text</span>`,
+  with NAME one of gray, brown, orange, yellow, green, blue, purple, pink, red (Notion's set). Only
+  that exact form is recognised: any other attribute, tag or colour name stays visible text.
+  Colours use the system palette, so they follow dark mode and Increase Contrast; print uses the
+  light appearance. A block's colour wraps each of its lines' text in the same span.
+- **Heading 4** `#### `. **Toggle headings** `> [!TOGGLE]- ## Title` (the toggle callout with a heading
+  marker in its title; elsewhere it reads as a quote with a heading).
+- **Table of contents** `[TOC]` alone on a line: drawn as links to the note's headings (toggle
+  headings included), spaced like a paragraph. A slim outline of the headings sits in the page margin.
+- **Code** keeps the fence's info string as its language (`swift`, `python`, `c`, `cpp`, `java`,
+  `javascript`, `typescript`, `sql`, `bash`, `markdown`, `latex`; common aliases are recognised).
+  Highlighting is LCP's own small rule set; no dependency was added. The fence lines are hidden
+  unless the caret is on them, like other Markdown markers; the language label stays at the top right.
+- **Tables** stay GFM pipe tables. Editing a table (add or remove a row or column, the header row)
+  rewrites it with each column padded to its widest cell; an unedited table is never rewritten.
+  GFM always has a header row, so "header row off" is an empty header row, which isn't drawn.
+- **The table grid.** Unless the caret is in a table, the editor draws it as a grid. The same
+  grid is used in read views and PDF export. The grid has:
+  - the body font, padded cells, light grid lines and rounded outer corners;
+  - a semibold header row on a subtle background;
+  - column alignment from the delimiter row (`:---`, `:---:`, `---:`);
+  - inline styles and equations rendered in the cells.
+
+  The pipes and the delimiter row are hidden.
+- **Editing the grid.** A click on a cell opens a one-line field over it that holds that cell's
+  Markdown.
+  - Tab and Shift-Tab move between cells; Tab after the last cell adds a row.
+  - Return moves down a row, or adds a row from the last row. Escape returns to the note.
+  - The hover "+" bars add a row at the bottom or a column at the right.
+  - A committed cell rewrites the table as one undoable change. A cell left unchanged writes
+    nothing.
+  - A typed `|` is stored as `\|`, and line breaks become spaces.
+  - Undo and redo keep the grid.
+  - The block menu's "Edit as Markdown" puts the caret in the table, which shows its source until
+    the caret leaves.
+- **Columns** are deferred: Markdown has no clean, widely read form for side-by-side columns, and an
+  LCP-only container syntax would read badly in other tools.
+- **Page icon**: the title's leading emoji and a space (`🌊 Wave notes`), so the title stays plain
+  text. An empty title shows a grey "Untitled" placeholder (also in the list); it saves as "Untitled".
+- **Dates**: "/" Date inserts a date as text, or, for coursework with a due date and a source, a
+  mention of that source (a citation, like @).
+- **Block moves** (drag, ⌘⇧↑/↓, Move to another note) keep each block's lines; a blank line keeps a
+  moved block from merging with a neighbouring paragraph, quote or table, and list items move within
+  a list without one. Each move is one undoable edit; the note saves through the normal revision path.
+  "Move to another note" adds the block to the end of that note as a new revision there.
+- **Trash** (soft delete): `ContextState.trashedActivityIDs` (optional; libraries without it have
+  none). A trashed note keeps every revision, so citations to it still resolve, and it's included in
+  backups; it's left out of the Notes list, class search and context bundles until restored. There
+  is no permanent deletion. An app older than build 130 that saves the library drops the list,
+  which restores any trashed notes.
+- **Move to another class**: a note's revision history belongs to its class, so moving makes a new
+  note in the other class with the same text and moves the original to Trash. A note with citations
+  (or an agent input manifest) can't move: citations belong to their class.
+
+### Media in notes (build 131)
+
+Media stays ordinary Markdown on a line of its own. Search, agents and other tools read it as an
+image, a link or a quote; the bytes are never in the Markdown.
+
+**Forms.** Every form round-trips byte for byte.
+
+| Block | Markdown |
+|---|---|
+| Image, audio or video, shown inline | `![caption](lcp-asset:<sha256>?name=…&type=…&size=…&width=…)` |
+| File card | `[label](lcp-asset:<sha256>?name=…&type=…&size=…)` |
+| Lecture, by reference | `[Lecture · Thu, Dec 3](lcp://recording/<recording UUID>)` |
+| Timestamp | `[12:34]` or `[1:02:03]` in text |
+| Web bookmark | `> [!BOOKMARK] [title](https://…)`, then an optional `> description` line and an optional `> ![](lcp-asset:…)` icon line |
+
+- **Asset links.** The `lcp-asset:` parameters are percent-encoded, and only letters, digits and
+  `-._~/` are left as they are.
+  - `name` is the file name, `type` the media type and `size` the byte count.
+  - `width` is the width an image is shown at, in points. Without it, the image is shown at column
+    width, or at its own width if smaller.
+  - The caption is the image's alt text.
+  - PDFs are file cards. An `![…]` image link with type `application/pdf` shows the PDF's first
+    page as an image.
+- **Timestamps** play the lecture embedded nearest above them, or the note's first lecture if none
+  is above.
+- **Transcript citations.** In a note that embeds a lecture, a cited transcript moment plays that
+  lecture from its cue. The citation itself is unchanged.
+- **Bookmarks.** An unknown GitHub callout kind reads as a plain quote elsewhere.
+- **Imports.** Paste, drop, "/" Image, File and Audio or video add media; "/" Lecture and "@" on a
+  recording embed a lecture.
+  - Images, audio and video show inline; other files become cards.
+  - Up to 8 files are taken from one paste or drop.
+
+**Storage.**
+- Each asset is a content-addressed payload in the library, under the existing 32 MiB payload cap.
+- Every `ActivityRevision`, and the current `ActivityEntry`, has a new optional `assets` list: the
+  payload references its body links.
+  - The repository fills `assets` from the body on every save.
+  - A link to bytes that aren't in the library is refused.
+  - Validation refuses a revision whose body links an asset its list doesn't include.
+- **Retention.** Old revisions keep their own lists. So an image removed from a note stays in the
+  library, and in backups, while any revision links it.
+- **Backups.** `assets` is part of every payload set: backup export and verification, restore and
+  availability checks. A backup that is missing an asset's bytes is refused.
+- **Lectures** are embedded by reference. The recording's audio is never copied into a note.
+- **Unreferenced bytes.** Bytes imported into a note but removed before it is saved stay in the
+  payload store, linked by nothing. They aren't in backups. LCP has no payload garbage collection
+  yet.
+- **Older apps.** An app older than 131 decodes libraries with `assets` and ignores the field. If
+  such an app saves the library, the lists are dropped, and its backups then leave the asset bytes
+  out.
+
+**Import.**
+- Photos lose their location: GPS metadata is removed without re-encoding where ImageIO can write
+  the format. Otherwise the image is re-encoded as a PNG with no metadata. The editor then shows
+  "Location data was removed from “…”."
+- Other files are stored exactly as given.
+- **Supported formats.**
+  - Images: HEIC, PNG, JPEG, GIF (shown as its first frame), WebP (when macOS decodes it) and PDF
+    pages.
+  - Audio and video: whatever AVKit plays.
+
+**Viewing.**
+- Quick Look, Open, Show in Finder, the audio and video players and Download use a read-only copy
+  in a private temporary folder (`LCP Note Media/<sha256>/<name>`). The payload store is never
+  opened by another app.
+- The PDF card's preview is an inline PDFKit view built from the bytes in memory.
+
+**Bookmarks.**
+- Pasting a bare web link on a line of its own only offers "Create bookmark". Nothing is fetched on
+  paste.
+- After the click, one ephemeral, cookie-less request fetches the page's title, description and
+  icon. They are stored in the Markdown; the icon is stored as an asset.
+- If the fetch fails, for example offline, the bare link is kept.
+- "/" Image → Link fetches an image only when Embed is clicked.
+
+**Agents and LCP Sync.**
+- The agent bridge sees a note's Markdown, links included: in search, citations and context
+  bundles. Asset bytes are never resolved, read or copied into a bundle.
+- LCP Sync's encrypted backup carries classes, recordings and transcripts, not notes. So it carries
+  no note text and no note assets.
+
+**Block tools.**
+- Media blocks have the handle, drag, Duplicate, Delete, Copy as Markdown (which keeps the
+  `lcp-asset:` links) and Move to another note. Turn into and Colour don't apply to them.
+- Images also have hover controls:
+  - resize handles, which store `width`;
+  - Caption;
+  - "⋯": Replace, Download, Show in Finder, Copy, Full Width and Delete.
+
+  Each change is one undoable edit.
+
+**Print.** The PDF draws:
+- images at their width, with captions;
+- file cards, audio and video as labelled boxes;
+- lectures as a labelled box with the title;
+- bookmarks as the title, description and URL.
+
+No `lcp-asset:` or `lcp://` link is printed.
+
+### AI in notes (build 132)
+
+AI in notes uses the student's own provider connections, the same ones Chat and the Planner use, and
+keeps their safeguards.
+
+**Opening it.**
+- ⌘J, or the block menu's **Ask AI…**, opens a prompt at a block.
+- The block menu's **AI actions** and the selection toolbar's **Ask AI** menu offer: Explain,
+  Summarize, Improve writing, Proofread, Make shorter, Translate…, Convert to LaTeX, Make
+  flashcards and Quiz me.
+- "/" **Lecture notes** asks for a transcribed recording in this class.
+
+**Before sending.** Every request shows a disclosure of exactly what it sends:
+
+| Action | Sent |
+|---|---|
+| Ask AI, Explain | The instruction, the selection (if any) and the whole note |
+| Every other action | The instruction, the selection and the note's title |
+| Lecture notes | One part of the transcript per request, as `[m:ss] text` lines, with the class and lecture title. No note text and no audio. |
+
+- **Text only.** The note's text is sent with media replaced: `[Image: caption]`, `[File: name]`,
+  `[Audio: …]`, `[Video: …]` and `[Lecture: title]`. Bookmark icons are dropped. No `lcp-asset:`
+  link, asset digest or asset byte is ever sent.
+- **Class context** is off by default. When the student turns it on, Ask AI, Explain, flashcards and
+  quiz include the class context Chat uses: the same retrieval, budget and pinned citations. The
+  disclosure lists its classes, source count and size.
+
+**Citations.**
+- An answer may cite only the LCP sources supplied: the class context's pinned citations, or the
+  note's own citations.
+- Any other `lcp://` citation (made up, or with a changed revision, payload or moment),
+  `lcp://recording` or `lcp-asset:` link becomes its plain label. Web links are kept.
+- For lecture notes, LCP links each `[m:ss]` in the answer to the transcript moment at or just
+  before it, within that request's part. The citation is pinned to this class, the recording, the
+  exact transcript revision and payload, and that cue. Its ID is derived from the transcript revision
+  and the cue, so the same moment is one citation. Timestamps outside the part stay plain text.
+
+**Lecture-note chunking.**
+- The transcript is split into parts of at most 12 KiB. A cue longer than that is cut, never
+  dropped.
+- Each part is one request, sent in order, and the parts' notes are joined.
+- The result starts with a heading and the lecture's embed, so its timestamps play.
+
+**Review and saving.**
+- The answer streams into a tinted pending block under its block, rendered by the note renderer.
+- Nothing is in the note until **Insert below** or **Replace selection**. Either applies one
+  undoable edit, which then goes through the normal autosave and revision path. **Try again** sends
+  the same request again; **Discard** removes the block.
+- Flashcards become toggles (`> [!TOGGLE]- question` with the answer inside). A quiz becomes
+  numbered questions, each with its answer in an "Answer" toggle.
+- **Stop**, Esc, a provider error or Discard leave the note unchanged. Errors offer Copy Error
+  Details, as in Chat.
+
+**Provenance.**
+- An accepted insertion is recorded on the note's next revision. `ActivityRevision.aiAssists` (and
+  the current `ActivityEntry.aiAssists`) is an optional list of `{action, provider, model,
+  insertedAt, characters}`, at most 64 per revision.
+- The list covers insertions accepted since the previous save. It is kept with the draft until then,
+  and the next revision without AI has none.
+- The note stays a student note: its kind is unchanged and it has no agent identity. History shows
+  "Includes AI-written text (…) from …".
+- An app older than 132 that saves the library drops the lists.
+
+**Providers in tests and the demo.** Tests use URLProtocol fixtures. `--demo` previews with
+`--preview-note-ai` install a fictional in-process provider, only in a temporary demo profile. A
+normal launch never registers it.

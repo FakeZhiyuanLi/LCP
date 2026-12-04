@@ -218,6 +218,8 @@ public struct NoteLine: Equatable, Sendable {
         case tableRow(delimiter: Bool)
         case mathFence
         case math
+        /// `[TOC]` alone on a line: a table of contents (build 130).
+        case toc
     }
 
     public var kind: Kind
@@ -282,6 +284,8 @@ public enum NoteBlocks {
                 item.kind = .mathFence; item.markerRange = range; mathStart = index; item.blockStart = index
             } else if trimmed.isEmpty {
                 item.kind = .blank
+            } else if trimmed == "[TOC]" {
+                item.kind = .toc; item.markerRange = range
             } else if let m = match(calloutPattern) {
                 let kind = NoteCalloutKind(rawValue: (line as NSString).substring(with: m.range(at: 1)).uppercased()) ?? .note
                 item.kind = .calloutHeader(kind)
@@ -360,7 +364,11 @@ public enum NoteBlocks {
 
 /// Emphasis, code and links within a line, with the marker characters the editor dims or hides.
 public struct NoteInlineSpan: Equatable, Sendable {
-    public enum Kind: Equatable, Sendable { case bold, italic, strikethrough, code, link(String) }
+    public enum Kind: Equatable, Sendable {
+        case bold, italic, strikethrough, code, link(String)
+        /// Build 130: `<u>…</u>`, `==…==`, `<span data-color="name">…</span>`, `<span data-bg="name">…</span>`.
+        case underline, highlight, color(String), background(String)
+    }
     public var kind: Kind
     /// The whole span with its markers.
     public var range: NSRange
@@ -370,11 +378,30 @@ public struct NoteInlineSpan: Equatable, Sendable {
     public var markers: [NSRange]
 }
 
+/// The note colours (build 130): Notion's set, by name. Only these names are recognised.
+public enum NoteColors {
+    public static let names = ["gray", "brown", "orange", "yellow", "green", "blue", "purple", "pink", "red"]
+}
+
 public enum NoteInline {
+    private static let underline = try! NSRegularExpression(pattern: #"<u>(?!\s)(.+?)</u>"#)
+    private static let highlight = try! NSRegularExpression(pattern: #"(?<![=\\])==(?![\s=])(.+?)(?<![\s\\])==(?!=)"#)
+    private static let colorSpan = try! NSRegularExpression(
+        pattern: #"<span data-(color|bg)="("# + NoteColors.names.joined(separator: "|") + #")">(.+?)</span>"#)
     private static let link = try! NSRegularExpression(pattern: #"(?<!\\|!)\[((?:[^\[\]\\\n]|\\.)+)\]\(([^()\s]+)\)"#)
     private static let bold = try! NSRegularExpression(pattern: #"(?<![\\*])\*\*(?!\s)(.+?)(?<!\s)\*\*(?!\*)|(?<![\\\w_])__(?!\s)(.+?)(?<!\s)__(?![\w_])"#)
     private static let italic = try! NSRegularExpression(pattern: #"(?<![\\*\w])\*(?![\s*])(.+?)(?<![\s*\\])\*(?![*\w])|(?<![\\\w_])_(?![\s_])(.+?)(?<![\s_\\])_(?![\w_])"#)
     private static let strike = try! NSRegularExpression(pattern: #"(?<!\\)~~(?!\s)(.+?)(?<!\s)~~"#)
+
+    /// The text with inline markup removed (search, word counts, plain exports).
+    public static func plainText(_ text: String) -> String {
+        let ns = NSMutableString(string: text)
+        let spans = spans(in: text, range: NSRange(location: 0, length: ns.length))
+        for marker in spans.flatMap(\.markers).sorted(by: { $0.location > $1.location }) where marker.location != NSNotFound {
+            ns.replaceCharacters(in: marker, with: "")
+        }
+        return ns as String
+    }
 
     /// Spans in `range` of `text`, skipping anything inside `excluded` (code and math).
     public static func spans(in text: String, range: NSRange, excluded: [NSRange] = []) -> [NoteInlineSpan] {
@@ -400,7 +427,23 @@ public enum NoteInline {
             taken.append(NSRange(location: NSMaxRange(label), length: NSMaxRange(m.range) - NSMaxRange(label)))
             taken.append(NSRange(location: m.range.location, length: 1))
         }
-        for (regex, kind, width) in [(bold, NoteInlineSpan.Kind.bold, 2), (strike, .strikethrough, 2), (italic, .italic, 1)] {
+        // Allow-listed HTML-like forms first, so their markers aren't read as emphasis.
+        for m in colorSpan.matches(in: text, range: range) {
+            let open = NSRange(location: m.range.location, length: m.range(at: 3).location - m.range.location)
+            let close = NSRange(location: NSMaxRange(m.range(at: 3)), length: NSMaxRange(m.range) - NSMaxRange(m.range(at: 3)))
+            guard free(open), free(close) else { continue }
+            let name = (text as NSString).substring(with: m.range(at: 2))
+            let kind: NoteInlineSpan.Kind = (text as NSString).substring(with: m.range(at: 1)) == "color" ? .color(name) : .background(name)
+            result.append(NoteInlineSpan(kind: kind, range: m.range, contentRange: m.range(at: 3), markers: [open, close]))
+            taken.append(open); taken.append(close)
+        }
+        for m in underline.matches(in: text, range: range) {
+            let markers = [NSRange(location: m.range.location, length: 3), NSRange(location: NSMaxRange(m.range) - 4, length: 4)]
+            guard markers.allSatisfy(free) else { continue }
+            result.append(NoteInlineSpan(kind: .underline, range: m.range, contentRange: m.range(at: 1), markers: markers))
+            taken.append(contentsOf: markers)
+        }
+        for (regex, kind, width) in [(bold, NoteInlineSpan.Kind.bold, 2), (strike, .strikethrough, 2), (highlight, .highlight, 2), (italic, .italic, 1)] {
             for m in regex.matches(in: text, range: range) {
                 let markers = [NSRange(location: m.range.location, length: width), NSRange(location: NSMaxRange(m.range) - width, length: width)]
                 guard markers.allSatisfy(free) else { continue }

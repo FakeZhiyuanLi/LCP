@@ -315,6 +315,7 @@ public final class RetrievalService {
         }
         if query.materialIDs == nil && grant?.allowedMaterialIDs == nil {
             let supersededIDs = Set(repository.state.activities.compactMap(\.supersedesID))
+                .union(repository.state.trashedActivityIDs ?? [])   // trashed notes aren't searched
             for entry in repository.state.activities where query.classIDs.contains(entry.classID) && !supersededIDs.contains(entry.id) && matchesTime(entry.eventAt) {
                 if studyOnly && entry.kind == "agent_plan" { continue }
                 guard let revision = repository.state.activityRevisions.first(where: { $0.id == entry.revisionID }) else { continue }
@@ -555,7 +556,8 @@ public final class RetrievalService {
         }
         if materialIDs == nil && grant?.allowedMaterialIDs == nil {
             let superseded = Set(repository.state.activities.compactMap(\.supersedesID))
-            for entry in repository.state.activities.filter({ classIDs.contains($0.classID) && !superseded.contains($0.id) && matchesTime($0.eventAt) }).sorted(by: { $0.id.uuidString < $1.id.uuidString }) {
+            let trashed = Set(repository.state.trashedActivityIDs ?? [])
+            for entry in repository.state.activities.filter({ classIDs.contains($0.classID) && !superseded.contains($0.id) && !trashed.contains($0.id) && matchesTime($0.eventAt) }).sorted(by: { $0.id.uuidString < $1.id.uuidString }) {
                 guard let revision = repository.state.activityRevisions.first(where: { $0.id == entry.revisionID }) else { continue }
                 let citation = Self.citation(classID: entry.classID, kind: "activity", sourceID: entry.id, revisionID: revision.id,
                     digest: revision.content.sha256, locator: .whole, label: "\(revision.title) · activity revision \(revision.version)")

@@ -577,16 +577,18 @@ For a release, run these manual checks in a test library on an Apple Silicon Mac
 
 ## Third-party software
 
-LCP Desktop bundles two open-source Swift packages, each pinned to an exact version in
-`Package.swift` and `LCPDesktop.xcodeproj`:
+LCP Desktop bundles the following open-source software:
 
 - **Sparkle 2.10.1** (over-the-air updates), © Andy Matuschak, the Sparkle Project and contributors,
-  MIT licence: <https://github.com/sparkle-project/Sparkle/blob/2.10.1/LICENSE>.
-- **SwiftMath 1.7.3** (TeX math in notes, chat and plans; revision
-  `fa8244ed032f4a1ade4cb0571bf87d2f1a9fd2d7`), © 2023 Computer Inspirations, MIT licence:
-  <https://github.com/mgriebling/SwiftMath/blob/1.7.3/LICENSE>. It typesets offline with its bundled
-  Latin Modern Math font (GUST Font License); the package also ships other math fonts under the GUST
-  Font License and the SIL Open Font License, whose texts are inside its resource bundle.
+  MIT licence: <https://github.com/sparkle-project/Sparkle/blob/2.10.1/LICENSE>. Pinned exactly in
+  `Package.swift` and `LCPDesktop.xcodeproj`.
+- **MathJax 3.2.2** (TeX math in notes, chat, plans and PDF export, with the mhchem extension),
+  © The MathJax Consortium, Apache License 2.0. The app ships one script,
+  `Sources/LCPDesktop/Resources/MathJax/mathjax-lcp.js`, built from `mathjax-full` 3.2.2 with
+  esbuild 0.24.2 by `desktop/scripts/mathjax/build.sh` (the entry point and pinned versions are in
+  that folder), and its licence, `MathJax-LICENSE.txt`, next to it in the app's resources. It runs in
+  JavaScriptCore inside LCP, offline; MathJax's TeX fonts are compiled into the script.
+  Build 129 replaced SwiftMath with MathJax.
 
 The MIT licence text: Permission is hereby granted, free of charge, to any person obtaining a copy of
 this software and associated documentation files (the "Software"), to deal in the Software without

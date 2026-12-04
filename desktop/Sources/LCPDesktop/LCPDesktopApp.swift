@@ -295,6 +295,31 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
                     }
                 }
             }
+            // `--preview-block-menu blockmenu|turninto|language` (build 130): a note's block menu.
+            if let menuIndex = arguments.firstIndex(of: "--preview-block-menu"), arguments.indices.contains(menuIndex + 1) {
+                let which = arguments[menuIndex + 1]
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2.5 + min(max(wait, 0), 30)) {
+                    Self.captureMenuInBackground(output: output) { self.finishSyntheticPreview() }
+                    WorkspaceModel.openSyntheticBlockMenu(which)
+                }
+                return
+            }
+            // `--preview-click-at X,Y` (window points from the top left), then capture any menu it opens.
+            if let clickIndex = arguments.firstIndex(of: "--preview-click-at"), arguments.indices.contains(clickIndex + 1) {
+                let parts = arguments[clickIndex + 1].split(separator: ",").compactMap { Double($0) }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2.5 + min(max(wait, 0), 30)) {
+                    Self.captureMenuInBackground(output: output) { self.finishSyntheticPreview() }
+                    guard parts.count == 2, let main = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil && $0.frame.width >= 900 }),
+                          let frame = main.contentView?.superview?.bounds else { return }
+                    let point = NSPoint(x: parts[0], y: frame.height - parts[1])
+                    for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                        if let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                          windowNumber: main.windowNumber, context: nil, eventNumber: 0, clickCount: 1,
+                                                          pressure: type == .leftMouseDown ? 1 : 0) { main.sendEvent(event) }
+                    }
+                }
+                return
+            }
             // `--preview-context-menu "FICT 101"`: right-clicks that sidebar class row (through LCP's own
             // accessibility tree, in this window only) so the capture shows its context menu.
             if let menuIndex = arguments.firstIndex(of: "--preview-context-menu"), arguments.indices.contains(menuIndex + 1) {
@@ -701,11 +726,46 @@ extension WorkspaceModel {
             if let course = classes.first { showClassSection(.materials, for: course.id) }
         case "notes":
             // `--preview-note-state list|slash|equation|mention|history`, `--preview-note-pdf out.pdf`.
-            guard let course = classes.first, let note = seedSyntheticMathNote(for: course) else { break }
-            showClassSection(.notes, for: course.id)
-            notes.open(note)
+            guard let course = classes.first, let mathNote = seedSyntheticMathNote(for: course) else { break }
             let stateIndex = arguments.firstIndex(of: "--preview-note-state")
             let noteState = stateIndex.flatMap { arguments.indices.contains($0 + 1) ? arguments[$0 + 1] : nil } ?? "list"
+            // Build 130's states use a fictional note with the block tools' syntax.
+            let blockStates = ["handle", "drag", "blockmenu", "turninto", "toolbar", "colours", "headings", "toc", "code", "language",
+                               "table", "tableedit", "pagemenu", "trash", "untitled", "find"]
+            // Build 132: `--preview-note-ai ask|streaming|done|explain|flashcards|latex-before|latex-after|lecture` and
+            // `--preview-block-menu ai-toolbar|ai-block` use a fictional note and the fictional AI service.
+            let aiState = arguments.firstIndex(of: "--preview-note-ai").flatMap { arguments.indices.contains($0 + 1) ? arguments[$0 + 1] : nil }
+            let aiMenu = arguments.firstIndex(of: "--preview-block-menu").flatMap { arguments.indices.contains($0 + 1) ? arguments[$0 + 1] : nil }
+            if aiState != nil || aiMenu?.hasPrefix("ai-") == true {
+                installFictionalNoteAI()
+                guard let note = seedSyntheticAINote(for: course) else { break }
+                showClassSection(.notes, for: course.id)
+                notes.open(note)
+                if let aiState { DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { Self.driveSyntheticNoteAI(aiState) } }
+                break
+            }
+            // Build 131: `--preview-media image|pdf|players|lecture|bookmark|picker` (and `--preview-note-pdf`) use a fictional media note.
+            if let mediaIndex = arguments.firstIndex(of: "--preview-media"), arguments.indices.contains(mediaIndex + 1) {
+                let mediaState = arguments[mediaIndex + 1]
+                showClassSection(.notes, for: course.id)
+                Task { @MainActor in
+                    guard let note = await self.seedSyntheticMediaNote(for: course) else { return }
+                    self.notes.open(note)
+                    if let pdfIndex = arguments.firstIndex(of: "--preview-note-pdf"), arguments.indices.contains(pdfIndex + 1),
+                       let document = self.notes.current[course.id] {
+                        let url = URL(fileURLWithPath: arguments[pdfIndex + 1])
+                        try? NotePDF.data(for: document, in: self).write(to: url, options: .atomic)
+                        FileHandle.standardOutput.write(Data("LCP synthetic note PDF: \(url.path)\n".utf8))
+                    }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { Self.driveSyntheticMediaEditor(mediaState) }
+                }
+                break
+            }
+            let note = blockStates.contains(noteState) ? (seedSyntheticBlockNote(for: course) ?? mathNote) : mathNote
+            showClassSection(.notes, for: course.id)
+            notes.open(note)
+            if noteState == "trash" { previewShowsNoteTrash = true }
+            if noteState == "untitled" { notes.newNote(classID: course.id) }
             if noteState == "history" { previewShowsNoteHistory = true }
             if let pdfIndex = arguments.firstIndex(of: "--preview-note-pdf"), arguments.indices.contains(pdfIndex + 1),
                let document = notes.current[course.id] {
@@ -713,7 +773,7 @@ extension WorkspaceModel {
                 try? NotePDF.data(for: document, in: self).write(to: url, options: .atomic)
                 FileHandle.standardOutput.write(Data("LCP synthetic note PDF: \(url.path)\n".utf8))
             }
-            if ["slash", "equation", "mention"].contains(noteState) {
+            if ["slash", "equation", "mention", "handle", "drag", "toolbar", "toc", "code", "table", "tableedit", "find", "colours", "headings"].contains(noteState) {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { Self.driveSyntheticNoteEditor(noteState) }
             }
         case "palette":
@@ -755,6 +815,8 @@ extension WorkspaceModel {
         $$\\int_0^1 x^2\\,dx = \\frac{1}{3}$$
 
         $$A = \\begin{pmatrix} 1 & 2 \\\\ 3 & 4 \\end{pmatrix}$$
+
+        $$\\operatorname*{argmax}_{\\theta} \\; \\underbrace{\\prod_{i=1}^{n} p(x_i \\mid \\theta)}_{\\text{likelihood}} \\quad A = \\begin{bmatrix} 1 & 0 \\\\ 0 & \\lambda \\end{bmatrix}, \\; \\mathcal{O}(n \\log n), \\; \\binom{n}{k}, \\; \\boxed{E = mc^2}$$
 
         $$
         \\begin{aligned} (x+1)^2 &= x^2 + 2x + 1 \\\\ &= x(x+2) + 1 \\end{aligned}
@@ -800,6 +862,83 @@ extension WorkspaceModel {
         return state.activities.first { $0.id == id }
     }
 
+    /// Synthetic previews only: a fictional note using the block tools' syntax (build 130), plus a
+    /// note in Trash.
+    func seedSyntheticBlockNote(for course: ClassEnrollment) -> ActivityEntry? {
+        guard allowsSyntheticDiagnostics else { return nil }
+        if let existing = state.activities.first(where: { $0.classID == course.id && $0.title == "🌊 Fictional Wave Notes" }) { return existing }
+        let body = """
+        [TOC]
+
+        # Waves
+        A wave carries <span data-color="blue">energy</span>, not matter. Key idea: ==speed = frequency × wavelength==, and <u>units matter</u>.
+        <span data-bg="yellow">Review this before the fictional quiz.</span>
+
+        > [!TOGGLE]- ## Worked example
+        > A fictional string vibrates at $f = 440$ Hz with $\\lambda = 0.78$ m, so $v = f\\lambda \\approx 343$ m/s.
+
+        #### Units
+        - Frequency in hertz
+        - Wavelength in metres
+            - Nanometres for light
+
+        ```python
+        def wave_speed(frequency, wavelength):  # metres per second
+            return frequency * wavelength
+        ```
+
+        | Wave | Speed (m/s) | Depends on |
+        | :--- | ----------: | :--- |
+        | Sound in air | 343 | *temperature* $T$ |
+        | Light | 299792458 | **nothing**: it's $c$ |
+
+        ## Practice
+        - [ ] Two fictional problems on standing waves
+        """
+        let now = Date()
+        let note = ActivityEntry(classID: course.id, title: "🌊 Fictional Wave Notes", body: body, eventAt: now, recordedAt: now)
+        let trashed = ActivityEntry(classID: course.id, title: "Old fictional draft", body: "Superseded.", eventAt: now.addingTimeInterval(-86_400 * 5),
+                                    recordedAt: now.addingTimeInterval(-86_400 * 5))
+        mutate { state in
+            state.activities.append(contentsOf: [note, trashed])
+            state.trashedActivityIDs = [trashed.id]
+        }
+        return state.activities.first { $0.id == note.id }
+    }
+
+    /// Synthetic previews only: opens a block menu (or the language picker) while a background capture runs.
+    static func openSyntheticBlockMenu(_ which: String) {
+        guard let window = NSApp.windows.first(where: { $0.isVisible && $0.frame.width >= 900 }), let content = window.contentView,
+              let editor = findEditor(in: content) else { return }
+        let blocks = editor.blocks
+        let frames = editor.blockFrames(blocks)
+        if which.hasPrefix("ai-") { openSyntheticAIMenu(which); return }
+        switch which {
+        case "language":
+            if let (fence, rect) = editor.codeLanguageLabels().first {
+                _ = fence
+                let event = NSEvent.mouseEvent(with: .leftMouseDown, location: editor.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil), modifierFlags: [],
+                                               timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+                if let event { editor.mouseDown(with: event) }
+            }
+        default:
+            guard let index = blocks.firstIndex(where: { $0.kind == .toggle }) ?? blocks.indices.first else { return }
+            editor.showHandle(at: NSPoint(x: 60, y: frames[index].midY))
+            let menu = editor.blockMenu(for: blocks[index], index: index)
+            if which == "turninto", let turn = menu.items.first?.submenu {
+                // The submenu, shown where it opens beside the block menu.
+                turn.popUp(positioning: nil, at: NSPoint(x: 40, y: frames[index].minY), in: editor)
+            } else {
+                menu.popUp(positioning: nil, at: NSPoint(x: 6, y: frames[index].minY + 22), in: editor)
+            }
+        }
+    }
+
+    static func findEditor(in view: NSView) -> NoteTextView? {
+        if let text = view as? NoteTextView, text.isEditable { return text }
+        return view.subviews.lazy.compactMap { findEditor(in: $0) }.first
+    }
+
     /// Synthetic previews only: types into the open note's editor to show a menu or an equation being edited.
     static func driveSyntheticNoteEditor(_ noteState: String) {
         func find(_ view: NSView) -> NoteTextView? {
@@ -811,10 +950,59 @@ extension WorkspaceModel {
         window.makeKeyAndOrderFront(nil)
         window.makeFirstResponder(editor)
         let text = editor.string as NSString
+        let blocks = editor.blocks
+        let frames = editor.blockFrames(blocks)
+        func block(_ kind: NoteBlock.Kind) -> Int? { blocks.firstIndex { $0.kind == kind } }
         switch noteState {
+        case "handle":
+            if let index = block(.toggle) { editor.showHandle(at: NSPoint(x: 80, y: frames[index].midY)) }
+            return
+        case "drag":
+            if let index = block(.toggle) {
+                editor.showHandle(at: NSPoint(x: 80, y: frames[index].midY))
+                editor.draggingBlock = index
+                editor.dropGap = blocks.firstIndex { $0.kind == .code }
+                editor.needsDisplay = true
+            }
+            return
+        case "toolbar", "colours":
+            let word = text.range(of: "energy")
+            editor.setSelectedRange(noteState == "toolbar" ? word : NSRange(location: 0, length: 0))
+            if noteState == "colours" { window.makeFirstResponder(nil) }
+            return
+        case "headings", "toc":
+            window.makeFirstResponder(nil)
+            return
+        case "code":
+            let code = text.range(of: "return frequency")
+            editor.setSelectedRange(NSRange(location: code.location, length: 0))
+            return
+        case "table", "tableedit":
+            // The grid with its hover controls; "tableedit" also has a cell open in the grid's editor.
+            window.makeFirstResponder(nil)
+            editor.restyle(force: true)
+            guard let start = editor.gridTableStarts.first, let (_, frame) = editor.gridFrame(start) else { return }
+            editor.scrollToVisible(frame.insetBy(dx: 0, dy: -260))
+            editor.hoveredTable = start
+            if noteState == "tableedit" {
+                editor.beginCellEdit(NoteTableCell(table: start, row: 1, column: 1))
+                editor.cellEditor?.field.stringValue = "299 792 458"
+                editor.cellEditor?.field.currentEditor()?.selectedRange = NSRange(location: 11, length: 0)
+            }
+            editor.needsDisplay = true
+            return
+        case "find":
+            editor.setSelectedRange(text.range(of: "wave"))
+            editor.findAction(.showReplaceInterface)
+            return
         case "equation":
+            // The integral selected and open in the equation popover (build 129).
             let integral = text.range(of: "\\int_0")
-            editor.setSelectedRange(NSRange(location: integral.location + 3, length: 0))
+            if let span = NoteMath.spans(in: editor.string).first(where: { NSLocationInRange(integral.location, $0.range) }) {
+                editor.setSelectedRange(span.range)
+                editor.restyle(force: true)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { editor.openEquationEditor(.existing(span)) }
+            }
         default:
             let end = NSMaxRange(text.lineRange(for: NSRange(location: 0, length: 0))) - 1
             editor.setSelectedRange(NSRange(location: end, length: 0))

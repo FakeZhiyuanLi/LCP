@@ -95,7 +95,7 @@ final class NoteEditingTests: XCTestCase {
     // MARK: Slash menu
 
     func testSlashMenuFiltersAndConverts() {
-        XCTAssertEqual(NoteEditing.slashItems(matching: "").count, 16)
+        XCTAssertEqual(NoteEditing.slashItems(matching: "").count, 28, "Build 130 added Heading 4, three toggle headings, Table of contents, Emoji and Date; build 131 Image, File, Audio or video and Lecture; build 132 Lecture notes")
         XCTAssertEqual(NoteEditing.slashItems(matching: "head").prefix(3), [.heading1, .heading2, .heading3])
         XCTAssertEqual(NoteEditing.slashItems(matching: "h2").first, .heading2)
         XCTAssertEqual(NoteEditing.slashItems(matching: "tod").first, .todo)

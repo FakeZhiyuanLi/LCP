@@ -247,10 +247,16 @@ enum NoteEditing {
     // MARK: Slash menu
 
     enum Block: String, CaseIterable, Identifiable {
-        case text = "Text", heading1 = "Heading 1", heading2 = "Heading 2", heading3 = "Heading 3"
+        case text = "Text", heading1 = "Heading 1", heading2 = "Heading 2", heading3 = "Heading 3", heading4 = "Heading 4"
         case bullet = "Bulleted list", numbered = "Numbered list", todo = "To-do", toggle = "Toggle"
         case quote = "Quote", callout = "Callout", code = "Code", divider = "Divider", table = "Table"
         case mathBlock = "Math block", inlineMath = "Inline math", cite = "Cite a source"
+        case toggleHeading1 = "Toggle heading 1", toggleHeading2 = "Toggle heading 2", toggleHeading3 = "Toggle heading 3"
+        case toc = "Table of contents", emoji = "Emoji", date = "Date"
+        // Build 131: media.
+        case image = "Image", file = "File", media = "Audio or video", lecture = "Lecture"
+        // Build 132.
+        case lectureNotes = "Lecture notes"
 
         var id: String { rawValue }
         var title: String { rawValue }
@@ -261,6 +267,16 @@ enum NoteEditing {
             case .heading1: "textformat.size.larger"
             case .heading2: "textformat.size"
             case .heading3: "textformat.size.smaller"
+            case .heading4: "textformat"
+            case .toggleHeading1, .toggleHeading2, .toggleHeading3: "chevron.right.square"
+            case .toc: "list.bullet.indent"
+            case .emoji: "face.smiling"
+            case .date: "calendar"
+            case .image: "photo"
+            case .file: "doc"
+            case .media: "play.rectangle"
+            case .lecture: "waveform"
+            case .lectureNotes: "sparkles"
             case .bullet: "list.bullet"
             case .numbered: "list.number"
             case .todo: "checkmark.square"
@@ -282,6 +298,18 @@ enum NoteEditing {
             case .heading1: "Big section heading"
             case .heading2: "Medium section heading"
             case .heading3: "Small section heading"
+            case .heading4: "Smallest section heading"
+            case .toggleHeading1: "A big heading that shows or hides content"
+            case .toggleHeading2: "A medium heading that shows or hides content"
+            case .toggleHeading3: "A small heading that shows or hides content"
+            case .toc: "Links to this note's headings"
+            case .emoji: "Insert an emoji"
+            case .date: "A date, or a coursework due date"
+            case .image: "Upload an image, or embed one from a link"
+            case .file: "Attach a file, shown as a card"
+            case .media: "An audio or video player"
+            case .lecture: "Embed a recording from this class"
+            case .lectureNotes: "AI notes from a transcribed lecture, for review"
             case .bullet: "A simple bulleted list"
             case .numbered: "A list with numbers"
             case .todo: "Track tasks with a checkbox"
@@ -309,7 +337,11 @@ enum NoteEditing {
                                           .numbered: ["ol", "1."], .todo: ["checkbox", "task", "[]"], .code: ["```"],
                                           .divider: ["hr", "---", "line"], .mathBlock: ["equation", "latex", "tex", "$$"],
                                           .inlineMath: ["equation", "latex", "tex", "$"], .cite: ["@", "mention", "source", "citation"],
-                                          .callout: ["note", "tip", "warning"], .toggle: ["details", "fold"]]
+                                          .callout: ["note", "tip", "warning"], .toggle: ["details", "fold"],
+                                          .heading4: ["h4"], .toc: ["toc", "contents", "outline"], .date: ["today", "due", "deadline"],
+                                          .emoji: ["smile", "icon"], .image: ["photo", "picture", "img"],
+                                          .file: ["attachment", "pdf", "upload"], .media: ["audio", "video", "sound", "movie"],
+                                          .lecture: ["recording", "class recording"], .lectureNotes: ["ai", "transcript", "summary"]]
         func rank(_ block: Block) -> Int? {
             let title = block.title.lowercased().replacingOccurrences(of: "-", with: "")
             if title.hasPrefix(q) || block.title.lowercased().hasPrefix(q) { return 0 }
@@ -349,6 +381,19 @@ enum NoteEditing {
         case .heading1: return lineBlock("# ")
         case .heading2: return lineBlock("## ")
         case .heading3: return lineBlock("### ")
+        case .heading4: return lineBlock("#### ")
+        case .toggleHeading1, .toggleHeading2, .toggleHeading3:
+            let hashes = String(repeating: "#", count: block == .toggleHeading1 ? 1 : block == .toggleHeading2 ? 2 : 3)
+            let title = content.isEmpty ? "Heading" : content
+            let replacement = indent + "> [!TOGGLE]- " + hashes + " " + title + "\n" + indent + "> "
+            return NoteEdit(range: line.range, replacement: replacement,
+                            selection: NSRange(location: lineStart + replacement.utf16.count, length: 0))
+        case .toc:
+            let replacement = (content.isEmpty ? "" : indent + content + "\n\n") + indent + "[TOC]\n"
+            return NoteEdit(range: line.range, replacement: replacement, selection: NSRange(location: lineStart + replacement.utf16.count, length: 0))
+        case .emoji, .date, .image, .file, .media, .lecture, .lectureNotes:
+            // The editor opens the emoji picker, date picker or a media picker in place of the trigger.
+            return NoteEdit(range: trigger, replacement: "", selection: NSRange(location: trigger.location, length: 0))
         case .bullet: return lineBlock("- ")
         case .numbered: return lineBlock("1. ")
         case .todo: return lineBlock("- [ ] ")

@@ -42,6 +42,15 @@ enum NoteSourceCatalog {
                                           payloadSHA256: transcript.content.sha256, label: name)
             items.append(NoteSourceItem(id: "t-\(recording.id)", title: name, subtitle: "Lecture transcript", symbol: "waveform", citation: citation))
         }
+        // Build 131: "@" on a recording embeds it by reference (a player card), with or without a transcript.
+        for recording in state.recordings where recording.classID == classID && !recording.retired && !recording.isRemovedByUser {
+            let title = NoteMediaLibrary.title(recording)
+            guard matches(title) || matches((recording.filename as NSString).deletingPathExtension) else { continue }
+            let reference = SourceCitation(classID: classID, sourceKind: "recording", sourceID: recording.id, revisionID: recording.id,
+                                           payloadSHA256: recording.sha256, label: title)
+            items.append(NoteSourceItem(id: "l-\(recording.id)", title: title, subtitle: "Embed this lecture's player", symbol: "play.rectangle",
+                                        citation: reference, lectureID: recording.id))
+        }
         for item in state.coursework where item.classID == classID && matches(item.title) {
             guard var citation = item.sourceCitation, citation.classID == classID else { continue }
             let label = "\(item.title) · Canvas \(item.kind)"
@@ -82,8 +91,10 @@ struct NotesPage: View {
         self.sessions = model.notes
     }
 
+    @State private var showsTrash = false
+
     private var entries: [ActivityEntry] {
-        model.state.activities.filter { $0.classID == classID }
+        model.notesInClass(classID)
             .filter { search.isEmpty || $0.title.localizedCaseInsensitiveContains(search) || $0.body.localizedCaseInsensitiveContains(search) }
             .sorted { $0.recordedAt == $1.recordedAt ? $0.id.uuidString < $1.id.uuidString : $0.recordedAt > $1.recordedAt }
     }
@@ -113,6 +124,7 @@ struct NotesPage: View {
         .overlay { RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(WorkspacePalette.line).allowsHitTesting(false) }
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .onAppear {
+            if model.previewShowsNoteTrash { model.previewShowsNoteTrash = false; showsTrash = true }
             consumeNewNoteRequest()
             if sessions.current[classID] == nil, let recovered = sessions.document(for: classID) { _ = recovered }
             else if sessions.current[classID] == nil, let first = entries.first { sessions.open(first) }
@@ -136,6 +148,7 @@ struct NotesPage: View {
                     .buttonStyle(.borderless).help("New Note (⌘J)").accessibilityLabel("New Note")
             }
             .padding([.horizontal, .top], 10)
+            if showsTrash { trashList } else {
             List {
                 let drafts = sessions.recoveredDrafts(for: classID)
                 if let open, open.noteID == nil {
@@ -159,13 +172,51 @@ struct NotesPage: View {
             .listStyle(.sidebar)
             .scrollContentBackground(.hidden)
             .accessibilityLabel("Notes in this class")
+            }
+            let trashCount = model.trashedNotes(in: classID).count
+            Button { showsTrash.toggle() } label: {
+                Label(showsTrash ? "Back to Notes" : "Trash (\(trashCount))", systemImage: showsTrash ? "chevron.left" : "trash")
+                    .font(.callout).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .buttonStyle(.borderless).padding(.horizontal, 12).padding(.bottom, 10)
+            .disabled(!showsTrash && trashCount == 0)
+            .accessibilityLabel(showsTrash ? "Back to notes" : "Trash, \(trashCount) notes")
         }
     }
 
+    /// Trash: soft-deleted notes, each with Restore. Nothing is deleted permanently.
+    private var trashList: some View {
+        List {
+            Text("Notes in Trash keep their history, so citations to them still work. Restore puts a note back.")
+                .font(.caption).foregroundStyle(.secondary)
+            ForEach(model.trashedNotes(in: classID)) { entry in
+                let shown = NotePageText.listTitle(entry.title)
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(shown.text).font(.callout.weight(.semibold)).foregroundStyle(shown.placeholder ? .tertiary : .primary).lineLimit(2)
+                        Text(entry.recordedAt, format: .dateTime.month(.abbreviated).day().hour().minute()).font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("Restore") { model.restoreNote(entry.id); sessions.open(model.state.activities.first { $0.id == entry.id } ?? entry) }
+                        .accessibilityLabel("Restore \(shown.text)")
+                }
+            }
+        }
+        .listStyle(.sidebar)
+        .scrollContentBackground(.hidden)
+        .accessibilityLabel("Trash")
+    }
+
     private func row(title: String, kind: String, date: Date, detail: String?, selected: Bool, open: @escaping () -> Void) -> some View {
-        Button(action: open) {
+        let shown = NotePageText.listTitle(title)
+        let icon = NotePageText.split(title).icon
+        return Button(action: open) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.callout.weight(.semibold)).lineLimit(2)
+                HStack(spacing: 5) {
+                    if let icon { Text(icon) }
+                    // An untitled note shows a grey placeholder, not a title.
+                    Text(shown.text).font(.callout.weight(.semibold)).lineLimit(2).foregroundStyle(shown.placeholder ? .tertiary : .primary)
+                }
                 HStack(spacing: 4) {
                     Text(NoteKinds.title(kind))
                     Text("·")
@@ -204,7 +255,9 @@ struct NotePageView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
-                TextField("Untitled", text: $document.title, axis: .vertical)
+                pageIcon
+                TextField("Untitled", text: Binding(get: { NotePageText.split(document.title).text },
+                                                    set: { document.title = NotePageText.join(icon: NotePageText.split(document.title).icon, text: $0) }), axis: .vertical)
                     .font(.system(size: 28, weight: .bold))
                     .textFieldStyle(.plain)
                     .focused($titleFocused)
@@ -219,13 +272,17 @@ struct NotePageView: View {
                 Label(notice, systemImage: "info.circle").font(.caption).foregroundStyle(.secondary)
                     .task(id: notice) { try? await Task.sleep(for: .seconds(6)); self.notice = nil }
             }
-            NoteEditorView(text: $document.body, focusToken: bodyFocus,
+            NoteEditorView(text: $document.body, media: model.noteMedia(for: document.classID), ai: model.noteAI(for: document), focusToken: bodyFocus, scrollTarget: document.scrollTarget,
+                           noteTargets: { model.notesInClass(document.classID).filter { $0.id != document.noteID }.map { ($0.id, NotePageText.listTitle($0.title).text) } },
+                           moveBlockToNote: { markdown, id in moveBlock(markdown, to: id) },
+                           dateItems: { dateItems },
                            onSave: { save() },
                            openCitation: { model.presentedCitation = $0 },
                            notice: { notice = $0 },
                            sources: { NoteSourceCatalog.items(in: model, classID: document.classID, query: $0) },
                            validateCitation: { try NoteSourceCatalog.validate($0, classID: document.classID, in: model) })
                 .frame(minHeight: 240, maxHeight: .infinity)
+                .overlay(alignment: .topTrailing) { NoteOutlineView(entries: NoteTOCEntry.entries(in: document.body)) { document.scrollTarget = $0 } }
             sources
         }
         .padding(.horizontal, 22).padding(.vertical, 16)
@@ -269,11 +326,94 @@ struct NotePageView: View {
                 .buttonStyle(.borderless)
                 .accessibilityLabel("History: \(revisions.count) revisions")
                 .popover(isPresented: $showsHistory, arrowEdge: .bottom) { history }
-            Button { model.exportNotePDF(document) } label: { Label("Export as PDF…", systemImage: "arrow.up.doc") }
-                .buttonStyle(.borderless).labelStyle(.iconOnly).help("Export as PDF…")
+            pageMenu
             Button { save() } label: { Label("Save", systemImage: "square.and.arrow.down") }
                 .buttonStyle(.borderless).labelStyle(.iconOnly).help("Save now (⌘S)").disabled(!document.isDirty)
         }
+    }
+
+    /// The page icon (an emoji at the start of the title), or a faint "Add icon".
+    private var pageIcon: some View {
+        let icon = NotePageText.split(document.title).icon
+        return Menu {
+            ForEach(["📝", "📘", "🧪", "📐", "🧮", "💡", "⭐️", "📅", "🎯", "🧠", "🔬", "🎨"], id: \.self) { emoji in
+                Button(emoji) { document.title = NotePageText.join(icon: emoji, text: NotePageText.split(document.title).text) }
+            }
+            Divider()
+            Button("More Emoji…") { NSApp.orderFrontCharacterPalette(nil) }
+            if icon != nil { Button("Remove Icon") { document.title = NotePageText.split(document.title).text } }
+        } label: {
+            if let icon { Text(icon).font(.system(size: 28)) } else { Image(systemName: "face.smiling").font(.title3).foregroundStyle(.tertiary) }
+        }
+        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+        .help(icon == nil ? "Add icon" : "Change icon")
+        .accessibilityLabel(icon.map { "Page icon \($0)" } ?? "Add page icon")
+    }
+
+    /// Word and character counts, History, Duplicate, Move, Trash and Export.
+    private var pageMenu: some View {
+        let counts = NotePageText.counts(document.body)
+        let otherClasses = model.activeClasses.filter { $0.id != document.classID }
+        return Menu {
+            Text("\(counts.words) words · \(counts.characters) characters")
+            Divider()
+            Button("History…") { showsHistory = true }.disabled(revisions.isEmpty)
+            Button("Duplicate") { if let id = commitAndID(), let copy = model.duplicateNote(id), let entry = model.state.activities.first(where: { $0.id == copy }) { model.notes.open(entry) } }
+                .disabled(document.noteID == nil && !document.isDirty)
+            Menu("Move to Another Class") {
+                ForEach(otherClasses) { course in
+                    Button(course.displayLabel) {
+                        guard let id = commitAndID() else { return }
+                        do {
+                            let moved = try model.moveNote(id, to: course.id)
+                            notice = "Moved to \(course.displayLabel)."
+                            _ = moved
+                        } catch { model.errorMessage = error.localizedDescription }
+                    }
+                }
+            }
+            .disabled(otherClasses.isEmpty)
+            Divider()
+            Button("Export as PDF…") { model.exportNotePDF(document) }
+            Divider()
+            Button("Move to Trash") { if let id = commitAndID() { model.trashNote(id) } }.disabled(document.noteID == nil && !document.isDirty)
+        } label: { Label("Page", systemImage: "ellipsis.circle") }
+            .menuStyle(.borderlessButton).labelStyle(.iconOnly).fixedSize()
+            .help("Page: counts, history, duplicate, move, trash and export")
+            .accessibilityLabel("Page menu")
+    }
+
+    /// Saves the open note (if needed) and returns its id.
+    private func commitAndID() -> UUID? {
+        if document.isDirty { _ = model.notes.commit(document) }
+        return document.noteID
+    }
+
+    /// "Move to another note": appends the block to that note as a new revision.
+    private func moveBlock(_ markdown: String, to id: UUID) -> Bool {
+        guard let entry = model.state.activities.first(where: { $0.id == id }) else { return false }
+        let target = NoteDocument(entry: entry)
+        target.body += (entry.body.isEmpty || entry.body.hasSuffix("\n\n") ? "" : entry.body.hasSuffix("\n") ? "\n" : "\n\n") + markdown
+        guard case .saved = target.commit(in: model) else { model.errorMessage = "The block couldn't be added to that note."; return false }
+        notice = "Moved the block to “\(NotePageText.listTitle(entry.title).text)”."
+        return true
+    }
+
+    /// "/" Date: today, tomorrow, next week, then the class's coursework with due dates.
+    private var dateItems: [NoteDateItem] {
+        var items = NoteDateItem.defaults()
+        for item in model.state.coursework where item.classID == document.classID {
+            let due: Date
+            switch item.due {
+            case .timed(let instant, _): due = instant
+            case .dateOnly(let day): guard let date = Calendar.current.date(from: DateComponents(year: day.year, month: day.month, day: day.day)) else { continue }; due = date
+            case nil: continue
+            }
+            let label = "\(item.title) · due \(NoteDateItem.formatted(due))"
+            let markdown = item.sourceCitation.map { NoteCitations.link(for: $0, label: label) } ?? label
+            items.append(NoteDateItem(id: "c-\(item.id)", title: item.title, detail: "Due " + NoteDateItem.formatted(due), symbol: "checklist", markdown: markdown))
+        }
+        return items
     }
 
     /// The note's saved revisions, newest first; each opens read-only.
@@ -288,6 +428,9 @@ struct NotePageView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Revision \(revision.version)\(revision.id == document.base?.revisionID ? " · current" : "")").font(.callout.weight(.semibold))
                             Text("\(revision.recordedAt.formatted(date: .abbreviated, time: .shortened)) · \(revision.title)").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            if let assists = revision.aiAssists, !assists.isEmpty {
+                                Label("Includes AI-written text", systemImage: "sparkles").font(.caption2).foregroundStyle(.secondary)
+                            }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                     }
@@ -429,6 +572,9 @@ struct NoteRevisionView: View {
                     Text(revision.title).font(.title2.bold())
                     Text("Revision \(revision.version) · \(revision.recordedAt.formatted(date: .abbreviated, time: .shortened)) · read-only")
                         .font(.caption).foregroundStyle(.secondary)
+                    if let assists = revision.aiAssists, !assists.isEmpty {
+                        Label(NoteAIProvenance.summary(assists), systemImage: "sparkles").font(.caption).foregroundStyle(.secondary)
+                    }
                 }
                 Spacer()
                 Button("Done") { dismiss() }.keyboardShortcut(.defaultAction).buttonStyle(.accentProminent)
@@ -447,5 +593,55 @@ struct NoteRevisionView: View {
         }
         .padding(20)
         .frame(minWidth: 560, minHeight: 460)
+    }
+}
+
+/// A slim outline of the note's headings in the page margin, like Notion's (build 130).
+struct NoteOutlineView: View {
+    let entries: [NoteTOCEntry]
+    let go: (Int) -> Void
+    @State private var expanded = false
+
+    var body: some View {
+        if entries.count >= 2 {
+            VStack(alignment: .trailing, spacing: 6) {
+                ForEach(Array(entries.enumerated()), id: \.offset) { _, entry in
+                    Button { go(entry.location) } label: {
+                        if expanded {
+                            Text(entry.title).font(.caption).lineLimit(1).foregroundStyle(.secondary)
+                                .padding(.leading, CGFloat(entry.level - 1) * 8)
+                        } else {
+                            Capsule().fill(Color.secondary.opacity(0.45)).frame(width: CGFloat(max(6, 18 - entry.level * 3)), height: 2.5)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .help(entry.title)
+                    .accessibilityLabel("Go to heading \(entry.title)")
+                }
+            }
+            .padding(8)
+            .frame(maxWidth: expanded ? 200 : 30, alignment: .trailing)
+            .background(expanded ? AnyShapeStyle(.regularMaterial) : AnyShapeStyle(.clear), in: RoundedRectangle(cornerRadius: 8))
+            .onHover { expanded = $0 }
+            .padding(.top, 24).padding(.trailing, 14)
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Outline")
+        }
+    }
+}
+
+/// Build 132: how a revision's AI insertions read in History.
+enum NoteAIProvenance {
+    static func summary(_ assists: [NoteAIAssist]) -> String {
+        let actions = assists.map { NoteAIProvenance.title($0.action) }
+        let unique = actions.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
+        let providers = assists.map(\.provider).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
+        return "Includes AI-written text (\(unique.joined(separator: ", "))) from \(providers.joined(separator: ", "))"
+    }
+
+    static func title(_ action: String) -> String {
+        ["ask": "Ask AI", "explain": "Explain", "summarize": "Summarize", "improve-writing": "Improve writing", "proofread": "Proofread",
+         "make-shorter": "Make shorter", "translate": "Translate", "convert-to-latex": "Convert to LaTeX", "flashcards": "Flashcards",
+         "quiz": "Quiz", "lecture-notes": "Lecture notes"][action] ?? action
     }
 }

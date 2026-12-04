@@ -32,36 +32,86 @@ final class NoteLayoutTests: XCTestCase {
         return layout.lineFragmentRect(forGlyphAt: layout.glyphIndexForCharacter(at: location), effectiveRange: nil).minY
     }
 
-    func testEditingADisplayEquationDoesNotMoveWhatFollows() {
+    /// Changed in 129 (was "editing reveals the source in place"): the caret moving onto an
+    /// equation selects it as a unit and nothing moves; editing happens in the popover.
+    func testMovingOntoAnEquationSelectsItAndDoesNotChangeTheLayout() {
         let text = "Intro line.\n\n$$\\int_0^1 x^2\\,dx = \\frac{1}{3}$$\n\nAfter the equation."
         let view = editor(text)
         view.setSelectedRange(NSRange(location: 3, length: 0))
         view.restyle(force: true)
         let before = top(of: "After", in: view)
-        let equation = (text as NSString).range(of: "\\int")
-        view.setSelectedRange(NSRange(location: equation.location + 2, length: 0))
+        let equation = (text as NSString).range(of: "$$\\int")
+        view.setSelectedRange(NSRange(location: equation.location, length: 0))
+        view.moveRight(nil)
+        let span = try! XCTUnwrap(NoteMath.spans(in: text).first)
+        XCTAssertEqual(view.selectedRange(), span.range, "Selected as one unit")
         view.restyle(force: true)
-        let preview = try! XCTUnwrap(view.noteLayout.presentation.previews.first)
-        let after = top(of: "After", in: view)
-        XCTAssertEqual(after, before, accuracy: 1, "The following block stays put")
-        // The preview sits under the source line and above the next block.
-        let box = try! XCTUnwrap(view.noteLayout.previewRect(preview))
-        let sourceLine = top(of: "$$\\int", in: view)
-        XCTAssertGreaterThan(box.minY, sourceLine + 8)
-        XCTAssertLessThanOrEqual(box.maxY, after + 1)
-        XCTAssertGreaterThanOrEqual(box.height, preview.rendering.size.height)
+        XCTAssertEqual(view.noteLayout.presentation.selectedMath, span.range.location)
+        XCTAssertEqual(top(of: "After", in: view), before, accuracy: 0.5, "Nothing moves")
+        view.moveRight(nil)
+        XCTAssertEqual(view.selectedRange(), NSRange(location: NSMaxRange(span.range), length: 0))
+        view.moveLeft(nil)
+        XCTAssertEqual(view.selectedRange(), span.range)
+        view.moveLeft(nil)
+        XCTAssertEqual(view.selectedRange(), NSRange(location: span.range.location, length: 0))
     }
 
-    func testEditingAnInlineEquationPreviewsItBelowTheLine() {
-        let text = "Roots $x = \\frac{-b}{2a}$ here.\nNext line."
+    func testTheEquationPopoverEditsCancelsAndUndoes() throws {
+        let text = "Roots $x = \\frac{-b}{2a}$ here."
         let view = editor(text)
-        view.setSelectedRange(NSRange(location: 9, length: 0))
-        view.restyle(force: true)
-        let preview = try! XCTUnwrap(view.noteLayout.presentation.previews.first)
-        let box = try! XCTUnwrap(view.noteLayout.previewRect(preview))
-        let next = top(of: "Next", in: view)
-        XCTAssertLessThanOrEqual(box.maxY, next + 1, "In flow: the next line starts below the preview")
-        XCTAssertGreaterThan(box.minY, top(of: "Roots", in: view) + 10)
+        view.window?.orderBack(nil)
+        let span = try XCTUnwrap(NoteMath.spans(in: text).first)
+        view.setSelectedRange(span.range)
+        view.insertNewline(nil)   // Return on a selected equation
+        XCTAssertTrue(view.isEquationEditorShown)
+        XCTAssertEqual(view.lastEquationTarget, .existing(span))
+        let editor = try XCTUnwrap(view.equationEditor)
+        _ = editor.view
+        XCTAssertEqual(editor.latex, "x = \\frac{-b}{2a}")
+        editor.onCancel?()
+        XCTAssertEqual(view.string, text, "Esc changes nothing")
+        view.openEquationEditor(.existing(span))
+        view.equationEditor?.onDone?("x = \\frac{-b \\pm \\sqrt{D}}{2a}")
+        XCTAssertEqual(view.string, "Roots $x = \\frac{-b \\pm \\sqrt{D}}{2a}$ here.")
+        view.undoManager?.undo()
+        XCTAssertEqual(view.string, text, "Undoable")
+        // Done with an empty source removes the equation.
+        view.openEquationEditor(.existing(span))
+        view.equationEditor?.onDone?("  ")
+        XCTAssertEqual(view.string, "Roots  here.")
+    }
+
+    func testNewEquationsOpenThePopoverEmpty() throws {
+        let view = editor("Speed ")
+        view.window?.orderBack(nil)
+        view.setSelectedRange(NSRange(location: 6, length: 0))
+        let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.command, .shift], timestamp: 0, windowNumber: view.window!.windowNumber,
+                                                   context: nil, characters: "E", charactersIgnoringModifiers: "e", isARepeat: false, keyCode: 14))
+        XCTAssertTrue(view.performKeyEquivalent(with: event), "⌘⇧E")
+        XCTAssertEqual(view.lastEquationTarget, .new(range: NSRange(location: 6, length: 0), display: false))
+        XCTAssertEqual(view.equationEditor?.latex, "")
+        view.equationEditor?.onDone?("v = at")
+        XCTAssertEqual(view.string, "Speed $v = at$")
+        // "$$" + Return opens it for a display equation in place of the "$$" line.
+        let block = editor("Intro\n$$")
+        block.window?.orderBack(nil)
+        block.setSelectedRange(NSRange(location: 8, length: 0))
+        block.insertNewline(nil)
+        XCTAssertEqual(block.lastEquationTarget, .new(range: NSRange(location: 6, length: 2), display: true))
+        block.equationEditor?.onDone?("\\int_0^1 x\\,dx")
+        XCTAssertEqual(block.string, "Intro\n$$\n\\int_0^1 x\\,dx\n$$")
+    }
+
+    func testEquationEditingHelpers() {
+        let text = "a \\(x\\) b $$\ny\n$$"
+        let spans = NoteMath.spans(in: text)
+        XCTAssertEqual(NoteEquationEditing.edit(in: text, target: .existing(spans[0]), latex: "x^2")?.replacement, "\\(x^2\\)", "Keeps \\( \\)")
+        XCTAssertEqual(NoteEquationEditing.edit(in: text, target: .existing(spans[1]), latex: "z")?.replacement, "$$\nz\n$$", "A multi-line block stays multi-line")
+        XCTAssertNil(NoteEquationEditing.edit(in: text, target: .existing(spans[0]), latex: " x "), "Unchanged")
+        XCTAssertNil(NoteEquationEditing.edit(in: text, target: .new(range: NSRange(location: 0, length: 0), display: false), latex: ""))
+        let tokens = NoteEquationEditing.highlight("\\frac{a}{b}^2 % note").map(\.1)
+        XCTAssertEqual(tokens.first, .command)
+        XCTAssertTrue(tokens.contains(.brace) && tokens.contains(.script) && tokens.contains(.comment))
     }
 
     func testInlineMathMatchesTheBodyXHeight() {
@@ -107,7 +157,7 @@ final class NoteLayoutTests: XCTestCase {
         let layout = table.layout(width: 400)
         XCTAssertEqual(layout.columns.count, 2)
         XCTAssertEqual(layout.rows.count, 2)
-        XCTAssertTrue(layout.cells[0][0].attribute(.font, at: 0, effectiveRange: nil).map { NSFontManager.shared.traits(of: $0 as! NSFont).contains(.boldFontMask) } ?? false, "Header row in bold")
+        XCTAssertEqual(layout.cells[0][0].attribute(.font, at: 0, effectiveRange: nil) as? NSFont, NoteTable.headerFont(.systemFont(ofSize: 13)), "Header row in semibold (build 130; was bold)")
         XCTAssertTrue(layout.cells[1][1].containsAttachments, "Math in a cell is rendered")
     }
 
