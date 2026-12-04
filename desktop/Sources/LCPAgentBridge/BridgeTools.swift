@@ -16,8 +16,8 @@ enum BridgeTools {
         tool("get_source_passage", "Read the exact source revision and locator returned in a citation. Supply citation or citation_url.", ["citation": citation,"citation_url":text], []),
         tool("resolve_citation", "Resolve a citation without substituting a newer source revision. Supply citation or citation_url.", ["citation": citation,"citation_url":text], []),
         tool("build_context_bundle", "Build an explicit snapshot of allowed class context, optionally narrowing materials and source-time bounds, in a managed local export directory. Grant restrictions always apply. This does not upload or publish it.", ["class_ids": .object(["type": .string("array"),"items":uuid,"minItems":.number(1),"maxItems":.number(32)]),"max_bytes":integer(1024,1048576), "material_ids": .object(["type": .string("array"), "items": uuid, "minItems": .number(1), "maxItems": .number(128), "uniqueItems": .bool(true)]), "event_from": instant, "event_until": instant], ["class_ids"]),
-        tool("propose_note", "Propose an attributed note for human review. This does not change class history until accepted in LCP.", proposalFields, ["class_id","title","body","idempotency_key"]),
-        tool("propose_study_log", "Propose an attributed study log for human review. Repeated idempotency keys cannot duplicate accepted history.", proposalFields, ["class_id","title","body","idempotency_key"])
+        tool("propose_note", "Propose an attributed note for human review. This does not change class history until accepted in LCP. The body is Markdown (CommonMark with task lists and pipe tables); write math as TeX between $…$ (inline) or $$…$$ (display).", proposalFields, ["class_id","title","body","idempotency_key"]),
+        tool("propose_study_log", "Propose an attributed study log for human review. Repeated idempotency keys cannot duplicate accepted history. The body is Markdown (CommonMark with task lists and pipe tables); write math as TeX between $…$ (inline) or $$…$$ (display).", proposalFields, ["class_id","title","body","idempotency_key"])
     ]
 
     private static var proposalFields: [String:JSONValue] {

@@ -116,6 +116,7 @@ final class WorkspaceModel: ObservableObject {
                 configureSync()
                 autoTranscribeAfterSave = UserDefaults.standard.bool(forKey: Self.autoTranscribeKey(for: rootURL))
                 lectureDurations = [:]
+                recoverNoteDrafts()
             }
         }
     }
@@ -149,6 +150,10 @@ final class WorkspaceModel: ObservableObject {
     var lastOrderRenderCPUMilliseconds: Double?
     /// How long the last class order save took on the main actor.
     var lastOrderSaveMilliseconds: Double?
+    /// Synthetic previews only: open the note History popover.
+    var previewShowsNoteHistory = false
+    /// Open notes, drafts and autosave (build 128).
+    lazy var notes = NoteSessions(model: self)
     /// The revisions before and after the last class order save, when it saved order only.
     var lastClassOrderSaveRevisions: (before: UInt64, after: UInt64)?
     /// `allowsSyntheticDiagnostics` for the open library.
@@ -235,6 +240,7 @@ final class WorkspaceModel: ObservableObject {
             else { restorePresentation() }
             lastRepositoryFingerprint = repositoryFingerprint()
             isReady = true
+            recoverNoteDrafts()
             canvasSyncStatus = canvasSyncInterval == .manual
                 ? "Canvas coursework refresh is manual."
                 : "Canvas coursework refresh is scheduled (\(canvasSyncInterval.label.lowercased()))."
@@ -311,6 +317,15 @@ final class WorkspaceModel: ObservableObject {
     /// lock, so the workspace adopts it instead of reading, validating and hashing it all again.
     /// Reorders still waiting to save are laid over it, so the sidebar never jumps back. Changes
     /// made outside this workspace are picked up by `refresh()` (launch, `refreshIfChanged`).
+    /// Reopens notes left unsaved (a crash, a forced quit) from the library's draft store.
+    func recoverNoteDrafts() {
+        let count = notes.libraryOpened(root: rootURL)
+        if count > 0 {
+            notice = count == 1 ? "Recovered 1 unsaved note. It's open in its class's Notes; it saves when you leave it."
+                : "Recovered \(count) unsaved notes. They're in their classes' Notes and save when you leave them."
+        }
+    }
+
     func adoptRepositoryState() {
         guard let repository else { return }
         let adopted = applyingPendingClassOrders(to: repository.state)

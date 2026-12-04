@@ -447,3 +447,67 @@ without representing manual progress or local deadline edits as Canvas writes.
 The shared university importer also recognizes `google-calendar` documents from
 the existing Calendar client. Permanent Calendar URLs permit only the `eid` query
 key; credential-bearing query values remain rejected.
+
+## Notes (build 128)
+
+### Note format
+
+- A note body is Markdown text, stored exactly as typed in `ActivityEntry.body`, its content payload
+  and each `ActivityRevision`. The editor never normalizes it: opening a note and leaving it unedited
+  leaves the body byte-for-byte unchanged and creates no revision.
+- Supported syntax: CommonMark; GFM task lists (`- [ ]`, `- [x]`) and pipe tables; GitHub callouts
+  (`> [!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, `[!CAUTION]`).
+- Math is TeX: inline `$…$` and `\(…\)`, display `$$…$$` and `\[…\]`. `$` follows pandoc's rules: an
+  opening `$` is followed by a non-space, a closing `$` is preceded by a non-space and not followed by
+  a digit, so "$5 and $10" stays text. `\$` is a literal dollar. Nothing in code is math, and a span
+  never crosses a blank line. Only closed spans render (a streaming reply shows its source until the
+  closing delimiter arrives).
+- **Toggles** are a foldable callout: `> [!TOGGLE]- Summary` followed by `> ` body lines. LCP writes
+  the `-` marker and never writes fold state into the body: folding is view state only, so folding
+  and unfolding never changes the note or creates a revision. Chosen over `<details><summary>`
+  because it is plain Markdown with no raw HTML (the agent bridge, search, read views and other
+  Markdown tools see a quote with its text), matches the callout family, and round-trips exactly.
+- **Citations are mentions plus attached sources.** A note's `citations` are the
+  `[label](lcp://citation/…)` links in its body (in order of first mention, each once), followed by
+  its still-attached older sources. `@` inserts a link built by `CitationLink` for an exact source of
+  the note's own class (pinned to its current revision); deleting the link removes the citation on
+  the next save. Pasting an `lcp://` link turns it into a mention after the same checks. A source
+  from another class is refused. New citations come only from mentions.
+- **Attached sources.** Citations a note carried before build 128 without a mention in its body
+  (for example a plan saved with "Save to Each Class's Notes", or a lecture bookmark) stay attached:
+  they are listed under Sources, each with a Remove button, and carried into every new revision
+  until removed. LCP never rewrites the user's text to hold them. Transcript-citation replacement
+  (the existing review) replaces an attached citation in place, or rewrites a mention's link to the
+  reviewed cue.
+- Immutable revisions and citation contracts are unchanged: each committed save is a new
+  `ActivityRevision` with its own content payload and the exact citations, and a citation keeps
+  resolving to the revision it names.
+
+### Saving, drafts and conflicts
+
+- Typing writes a crash-safe draft, not a revision: `<library>/Drafts/notes/<draft-id>.json`, written
+  atomically, holding the title, body, properties, attached sources and the revision it started from.
+- Drafts are **not** in backups or sync: a backup is the validated committed state and its payloads,
+  and a draft is device-local unfinished work that a restore elsewhere could otherwise resurrect over
+  newer revisions. Drafts are **not** library state, so agent access (the MCP helper, context bundles,
+  search) never sees them.
+- One immutable revision is committed, and only if the title, body, citations or the note's
+  properties changed: when leaving the note (another note, page or class), after 30 s without
+  typing, on ⌘S, and when the window closes or LCP quits (the existing quit path). A committed save
+  removes the draft.
+- On launch LCP recovers uncommitted drafts with a short notice; each opens in its class's Notes.
+- Conflicts use the existing version precondition: if the note's revision changed underneath (an
+  accepted agent proposal, another window), nothing is overwritten. The page offers **Keep Mine as a
+  New Note** (the open text becomes a new note) or **Reload Theirs** (the draft is discarded).
+- Agent proposals (`propose_note`, `propose_study_log`) are Markdown with `$…$` / `$$…$$` math; only
+  the tool descriptions changed.
+
+### PDF export
+
+- "Export as PDF…" typesets a note with the read renderer on Letter (US, Canada, Mexico and other
+  Letter regions) or A4 paper, 0.75 in margins, toggles open, tables as grids.
+- Rendering (editor, read views, print): inline math is sized so its x-height matches the body
+  font (fractions at about 85% of body size); display math and tables have 0.7 em above and below,
+  and blank lines next to them take no extra height. Editing an equation shows its source with the
+  rendered preview underneath, in the space the equation took, so following blocks don't move. Mentions print as their label with the
+  source's title; no `lcp://` link or local path is printed.

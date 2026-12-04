@@ -119,6 +119,8 @@ struct WorkspaceSaveCommands: View {
     @ObservedObject var model: WorkspaceModel
 
     var body: some View {
+        Button("Export Note as PDF…") { model.exportCurrentNotePDF() }
+            .disabled(model.selectedClassID.flatMap { model.notes.current[$0] } == nil)
         Button("Back Up Library…") { model.exportBackup() }
         Button("Export Class Context…") { model.exportContextBundle() }
             .disabled(model.selectedClassID == nil)
@@ -298,7 +300,7 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
                         }
                         // Include this app's sheet and popover windows over the workspace window, and
                         // with `--preview-context-menu`, its open menu windows.
-                        var ours = Set(NSApp.windows.filter { $0.isVisible && ($0 === main || $0.sheetParent === main
+                        var ours = Set(NSApp.windows.filter { $0.isVisible && ($0 === main || $0.sheetParent === main || $0.parent === main
                             || String(describing: type(of: $0)).contains("Popover")) }.map { CGWindowID($0.windowNumber) })
                         if arguments.contains("--preview-context-menu") {
                             ours.formUnion(content.windows.filter { $0.windowLayer >= Int(CGWindowLevelForKey(.popUpMenuWindow)) && $0.isOnScreen }.map(\.windowID))
@@ -444,6 +446,8 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         // A sidebar reorder saves a frame after it shows; save any still waiting before quitting.
         workspace?.flushPendingClassOrders()
+        // Open notes commit their edits (build 128); a conflict keeps its draft for next launch.
+        workspace?.notes.commitAll()
         // A recording in progress or awaiting its decision asks first; quit resumes after it.
         if workspace?.interceptQuitForPendingRecording() == true { return .terminateCancel }
         // Sparkle installs a prepared update once LCP exits. LCP finalizes its own
@@ -453,8 +457,9 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        // Any path that skipped `applicationShouldTerminate` still saves pending reorders.
+        // Any path that skipped `applicationShouldTerminate` still saves pending reorders and notes.
         workspace?.flushPendingClassOrders()
+        workspace?.notes.commitAll()
     }
 }
 
@@ -634,8 +639,10 @@ extension WorkspaceModel {
                     return SourceCitation(classID: material.classID, sourceKind: "material", sourceID: material.id, revisionID: revision.id,
                                           payloadSHA256: revision.text?.sha256 ?? revision.original.sha256, label: material.title)
                 }
+                let mathAnswer = "Start with the load factor $\\alpha = \\frac{n}{m}$. Under uniform hashing a failed lookup probes about\n\n$$E = \\frac{1}{1 - \\alpha}$$\n\nslots, so at $\\alpha = 0.75$ expect about **4 probes**. Rehash before $\\alpha$ passes that."
                 var first = thread(nil, "Plan for the hash table quiz", ago: 3_600,
-                                   "What should I review before the fictional hash table quiz?", "Start with load factors and collision handling.")
+                                   "What should I review before the fictional hash table quiz?",
+                                   arguments.contains("--preview-math") ? mathAnswer : "Start with load factors and collision handling.")
                 if !cited.isEmpty {
                     let scope = Array(Set(cited.map(\.classID)))
                     first.messages[0].contextClassIDs = scope
@@ -676,6 +683,23 @@ extension WorkspaceModel {
             previewShowsRecordPopover = true
         case "materials":
             if let course = classes.first { showClassSection(.materials, for: course.id) }
+        case "notes":
+            // `--preview-note-state list|slash|equation|mention|history`, `--preview-note-pdf out.pdf`.
+            guard let course = classes.first, let note = seedSyntheticMathNote(for: course) else { break }
+            showClassSection(.notes, for: course.id)
+            notes.open(note)
+            let stateIndex = arguments.firstIndex(of: "--preview-note-state")
+            let noteState = stateIndex.flatMap { arguments.indices.contains($0 + 1) ? arguments[$0 + 1] : nil } ?? "list"
+            if noteState == "history" { previewShowsNoteHistory = true }
+            if let pdfIndex = arguments.firstIndex(of: "--preview-note-pdf"), arguments.indices.contains(pdfIndex + 1),
+               let document = notes.current[course.id] {
+                let url = URL(fileURLWithPath: arguments[pdfIndex + 1])
+                try? NotePDF.data(for: document, in: self).write(to: url, options: .atomic)
+                FileHandle.standardOutput.write(Data("LCP synthetic note PDF: \(url.path)\n".utf8))
+            }
+            if ["slash", "equation", "mention"].contains(noteState) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { Self.driveSyntheticNoteEditor(noteState) }
+            }
         case "palette":
             showHome()
             presentedEditor = .classPalettePreview
@@ -701,6 +725,87 @@ extension WorkspaceModel {
         default:
             break
         }
+    }
+
+    /// Synthetic previews only: a fictional review note with math, to-dos, a callout, a toggle, a
+    /// table, code and a mention, saved twice (so History has two revisions), and two short notes.
+    func seedSyntheticMathNote(for course: ClassEnrollment) -> ActivityEntry? {
+        guard allowsSyntheticDiagnostics else { return nil }
+        if let existing = state.activities.first(where: { $0.classID == course.id && $0.title == "Fictional Exam Review" }) { return existing }
+        let mention = NoteSourceCatalog.items(in: self, classID: course.id, query: "").first.map { NoteCitations.link(for: $0.citation, label: $0.title) } ?? "the handout"
+        let body = """
+        Quadratic roots: $x = \\frac{-b \\pm \\sqrt{b^2-4ac}}{2a}$ when $a \\neq 0$. See \(mention).
+
+        $$\\int_0^1 x^2\\,dx = \\frac{1}{3}$$
+
+        $$A = \\begin{pmatrix} 1 & 2 \\\\ 3 & 4 \\end{pmatrix}$$
+
+        $$
+        \\begin{aligned} (x+1)^2 &= x^2 + 2x + 1 \\\\ &= x(x+2) + 1 \\end{aligned}
+        $$
+
+        ## To-do
+        - [x] Re-read the fictional handout
+        - [ ] Practise two load-factor problems
+
+        > [!TIP] Exam hint
+        > Check units before simplifying.
+
+        > [!TOGGLE]- Worked example
+        > With $n = 6$ keys in $m = 8$ buckets, $\\alpha = 0.75$.
+
+        | Structure | Lookup |
+        | --- | --- |
+        | Hash table | $O(1)$ expected |
+        | Balanced tree | $O(\\log n)$ |
+
+        ```python
+        def load_factor(n, m):
+            return n / m
+        ```
+        """
+        let now = Date()
+        mutate { state in
+            state.activities.append(ActivityEntry(classID: course.id, kind: "study_log", title: "Fictional collision notes",
+                                                  body: "Compared chaining and open addressing.", eventAt: now.addingTimeInterval(-86_400 * 3),
+                                                  recordedAt: now.addingTimeInterval(-86_400 * 3)))
+            state.activities.append(ActivityEntry(classID: course.id, kind: "question", title: "Why 0.75?",
+                                                  body: "Ask in section why the fictional handout rehashes at 0.75.",
+                                                  eventAt: now.addingTimeInterval(-86_400), recordedAt: now.addingTimeInterval(-86_400)))
+            state.activities.append(ActivityEntry(classID: course.id, title: "Fictional Exam Review",
+                                                  body: "Quadratic roots and a first integral.", eventAt: now.addingTimeInterval(-3_600),
+                                                  recordedAt: now.addingTimeInterval(-3_600)))
+        }
+        guard let first = state.activities.first(where: { $0.title == "Fictional Exam Review" }) else { return nil }
+        let document = NoteDocument(entry: first)
+        document.sessions = notes
+        document.body = body
+        guard case .saved(let id) = document.commit(in: self) else { return nil }
+        return state.activities.first { $0.id == id }
+    }
+
+    /// Synthetic previews only: types into the open note's editor to show a menu or an equation being edited.
+    static func driveSyntheticNoteEditor(_ noteState: String) {
+        func find(_ view: NSView) -> NoteTextView? {
+            if let text = view as? NoteTextView, text.isEditable { return text }
+            return view.subviews.lazy.compactMap(find).first
+        }
+        guard let window = NSApp.windows.first(where: { $0.isVisible && $0.frame.width >= 900 }), let content = window.contentView,
+              let editor = find(content) else { return }
+        window.makeKeyAndOrderFront(nil)
+        window.makeFirstResponder(editor)
+        let text = editor.string as NSString
+        switch noteState {
+        case "equation":
+            let integral = text.range(of: "\\int_0")
+            editor.setSelectedRange(NSRange(location: integral.location + 3, length: 0))
+        default:
+            let end = NSMaxRange(text.lineRange(for: NSRange(location: 0, length: 0))) - 1
+            editor.setSelectedRange(NSRange(location: end, length: 0))
+            editor.insertText("\n", replacementRange: editor.selectedRange())
+            editor.insertText(noteState == "slash" ? "/" : "@", replacementRange: editor.selectedRange())
+        }
+        editor.restyle(force: true)
     }
 
     /// Synthetic previews only: `count` short fictional handouts in one demo class.
@@ -815,7 +920,9 @@ extension WorkspaceModel {
             let undated = sources.first { $0.isCoursework && $0.dueDate == nil && $0.id != first.id }
             let soon = sources.first { $0.isCoursework && $0.dueDate != nil && !$0.isPastDue && $0.id != first.id }
             var steps: [[String: Any]] = [[
-                "source": "S1", "action": "Write a first answer to the prompt and one reply to a classmate.",
+                "source": "S1", "action": ProcessInfo.processInfo.arguments.contains("--preview-math")
+                    ? "Derive $x = \\frac{-b \\pm \\sqrt{b^2-4ac}}{2a}$ for problem 2, then check the discriminant $b^2 - 4ac$ before posting."
+                    : "Write a first answer to the prompt and one reply to a classmate.",
                 "why": "It is the next deadline.", "doneWhen": "both posts are drafted and you have checked them against the prompt.",
                 "evidence": evidence(first), "minutes": 25]]
             if let past, let id = ref(past) {

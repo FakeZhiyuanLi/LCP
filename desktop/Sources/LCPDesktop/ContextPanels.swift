@@ -392,67 +392,6 @@ struct WebLinkEditor: View {
     }
 }
 
-struct ActivityHistoryView: View {
-    @ObservedObject var model: WorkspaceModel
-    let classID: UUID
-    @State private var editing: ActivityEntry?
-    @State private var showHistory: UUID?
-    var entries: [ActivityEntry] { model.state.activities.filter { $0.classID == classID }.sorted { $0.eventAt == $1.eventAt ? $0.id.uuidString < $1.id.uuidString : $0.eventAt > $1.eventAt } }
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack { Text(entries.count == 1 ? "1 note" : "\(entries.count) notes").font(.callout).foregroundStyle(WorkspacePalette.muted); Spacer(); Button("New Note…", systemImage: "square.and.pencil") { model.presentedEditor = .newActivity } }
-            if entries.isEmpty { ContentUnavailableView("No Notes Yet", systemImage: "note.text", description: Text("Write down a lecture topic, study session, open question, or saved agent answer. Sources and authorship stay visible.")) }
-            else {
-                List(entries) { entry in
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack {
-                            Label(entry.kind.replacingOccurrences(of: "_", with: " ").capitalized, systemImage: entry.agentIdentity == nil ? "person.crop.circle" : "sparkles").font(.caption).foregroundStyle(entry.agentIdentity == nil ? WorkspacePalette.muted : WorkspacePalette.accent)
-                            if let agent = entry.agentIdentity { Text(agent).font(.caption).foregroundStyle(.secondary) }
-                            Spacer()
-                            Text(entry.eventAt.formatted(date: .abbreviated, time: .shortened)).font(.caption).foregroundStyle(.secondary)
-                            Button("Correct") { editing = entry }.accessibilityLabel("Correct note \(entry.title), revision \(entry.version)")
-                        }
-                        Text(entry.title).font(.headline)
-                        if entry.agentIdentity != nil || entry.kind == "agent_artifact" {
-                            AgentOutputView(source: entry.body)
-                        } else { Text(verbatim: entry.body).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }
-                        if !entry.citations.isEmpty {
-                            FlowCitationLinks(citations: entry.citations, open: { model.presentedCitation = $0 })
-                        }
-                        if entry.agentIdentity != nil || entry.kind == "agent_artifact" {
-                            InputContextManifestView(manifest: entry.inputContextManifest, open: { model.presentedCitation = $0 })
-                        }
-                        HStack {
-                            Text("Recorded \(entry.recordedAt.formatted(date: .abbreviated, time: .shortened)) · revision \(entry.version)").font(.caption2).foregroundStyle(.tertiary)
-                            Spacer()
-                            Button(showHistory == entry.id ? "Hide Corrections" : "Correction History") { showHistory = showHistory == entry.id ? nil : entry.id }.font(.caption)
-                                .accessibilityLabel("\(showHistory == entry.id ? "Hide" : "Show") correction history for \(entry.title)")
-                        }
-                        if showHistory == entry.id {
-                            ForEach(model.state.activityRevisions.filter { $0.activityID == entry.id }.sorted { $0.version > $1.version }) { revision in
-                                VStack(alignment: .leading, spacing: 5) {
-                                    Text("Revision \(revision.version) · \(revision.recordedAt.formatted())").font(.caption.bold())
-                                    Text(revision.title).font(.subheadline)
-                                    if revision.agentIdentity != nil || entry.kind == "agent_artifact" {
-                                        AgentOutputView(source: revision.body).font(.caption)
-                                    } else { Text(verbatim: revision.body).font(.caption).textSelection(.enabled) }
-                                    if !revision.citations.isEmpty {
-                                        Text("Sources cited in revision \(revision.version)").font(.caption.bold())
-                                        FlowCitationLinks(citations: revision.citations, open: { model.presentedCitation = $0 })
-                                    }
-                                    if revision.agentIdentity != nil || entry.agentIdentity != nil {
-                                        InputContextManifestView(manifest: revision.inputContextManifest, open: { model.presentedCitation = $0 })
-                                    }
-                                }.padding(10).frame(maxWidth: .infinity, alignment: .leading).background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
-                            }
-                        }
-                    }.workspaceListRow()
-                }.listStyle(.plain).scrollContentBackground(.hidden)
-            }
-        }.sheet(item: $editing) { ActivityEditor(model: model, existing: $0) }
-    }
-}
-
 /// The class Plan tab's coursework (formerly the Coursework tab). Each item appears once:
 /// what the planner focuses on first, then the rest of the class's coursework.
 struct ClassCourseworkPanel: View {
@@ -740,7 +679,7 @@ struct ClassSearchView: View {
     }
 }
 
-private struct InputContextManifestView: View {
+struct InputContextManifestView: View {
     let manifest: [SourceCitation]?
     let open: (SourceCitation) -> Void
     var body: some View {

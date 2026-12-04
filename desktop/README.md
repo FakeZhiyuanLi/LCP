@@ -574,3 +574,28 @@ For a release, run these manual checks in a test library on an Apple Silicon Mac
    lease-aware launch orders, stop/finalization, login relaunch and cold rollback
    using synthetic audio and isolated test destinations.
 6. Check keyboard navigation, focus, readable labels and VoiceOver in the native window.
+
+## Third-party software
+
+LCP Desktop bundles two open-source Swift packages, each pinned to an exact version in
+`Package.swift` and `LCPDesktop.xcodeproj`:
+
+- **Sparkle 2.10.1** (over-the-air updates), © Andy Matuschak, the Sparkle Project and contributors,
+  MIT licence: <https://github.com/sparkle-project/Sparkle/blob/2.10.1/LICENSE>.
+- **SwiftMath 1.7.3** (TeX math in notes, chat and plans; revision
+  `fa8244ed032f4a1ade4cb0571bf87d2f1a9fd2d7`), © 2023 Computer Inspirations, MIT licence:
+  <https://github.com/mgriebling/SwiftMath/blob/1.7.3/LICENSE>. It typesets offline with its bundled
+  Latin Modern Math font (GUST Font License); the package also ships other math fonts under the GUST
+  Font License and the SIL Open Font License, whose texts are inside its resource bundle.
+
+The MIT licence text: Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in the Software without
+restriction, including without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the
+Software is furnished to do so, subject to the following conditions: The above copyright notice and
+this permission notice shall be included in all copies or substantial portions of the Software. THE
+SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT
+LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.

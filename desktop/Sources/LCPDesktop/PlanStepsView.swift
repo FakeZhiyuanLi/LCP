@@ -435,14 +435,13 @@ struct PlanStepCard: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if let action = step.action {
-                    Text(verbatim: action)
+                    MathAwareText(text: action, size: 13)
                         .font(.body)
                         .foregroundStyle(WorkspacePalette.ink)
-                        .fixedSize(horizontal: false, vertical: true)
                 }
                 if let why = step.why {
                     Label {
-                        Text(verbatim: why).fixedSize(horizontal: false, vertical: true)
+                        MathAwareText(text: why, size: 12)
                     } icon: {
                         Image(systemName: "lightbulb").accessibilityLabel("Why")
                     }

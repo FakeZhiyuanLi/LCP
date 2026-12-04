@@ -90,12 +90,73 @@ enum AgentOutputBlock: Equatable, Sendable {
     }
 }
 
+/// Build 128: answers, plans and proposals with TeX math render through the note renderer, so
+/// math looks the same everywhere and copying gives the source. Only closed spans count, so a reply
+/// that is still streaming shows its source until the closing delimiter arrives.
+enum AgentOutputMath {
+    enum Segment: Equatable { case markdown(String), visual(String) }
+
+    private static let visual = try! NSRegularExpression(pattern: "(?ms)^```" + AgentVisual.fence + "[^\\n]*\\n.*?^```[ \\t]*$")
+
+    /// Nil when the text has no closed math span (the standard renderer is used, unchanged).
+    static func segments(_ source: String) -> [Segment]? {
+        guard source.utf8.count <= 262_144, !NoteMath.spans(in: source).isEmpty else { return nil }
+        let ns = source as NSString
+        var segments: [Segment] = []
+        var location = 0
+        for match in visual.matches(in: source, range: NSRange(location: 0, length: ns.length)) {
+            if match.range.location > location { segments.append(.markdown(ns.substring(with: NSRange(location: location, length: match.range.location - location)))) }
+            segments.append(.visual(ns.substring(with: match.range)))
+            location = NSMaxRange(match.range)
+        }
+        if location < ns.length { segments.append(.markdown(ns.substring(from: location))) }
+        return segments.filter { if case .markdown(let text) = $0 { return !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }; return true }
+    }
+}
+
+/// Plain step text that may hold math: the note renderer when it does, otherwise `Text`.
+struct MathAwareText: View {
+    let text: String
+    var size: CGFloat = 13
+
+    var body: some View {
+        if NoteMath.spans(in: text).isEmpty {
+            Text(verbatim: text).fixedSize(horizontal: false, vertical: true)
+        } else {
+            NoteMarkdownView(source: text, baseSize: size)
+        }
+    }
+}
+
 struct AgentOutputView: View {
     let source: String
     var onFirstLayout: (() -> Void)?
     @State private var blocks: [AgentOutputBlock] = []
 
     var body: some View {
+        if let segments = AgentOutputMath.segments(source) {
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(segments.indices, id: \.self) { index in
+                    switch segments[index] {
+                    case .markdown(let text):
+                        NoteMarkdownView(source: text.trimmingCharacters(in: .newlines), baseSize: 13)
+                    case .visual(let text):
+                        AgentOutputView(source: text)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background {
+                if let onFirstLayout {
+                    Color.clear.onGeometryChange(for: Bool.self) { $0.size.height > 0 } action: { ready in if ready { onFirstLayout() } }
+                }
+            }
+        } else {
+            standard
+        }
+    }
+
+    private var standard: some View {
         VStack(alignment: .leading, spacing: 8) {
             ForEach(blocks.indices, id: \.self) { index in
                 block(blocks[index])

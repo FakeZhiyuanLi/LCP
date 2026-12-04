@@ -87,7 +87,9 @@ struct WorkspaceView: View {
                 open()
             }
         }
-        .sheet(item: $model.presentedEditor) { editor in
+        // New Note is answered by the Notes page (build 128), not a sheet.
+        .sheet(item: Binding(get: { model.presentedEditor == .newActivity ? nil : model.presentedEditor },
+                             set: { model.presentedEditor = $0 })) { editor in
             switch editor {
             case .newTerm: TermEditor(model: model)
             case .editTerm: TermEditor(model: model, existing: model.state.terms.first { $0.id == model.editingTermID })
@@ -100,7 +102,7 @@ struct WorkspaceView: View {
             case .newAgentGrant: NewAgentGrantView(model: model)
             case .newBYOKProvider: NewBYOKProviderView(model: model)
             case .classPalettePreview: ClassPaletteSheet(model: model)
-            case .newActivity: ActivityEditor(model: model, existing: nil)
+            case .newActivity: EmptyView()
             case .newCoursework: CourseworkEditor(model: model, existing: nil)
             case .webLink(let classID, let revisionID):
                 WebLinkEditor(model: model, classID: classID, revisionID: revisionID)
@@ -768,7 +770,7 @@ struct ClassContextView: View {
                 case .section(.lectures):
                     LectureLibraryView(model: model, classID: enrollment.id, selectedRecordingID: $selectedRecording, showUnassigned: $showUnassigned)
                 case .section(.notes):
-                    ActivityHistoryView(model: model, classID: enrollment.id)
+                    NotesPage(model: model, classID: enrollment.id)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
