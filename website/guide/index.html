@@ -35,7 +35,7 @@
   <main id="content">
     <div class="doc guide wrap">
     <div class="guide-head">
-      <p class="doc-eyebrow">LCP Desktop <span aria-hidden="true">·</span> build 132</p>
+      <p class="doc-eyebrow">LCP Desktop <span aria-hidden="true">·</span> build 136</p>
       <h1 id="title">User guide</h1>
       <p class="doc-meta">Last updated 4 December 2026</p>
       <section class="summary" aria-labelledby="purpose-title">
@@ -105,7 +105,7 @@
           </div>
 
           <h3 id="first-launch">The first launch</h3>
-          <p>LCP opens on <span class="ui">Home</span>. Your class library lives on your Mac. Opening LCP never starts a recording or connects to a service on its own: nothing leaves your Mac until you set up a service and use it.</p>
+          <p>LCP opens on <span class="ui">Home</span>. Your class library lives on your Mac. Opening LCP never starts a recording. Nothing leaves your Mac until you set up a service: once you link a Canvas course, LCP refreshes it in the background on the schedule in Settings (every hour unless you change it), so opening LCP refreshes it only when that time has passed.</p>
 
           <h3 id="create-class">Create a class</h3>
           <ol class="steps" role="list">
@@ -119,7 +119,7 @@
           <h3 id="import-reading">Import a reading</h3>
           <ol class="steps" role="list">
             <li>Open the class in the sidebar and choose the <span class="ui">Materials</span> tab.</li>
-            <li>Choose <span class="ui">Add → Import Files…</span> (or <span class="ui">File → Import Material…</span>, <kbd>⌘I</kbd>).</li>
+            <li>Choose <span class="ui">Add → Import Files…</span> (or <span class="ui">File → Import Material…</span>, <kbd>⇧⌘I</kbd>; <kbd>⌘I</kbd> in build 121).</li>
             <li>Pick a PDF or text file with selectable text, such as the syllabus.</li>
           </ol>
           <p>LCP keeps a copy in your library, so the reading works offline and you can <a href="#search">search it</a>.</p>
@@ -149,7 +149,7 @@
           </div>
 
           <h3 id="test-builds">Turn on test builds</h3>
-          <p>The download and the stable update channel are build 121. New features go to test builds first (currently up to build 132).</p>
+          <p>The download and the stable update channel are build 121. New features go to test builds first (currently up to build 136).</p>
           <ol class="steps" role="list">
             <li>Open <span class="ui">Settings → General → Updates</span>.</li>
             <li>Turn on <span class="ui">Receive test builds</span>.</li>
@@ -180,7 +180,7 @@
             <li><span class="ui">Materials</span>: readings, slides, web links and imported sources.</li>
             <li><span class="ui">Lectures</span>: recordings and transcripts, and the <span class="ui">Record</span> button.</li>
             <li><span class="ui">Notes</span>: your notes, bookmarks and saved plans.</li>
-            <li><span class="ui">Search class</span> (<kbd>⌘F</kbd>): search this class’s materials, lectures and notes.</li>
+            <li><span class="ui">Search class</span> (<kbd>⇧⌘F</kbd>; <kbd>⌘F</kbd> in build 121): search this class’s materials, lectures and notes.</li>
           </ul>
           <p>The Class actions menu has <span class="ui">Open Class Planner</span>, <span class="ui">Open Class Chat</span>, <span class="ui">New Note…</span>, <span class="ui">Import Material…</span>, <span class="ui">Export Class Context…</span>, <span class="ui">Edit Class…</span> and <span class="ui">Archive Class</span>. Archived classes keep all their materials and lectures.</p>
 
@@ -193,6 +193,9 @@
 
           <h3 id="appearance">Light and dark appearance <span class="badge-test">Test builds</span></h3>
           <p>In <span class="ui">Settings → General → Appearance</span>, choose <span class="ui">Match System</span>, <span class="ui">Light</span> or <span class="ui">Dark</span>. It applies to every LCP window right away. LCP also follows the macOS <span class="ui">Increase Contrast</span> setting.</p>
+
+          <h3 id="undo">Undo a change <span class="badge-test">Test builds</span></h3>
+          <p>After you move a note or put it in the Trash, archive a class or term, sort a term A to Z, or reject an agent’s proposal, an <span class="ui">Undo</span> button appears for a few seconds.</p>
         </section>
 
         <!-- 4. Materials -->
@@ -216,7 +219,7 @@
 
           <h3 id="search">Search a class</h3>
           <ol class="steps" role="list">
-            <li>Open the class and press <kbd>⌘F</kbd>, or click the <span class="ui">Search class</span> field.</li>
+            <li>Open the class and press <kbd>⇧⌘F</kbd> (<kbd>⌘F</kbd> in build 121), or click the <span class="ui">Search class</span> field.</li>
             <li>Type a word or phrase and press Return. LCP searches the class’s materials, lectures and notes.</li>
             <li>Choose <span class="ui">Open Exact Source</span> on a result to read the passage.</li>
           </ol>
@@ -263,10 +266,10 @@
           </ul>
 
           <h3 id="transcribe">Transcribe a lecture</h3>
-          <p>Transcription uses your own ElevenLabs account. ElevenLabs may charge you for it. Audio goes to ElevenLabs only when you ask.</p>
+          <p>Transcription uploads the lecture’s audio to ElevenLabs on your own ElevenLabs account, which may charge you for it. Audio goes to ElevenLabs only when you ask. In test builds, LCP also asks once on each Mac before the first upload.</p>
           <ol class="steps" role="list">
             <li>Set up your key once: <span class="ui">Connections → ElevenLabs → Set Up…</span>, paste the key, and choose <span class="ui">Test and Save Key</span>. The test sends no audio.</li>
-            <li>In the class’s <span class="ui">Lectures</span> tab, select a recording and choose <span class="ui">Transcribe Locally</span>.</li>
+            <li>In the class’s <span class="ui">Lectures</span> tab, select a recording. Under <span class="ui">Transcription (ElevenLabs)</span>, choose <span class="ui">Transcribe with ElevenLabs…</span>, or <span class="ui">Transcribe Again…</span> if it already has a transcript. In build 121 the button is <span class="ui">Transcribe Locally</span>.</li>
             <li>To do every lecture without a transcript, choose <span class="ui">Transcribe Missing…</span> and then <span class="ui">Start</span>. LCP sends them one at a time.</li>
           </ol>
           <p>LCP leaves out long silence at the end of a recording. If a recording ran far past the class, the <span class="ui">Send…</span> menu lets you send only part of it. The original audio never changes. The transcript is saved in your library, split into sentence sections with their times.</p>
@@ -277,7 +280,7 @@
             <li>If LCP shows <span class="ui">Recover Saved Response</span>, choose it. The response is already on your Mac.</li>
             <li>Otherwise choose <span class="ui">Recover Existing Transcript…</span>. Enter the ElevenLabs transcription ID and choose <span class="ui">Retrieve Transcript</span>, or choose <span class="ui">Import JSON…</span> for a JSON export.</li>
           </ul>
-          <p><span class="ui">New Transcription…</span> uploads the audio again and may be charged again.</p>
+          <p><span class="ui">New Transcription…</span> and <span class="ui">Transcribe Again…</span> upload the audio again, and ElevenLabs may charge again.</p>
 
           <h3 id="cite-moment">Cite a moment in a lecture</h3>
           <p>In a transcript, open a section’s actions menu:</p>
@@ -296,11 +299,11 @@
 
           <h3 id="notes-basics">Write and save a note</h3>
           <ol class="steps" role="list">
-            <li>Open the class’s <span class="ui">Notes</span> tab and choose <span class="ui">New Note</span> (<kbd>⌘J</kbd>).</li>
+            <li>Open the class’s <span class="ui">Notes</span> tab and choose <span class="ui">New Note</span> (<kbd>⌘N</kbd>).</li>
             <li>Type a title. To give the page an icon, start the title with an emoji.</li>
             <li>Write below the title.</li>
           </ol>
-          <p>LCP keeps a safe draft as you type. It saves a new revision when you leave the note, after 30 seconds without typing, when you press <kbd>⌘S</kbd>, and when you quit. Use <span class="ui">Search notes</span> to find a note in the list.</p>
+          <p>LCP writes a draft to disk as you type, so unsaved typing is safe. It saves a new revision when you leave the note, when you press <kbd>⌘S</kbd> and when you quit, and at most every 5 minutes while you keep typing. A note can be up to 4 MB; LCP asks you to split a longer one, and nothing is lost. Use <span class="ui">Search notes</span> to find a note in the list, and <span class="ui">View → Show or Hide Notes List</span> (<kbd>⌃⌘N</kbd>) for more room to write.</p>
 
           <h3 id="blocks">Blocks and the / menu</h3>
           <p>Type <kbd>/</kbd> to open the <span class="ui">Blocks</span> menu, then keep typing to filter it. It includes text, headings 1–4, lists, <span class="ui">To-do</span>, <span class="ui">Toggle</span>, toggle headings, <span class="ui">Quote</span>, <span class="ui">Callout</span>, <span class="ui">Code</span>, <span class="ui">Divider</span>, <span class="ui">Table</span>, <span class="ui">Table of contents</span>, math, <span class="ui">Cite a source</span>, <span class="ui">Emoji</span>, <span class="ui">Date</span>, media and <span class="ui">Lecture notes</span>.</p>
@@ -313,7 +316,8 @@
             <li><code>#</code> to <code>####</code> and a space for headings; <code>-</code> for a bulleted list; <code>1.</code> for a numbered list; <code>[]</code> and a space for a to-do;</li>
             <li><code>&gt;</code> for a quote; <code>```</code> for code; <code>---</code> for a divider; <code>==text==</code> for a highlight.</li>
           </ul>
-          <p>Select text to show the formatting toolbar, or use <kbd>⌘B</kbd> bold, <kbd>⌘I</kbd> italic, <kbd>⌘U</kbd> underline, <kbd>⌘E</kbd> inline code and <kbd>⌘K</kbd> link. <kbd>Tab</kbd> and <kbd>⇧Tab</kbd> indent and outdent list items. <kbd>⌘F</kbd> finds text in the note and <kbd>⌥⌘F</kbd> finds and replaces.</p>
+          <p>Select text to show the formatting toolbar, or use <kbd>⌘B</kbd> bold, <kbd>⌘I</kbd> italic, <kbd>⌘U</kbd> underline, <kbd>⌘E</kbd> inline code and <kbd>⌘K</kbd> link. <kbd>Tab</kbd> and <kbd>⇧Tab</kbd> indent and outdent list items. <kbd>⌘F</kbd> finds text in the note and <kbd>⌥⌘F</kbd> finds and replaces. Bold and italic apply to each selected line on its own, and you can combine them. The <span class="ui">Note</span> menu lists every editor shortcut.</p>
+          <p>Text you paste from Google Docs, Notion or a web page keeps its formatting, and <kbd>⌥⇧⌘V</kbd> (<span class="ui">Paste and Match Style</span>) pastes plain text. Text you copy from a note pastes cleanly into other apps.</p>
 
           <h3 id="math">Math</h3>
           <ul>
@@ -342,7 +346,7 @@
             <li><strong>Edit a selection.</strong> Select text and open <span class="ui">Ask AI</span> in the toolbar: <span class="ui">Explain</span>, <span class="ui">Summarize</span>, <span class="ui">Improve writing</span>, <span class="ui">Proofread</span>, <span class="ui">Make shorter</span>, <span class="ui">Translate…</span>, <span class="ui">Convert to LaTeX</span>, <span class="ui">Make flashcards</span> or <span class="ui">Quiz me</span>.</li>
             <li><strong>Lecture notes.</strong> Type <span class="ui">/ Lecture notes</span> and pick a transcribed lecture. The notes link each timestamp to that moment in the transcript.</li>
           </ul>
-          <p>Before you send, LCP shows exactly what it will send. The answer appears in a separate block marked “Not in your note yet”. Choose <span class="ui">Insert below</span>, <span class="ui">Replace selection</span>, <span class="ui">Try again</span> or <span class="ui">Discard</span>. <kbd>Esc</kbd> stops an answer. Your note doesn’t change until you insert it, and the note’s history marks revisions with AI-written text.</p>
+          <p>Before you send, LCP shows exactly what it will send. The answer appears in a separate block marked “Not in your note yet”. Choose <span class="ui">Insert below</span>, <span class="ui">Replace selection</span>, <span class="ui">Copy</span>, <span class="ui">Try again</span> or <span class="ui">Discard</span>. If the selected text changed after you asked, <span class="ui">Replace selection</span> is unavailable and LCP says why; <span class="ui">Insert below</span> and <span class="ui">Copy</span> still work. <kbd>Esc</kbd> stops an answer. Your note doesn’t change until you insert it, and the note’s history marks revisions with AI-written text.</p>
           <table class="guide-table">
             <caption>What AI in notes sends to your provider</caption>
             <thead><tr><th scope="col">Action</th><th scope="col">What is sent</th></tr></thead>
@@ -356,10 +360,10 @@
 
           <h3 id="notes-history">History, Trash and PDF export</h3>
           <ul>
-            <li><span class="ui">History</span> (the clock button) lists saved revisions. Each one opens read-only.</li>
+            <li><span class="ui">History</span> (the clock button) lists saved revisions. Each one opens read-only, and <span class="ui">Restore This Version</span> saves it as a new revision. Every other revision stays in History.</li>
             <li>The <span class="ui">Page</span> menu shows word counts and has <span class="ui">History…</span>, <span class="ui">Duplicate</span>, <span class="ui">Move to Another Class</span>, <span class="ui">Export as PDF…</span> and <span class="ui">Move to Trash</span>. A note with citations can’t move to another class.</li>
             <li><span class="ui">Trash</span> at the bottom of the note list holds trashed notes. <span class="ui">Restore</span> puts one back. Notes in the Trash keep their history, so citations to them still work.</li>
-            <li><span class="ui">File → Export Note as PDF…</span> exports the open note, with math, tables and images.</li>
+            <li><span class="ui">File → Export Note as PDF…</span> exports the open note, with math, tables and images. If LCP can’t make the PDF, it says so and saves nothing.</li>
           </ul>
           <p>If a note changed elsewhere while you were editing (for example, you accepted an agent’s proposal), LCP overwrites nothing. Choose <span class="ui">Keep Mine as a New Note</span> or <span class="ui">Reload Theirs</span>.</p>
         </section>
@@ -436,7 +440,7 @@
             <li>Choose <span class="ui">Sign In with Google…</span> and finish in your browser. Do this for each service.</li>
             <li>Import from a class: <span class="ui">Materials → Add → University Services…</span>, search, and choose <span class="ui">Import Selected Material</span>.</li>
           </ol>
-          <p>Drive can also find or create a folder for each class under <span class="ui">School Lectures</span>. Turn on <span class="ui">Also create folders for new classes</span> when you sign in, or choose <span class="ui">Enable Folder Creation…</span> later.</p>
+          <p>Once Google Drive is connected, LCP can also find or create a folder for each class under <span class="ui">School Lectures</span>. Turn on <span class="ui">Also create folders for new classes</span> when you sign in, or choose <span class="ui">Enable Folder Creation…</span> later. Without Drive, LCP makes no class folders and shows nothing about them.</p>
 
           <h3 id="campus">Gradescope, Piazza, Zoom and the UCI Registrar</h3>
           <p>Choose <span class="ui">Open for Class…</span> under <span class="ui">Class resources</span> in Connections, or <span class="ui">University Services…</span> in a class.</p>
@@ -498,12 +502,13 @@
             <li>Save the recovery secret LCP shows you. It’s shown once.</li>
           </ol>
           <p>Your Mac encrypts everything before upload, so the server can’t read your backups. Backups run after changes and every 30 minutes. They include terms, classes, lecture details and transcripts, not audio, materials, notes, chats, coursework or connections. <span class="ui">Back Up Now</span> runs one at once, and <span class="ui">Restore into a New Library…</span> brings a library back.</p>
+          <p><span class="badge-test">Test builds</span>If this library is empty but its backups aren’t, LCP doesn’t back it up, in case your library went missing. Restore it instead. If you meant to empty it, choose <span class="ui">Back Up Empty Library…</span> and confirm. Earlier backups stay on the server.</p>
           <div class="callout callout-note">
             <p>If you lose both your password and your recovery secret, nobody can recover your backups.</p>
           </div>
 
           <h3 id="remote-agents">Share classes with a remote agent</h3>
-          <p>With LCP Sync, an agent that runs elsewhere, such as Claude Code, can read the classes you choose.</p>
+          <p>With LCP Sync, an agent that runs elsewhere can read the classes you choose.</p>
           <ol class="steps" role="list">
             <li>Open <span class="ui">Settings → Agents</span>, read <span class="ui">Before you share</span>, and choose <span class="ui">I Understand</span>.</li>
             <li>Under <span class="ui">Share classes with an agent</span>, enter the agent’s name, choose classes, enter your LCP Sync password and choose <span class="ui">Create Grant</span>.</li>
@@ -521,7 +526,7 @@
           <p>Open Settings from the bottom of the sidebar.</p>
           <dl class="settings-list">
             <dt>General</dt>
-            <dd><span class="ui">Appearance</span> <span class="badge-test">Test builds</span>, <span class="ui">Library</span> (where it lives, <span class="ui">Show Library in Finder</span>), <span class="ui">Backup and Recovery</span>, and <span class="ui">Updates</span>.</dd>
+            <dd><span class="ui">Appearance</span> <span class="badge-test">Test builds</span>, <span class="ui">Library</span> (where it lives, <span class="ui">Show Library in Finder</span>, and <span class="ui">Library size</span> <span class="badge-test">Test builds</span>, which warns from 75% of the limit), <span class="ui">Backup and Recovery</span>, and <span class="ui">Updates</span>.</dd>
             <dt>Classes</dt>
             <dd><span class="ui">Terms</span>, <span class="ui">Canvas refresh</span> (interval, status, <span class="ui">Refresh Canvas Now</span>, <span class="ui">Review Next Item</span>), <span class="ui">Lecture feed</span> for the optional server, and <span class="ui">Transcript sections</span>.</dd>
             <dt>Accounts</dt>
@@ -555,16 +560,18 @@
           <table class="guide-table shortcuts">
             <thead><tr><th scope="col">Keys</th><th scope="col">What it does</th></tr></thead>
             <tbody>
+              <tr><th scope="row"><kbd>⌘N</kbd></th><td>New Note for the open class</td></tr>
               <tr><th scope="row"><kbd>⇧⌘N</kbd></th><td>New Class…</td></tr>
-              <tr><th scope="row"><kbd>⌘J</kbd></th><td>New Note… for the open class</td></tr>
-              <tr><th scope="row"><kbd>⌘I</kbd></th><td>Import Material… into the open class</td></tr>
-              <tr><th scope="row"><kbd>⌘F</kbd></th><td>Search the open class</td></tr>
+              <tr><th scope="row"><kbd>⇧⌘I</kbd></th><td>Import Material… into the open class</td></tr>
+              <tr><th scope="row"><kbd>⇧⌘F</kbd></th><td>Search the open class</td></tr>
+              <tr><th scope="row"><kbd>⌃⌘N</kbd></th><td><span class="badge-test">Test builds</span>Show or hide the notes list</td></tr>
               <tr><th scope="row"><kbd>Esc</kbd></th><td>Leave class search and return to the tab</td></tr>
               <tr><th scope="row"><kbd>⌥⌘↑</kbd> <kbd>⌥⌘↓</kbd></th><td><span class="badge-test">Test builds</span>Move the open class up or down</td></tr>
               <tr><th scope="row"><kbd>⌘Return</kbd></th><td>Send a chat message, or Generate Plan</td></tr>
               <tr><th scope="row"><kbd>Esc</kbd></th><td>Stop a chat reply or a plan</td></tr>
             </tbody>
           </table>
+          <p>Build 121, the download, uses older keys: <kbd>⌘J</kbd> for New Note, <kbd>⌘I</kbd> for Import Material… and <kbd>⌘F</kbd> to search the open class.</p>
 
           <h3 id="shortcuts-notes">In the note editor <span class="badge-test">Test builds</span></h3>
           <table class="guide-table shortcuts">
@@ -579,7 +586,8 @@
               <tr><th scope="row"><kbd>⌘J</kbd></th><td>Ask AI</td></tr>
               <tr><th scope="row"><kbd>⌘D</kbd></th><td>Duplicate the block</td></tr>
               <tr><th scope="row"><kbd>⇧⌘↑</kbd> <kbd>⇧⌘↓</kbd></th><td>Move the block up or down</td></tr>
-              <tr><th scope="row"><kbd>⌘F</kbd> <kbd>⌥⌘F</kbd></th><td>Find, find and replace</td></tr>
+              <tr><th scope="row"><kbd>⌘F</kbd> <kbd>⌥⌘F</kbd></th><td>Find in note, find and replace</td></tr>
+              <tr><th scope="row"><kbd>⌥⇧⌘V</kbd></th><td>Paste as plain text</td></tr>
               <tr><th scope="row"><kbd>⌘S</kbd></th><td>Save a revision now</td></tr>
               <tr><th scope="row"><kbd>Tab</kbd> <kbd>⇧Tab</kbd></th><td>Indent or outdent list items; next or previous table cell</td></tr>
               <tr><th scope="row"><kbd>⌃Tab</kbd></th><td>Leave the editor</td></tr>
@@ -623,6 +631,10 @@
 
           <h3 id="ts-library">LCP says the library is unavailable</h3>
           <p>Your existing files are kept. Choose <span class="ui">Recover Backup to a New Library…</span> to restore a verified backup.</p>
+          <p><span class="badge-test">Test builds</span>If the library’s database is missing or damaged, LCP shows a recovery page instead of the library: choose <span class="ui">Restore from Backup…</span>, <span class="ui">Locate…</span> if you moved the library, or <span class="ui">Quit LCP</span>. LCP never creates an empty library in its place. A library made by a newer LCP opens once you update.</p>
+
+          <h3 id="ts-synced-folder">LCP warns that the library is in a synced folder <span class="badge-test">Test builds</span></h3>
+          <p>LCP warns you once if your library is inside iCloud Drive, Dropbox, Google Drive or OneDrive. Syncing a library while LCP has it open can damage it. Keep it in a folder that isn’t synced, and use <a href="#backup-folder">Back Up Library</a> or <a href="#sync">LCP Sync</a> instead.</p>
 
           <p>Still stuck? Ask on <a href="https://github.com/FakeZhiyuanLi/LCP">GitHub</a>.</p>
         </section>

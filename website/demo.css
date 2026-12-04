@@ -640,6 +640,7 @@
   .lec { flex-wrap: wrap; row-gap: 8px; }
   .lec p { flex-basis: calc(100% - 42px); }
   .lec .btn, .lec .tag { margin-left: 42px; }
+  .lec .btn { padding: 5px 10px; }
   .cues li:nth-child(4) { display: none; }
   .sheet { padding: 12px 14px; }
   .sheet-actions { gap: 6px; }
@@ -654,6 +655,7 @@
 @media (max-width: 22.5rem) {
   .win-body { height: 580px; }
   .head-more { display: none; }
+  .lec .btn, .lec .tag { margin-left: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {
