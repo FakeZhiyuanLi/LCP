@@ -1,0 +1,650 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>User guide — LCP Desktop</title>
+  <meta name="description" content="How to install LCP Desktop, set up classes, import readings, record and transcribe lectures, take notes, chat, plan, connect services and back up your library.">
+  <meta name="color-scheme" content="light">
+  <link rel="canonical" href="https://lcp.betanine.dev/guide/">
+  <link rel="icon" href="/assets/lcp-icon.png?v=5" type="image/png">
+  <link rel="icon" href="/assets/lcp-icon-dark.png?v=5" type="image/png" media="(prefers-color-scheme: dark)">
+  <link rel="apple-touch-icon" href="/assets/lcp-icon.png?v=5">
+  <link rel="stylesheet" href="/site.css?v=20261201-2">
+  <link rel="stylesheet" href="/guide.css?v=20261204-1">
+</head>
+<body>
+  <a class="skip-link" href="#content">Skip to content</a>
+
+  <header class="page-top">
+    <div class="wrap topbar-inner">
+      <a class="brand brand-dark" href="/"><img src="/assets/lcp-mark.png?v=5" alt="" width="28" height="28"><span>LCP</span></a>
+      <nav aria-label="Main">
+        <ul role="list">
+          <li class="hide-sm"><a href="/#how">How it works</a></li>
+          <li class="hide-sm"><a href="/guide/" aria-current="page">Guide</a></li>
+          <li><a href="/#faq">FAQ</a></li>
+          <li><a href="/privacy/">Privacy</a></li>
+          <li><a href="https://github.com/FakeZhiyuanLi/LCP">GitHub</a></li>
+        </ul>
+      </nav>
+      <a class="pill pill-blue" href="/download">Download</a>
+    </div>
+  </header>
+
+  <main id="content">
+    <div class="doc guide wrap">
+    <div class="guide-head">
+      <p class="doc-eyebrow">LCP Desktop <span aria-hidden="true">·</span> build 132</p>
+      <h1 id="title">User guide</h1>
+      <p class="doc-meta">Last updated 4 December 2026</p>
+      <section class="summary" aria-labelledby="purpose-title">
+        <h2 id="purpose-title">On this page</h2>
+        <p>Short, step-by-step answers to “How do I…?” for LCP Desktop: installing it, setting up your classes, importing readings, recording lectures, taking notes, and keeping your library safe.</p>
+        <p>The free download is the stable build (121). Parts marked <span class="badge-test">Test builds</span> arrived after that and are only in test builds for now. To try them, <a href="#test-builds">turn on test builds</a>.</p>
+      </section>
+    </div>
+
+    <div class="guide-layout">
+      <nav class="guide-toc toc-side" aria-labelledby="toc-side-title">
+        <h2 class="toc-title" id="toc-side-title">Contents</h2>
+        <ol>
+          <li><a href="#get-started">Get started</a></li>
+          <li><a href="#updates">Updates and test builds</a></li>
+          <li><a href="#around">Find your way around</a></li>
+          <li><a href="#materials">Materials and citations</a></li>
+          <li><a href="#lectures">Lectures</a></li>
+          <li><a href="#notes">Notes</a><span class="badge-test">Test builds</span></li>
+          <li><a href="#chat">Chat</a></li>
+          <li><a href="#planner">Planner</a></li>
+          <li><a href="#connections">Connections</a></li>
+          <li><a href="#backups">Backups, Sync and agent access</a></li>
+          <li><a href="#settings">Settings at a glance</a></li>
+          <li><a href="#privacy">Your data and privacy</a></li>
+          <li><a href="#shortcuts">Keyboard shortcuts</a></li>
+          <li><a href="#troubleshooting">Troubleshooting</a></li>
+        </ol>
+      </nav>
+
+      <div class="guide-body">
+        <nav aria-label="Guide contents">
+          <details class="guide-toc toc-mobile">
+            <summary>Contents</summary>
+            <ol>
+              <li><a href="#get-started">Get started</a></li>
+              <li><a href="#updates">Updates and test builds</a></li>
+              <li><a href="#around">Find your way around</a></li>
+              <li><a href="#materials">Materials and citations</a></li>
+              <li><a href="#lectures">Lectures</a></li>
+              <li><a href="#notes">Notes</a><span class="badge-test">Test builds</span></li>
+              <li><a href="#chat">Chat</a></li>
+              <li><a href="#planner">Planner</a></li>
+              <li><a href="#connections">Connections</a></li>
+              <li><a href="#backups">Backups, Sync and agent access</a></li>
+              <li><a href="#settings">Settings at a glance</a></li>
+              <li><a href="#privacy">Your data and privacy</a></li>
+              <li><a href="#shortcuts">Keyboard shortcuts</a></li>
+              <li><a href="#troubleshooting">Troubleshooting</a></li>
+            </ol>
+          </details>
+        </nav>
+
+        <!-- 1. Get started -->
+        <section id="get-started" class="doc-section" aria-labelledby="get-started-title">
+          <h2 id="get-started-title"><span class="num">1.</span>Get started</h2>
+
+          <h3 id="install">Install LCP Desktop</h3>
+          <p>LCP runs on Macs with Apple Silicon (M-series) and macOS 14 or later.</p>
+          <ol class="steps" role="list">
+            <li><a href="/download">Download LCP Desktop</a> and open the disk image.</li>
+            <li>Drag <span class="ui">LCP Desktop</span> into <span class="ui">Applications</span>.</li>
+            <li>Open <span class="ui">LCP Desktop</span> from Applications.</li>
+          </ol>
+          <div class="callout">
+            <p><strong>macOS may ask you to approve the first launch.</strong> LCP is signed but not notarized by Apple. If macOS won’t open it, go to <span class="ui">System Settings → Privacy &amp; Security</span> and choose <span class="ui">Open Anyway</span>. See <a href="https://support.apple.com/en-us/102445">Apple’s guide to opening apps you trust</a>. The <a href="https://github.com/FakeZhiyuanLi/LCP/releases">release page</a> lists the disk image’s SHA-256 checksum.</p>
+          </div>
+
+          <h3 id="first-launch">The first launch</h3>
+          <p>LCP opens on <span class="ui">Home</span>. Your class library lives on your Mac. Opening LCP never starts a recording or connects to a service on its own: nothing leaves your Mac until you set up a service and use it.</p>
+
+          <h3 id="create-class">Create a class</h3>
+          <ol class="steps" role="list">
+            <li>On <span class="ui">Home</span>, choose <span class="ui">New Class…</span>, or press <kbd>⇧⌘N</kbd>.</li>
+            <li>Enter a <span class="ui">Class name</span>. It’s the only required field.</li>
+            <li>Optionally, open <span class="ui">Optional details</span> to add a term, course code, section, instructor or meeting times.</li>
+            <li>Choose <span class="ui">Save</span>.</li>
+          </ol>
+          <p>You can change these later from the class’s <span class="ui">⋯</span> (Class actions) menu → <span class="ui">Edit Class…</span>. To add a term, choose <span class="ui">New Term…</span> on Home.</p>
+
+          <h3 id="import-reading">Import a reading</h3>
+          <ol class="steps" role="list">
+            <li>Open the class in the sidebar and choose the <span class="ui">Materials</span> tab.</li>
+            <li>Choose <span class="ui">Add → Import Files…</span> (or <span class="ui">File → Import Material…</span>, <kbd>⌘I</kbd>).</li>
+            <li>Pick a PDF or text file with selectable text, such as the syllabus.</li>
+          </ol>
+          <p>LCP keeps a copy in your library, so the reading works offline and you can <a href="#search">search it</a>.</p>
+
+          <h3 id="first-recording">Record a lecture</h3>
+          <ol class="steps" role="list">
+            <li>Choose <span class="ui">Record</span> in the window’s toolbar.</li>
+            <li>Pick the <span class="ui">Class</span> and choose <span class="ui">Record</span>. Allow microphone access if macOS asks.</li>
+            <li>When class ends, choose <span class="ui">Stop and Finalize</span>.</li>
+            <li>Check the details and choose <span class="ui">Save to …</span> (the button shows your class’s name).</li>
+          </ol>
+          <p>The recording appears in the class’s <span class="ui">Lectures</span> tab. See <a href="#lectures">Lectures</a> for destinations and transcripts.</p>
+        </section>
+
+        <!-- 2. Updates -->
+        <section id="updates" class="doc-section" aria-labelledby="updates-title">
+          <h2 id="updates-title"><span class="num">2.</span>Updates and test builds</h2>
+
+          <h3 id="check-updates">Update LCP</h3>
+          <ol class="steps" role="list">
+            <li>Choose <span class="ui">LCP Desktop → Check for Updates…</span>, or <span class="ui">Check Now</span> in <span class="ui">Settings → General → Updates</span>.</li>
+            <li>If there’s a new version, read the release notes and choose to install it. LCP replaces itself and reopens.</li>
+          </ol>
+          <p>Every update is checked against LCP’s signing key before it’s installed. To have LCP look about once a day, turn on <span class="ui">Check automatically</span> in the same place. LCP still asks before installing. <span class="ui">Installed</span> shows the version you have.</p>
+          <div class="callout callout-note">
+            <p><strong>Updates wait while a lecture is recording.</strong> LCP doesn’t download, install or relaunch for an update until the recording finishes. If a downloaded update is waiting when you quit during a recording, LCP stays open until the recording finishes.</p>
+          </div>
+
+          <h3 id="test-builds">Turn on test builds</h3>
+          <p>The download and the stable update channel are build 121. New features go to test builds first (currently up to build 132).</p>
+          <ol class="steps" role="list">
+            <li>Open <span class="ui">Settings → General → Updates</span>.</li>
+            <li>Turn on <span class="ui">Receive test builds</span>.</li>
+            <li>Choose <span class="ui">Check Now</span> and install the newest build.</li>
+          </ol>
+          <p>To go back, turn <span class="ui">Receive test builds</span> off. LCP never installs an older build, so you stay on your current test build until the next stable build is released.</p>
+        </section>
+
+        <!-- 3. Find your way around -->
+        <section id="around" class="doc-section" aria-labelledby="around-title">
+          <h2 id="around-title"><span class="num">3.</span>Find your way around</h2>
+
+          <h3 id="home">Home</h3>
+          <p><span class="ui">Home</span> shows your classes grouped by term, and your <span class="ui">Recent materials</span>. Click a class to open it, or right-click it for the class menu. <span class="ui">Show Archived</span> brings back archived classes and terms.</p>
+
+          <h3 id="sidebar">The sidebar</h3>
+          <ul>
+            <li><span class="ui">Home</span>, <span class="ui">Chat</span>, <span class="ui">Planner</span> and <span class="ui">Connections</span> are at the top. The <span class="ui">View</span> menu opens the same pages.</li>
+            <li>Your classes are listed by term. The <span class="ui">+</span> beside a term adds a class to it, and right-clicking a term heading offers <span class="ui">New Class…</span> and <span class="ui">Edit Term…</span>.</li>
+            <li><span class="ui">Settings</span> is at the bottom, above the version number.</li>
+          </ul>
+
+          <h3 id="class-page">A class page</h3>
+          <p>The header shows the class’s name, details and counts, and the <span class="ui">⋯</span> (Class actions) menu. Below it are five tabs and a search field:</p>
+          <ul>
+            <li><span class="ui">Plan</span>: the class’s coursework and its study planner.</li>
+            <li><span class="ui">Chat</span>: a conversation about this class only.</li>
+            <li><span class="ui">Materials</span>: readings, slides, web links and imported sources.</li>
+            <li><span class="ui">Lectures</span>: recordings and transcripts, and the <span class="ui">Record</span> button.</li>
+            <li><span class="ui">Notes</span>: your notes, bookmarks and saved plans.</li>
+            <li><span class="ui">Search class</span> (<kbd>⌘F</kbd>): search this class’s materials, lectures and notes.</li>
+          </ul>
+          <p>The Class actions menu has <span class="ui">Open Class Planner</span>, <span class="ui">Open Class Chat</span>, <span class="ui">New Note…</span>, <span class="ui">Import Material…</span>, <span class="ui">Export Class Context…</span>, <span class="ui">Edit Class…</span> and <span class="ui">Archive Class</span>. Archived classes keep all their materials and lectures.</p>
+
+          <h3 id="organize">Organize your classes <span class="badge-test">Test builds</span></h3>
+          <ul>
+            <li><strong>Colours.</strong> Each class has its own colour across Home, the sidebar, the Planner and Chat. Pick one in <span class="ui">Edit Class…</span>, or right-click the class and choose <span class="ui">Colour</span>. <span class="ui">Automatic</span> picks one for you.</li>
+            <li><strong>Order.</strong> Drag a class within its term in the sidebar. Or right-click it and choose <span class="ui">Move Up</span> or <span class="ui">Move Down</span> (<kbd>⌥⌘↑</kbd> and <kbd>⌥⌘↓</kbd>, also <span class="ui">View → Move Class Up</span> and <span class="ui">Move Class Down</span>). <span class="ui">Sort Term A to Z</span> puts a term back in alphabetical order.</li>
+            <li><strong>Fold a term.</strong> Click a term heading to hide its classes, and again to show them. A folded heading shows how many classes it holds.</li>
+          </ul>
+
+          <h3 id="appearance">Light and dark appearance <span class="badge-test">Test builds</span></h3>
+          <p>In <span class="ui">Settings → General → Appearance</span>, choose <span class="ui">Match System</span>, <span class="ui">Light</span> or <span class="ui">Dark</span>. It applies to every LCP window right away. LCP also follows the macOS <span class="ui">Increase Contrast</span> setting.</p>
+        </section>
+
+        <!-- 4. Materials -->
+        <section id="materials" class="doc-section" aria-labelledby="materials-title">
+          <h2 id="materials-title"><span class="num">4.</span>Materials and citations</h2>
+
+          <h3 id="add-materials">Add materials</h3>
+          <p>In a class’s <span class="ui">Materials</span> tab, choose <span class="ui">Add</span>:</p>
+          <ul>
+            <li><span class="ui">Import Files…</span> for files on your Mac.</li>
+            <li><span class="ui">Add Web Link…</span> to save a website with a title.</li>
+            <li><span class="ui">University Services…</span> to import from Canvas, Google Drive, Gmail, Google Calendar, Gradescope, Piazza, Zoom or the UCI Registrar. See <a href="#connections">Connections</a>.</li>
+          </ul>
+
+          <h3 id="revisions">Revisions</h3>
+          <p>LCP never overwrites a material. When a reading changes, open the material’s actions menu and choose <span class="ui">Add Revised File…</span>, or import it again from its service. Each version becomes a new revision.</p>
+          <ul>
+            <li><span class="ui">Show Revision History</span> lists every revision. <span class="ui">Read Exact Revision</span> opens one of them.</li>
+            <li><span class="ui">Open Original</span> opens the current file in its usual app.</li>
+          </ul>
+
+          <h3 id="search">Search a class</h3>
+          <ol class="steps" role="list">
+            <li>Open the class and press <kbd>⌘F</kbd>, or click the <span class="ui">Search class</span> field.</li>
+            <li>Type a word or phrase and press Return. LCP searches the class’s materials, lectures and notes.</li>
+            <li>Choose <span class="ui">Open Exact Source</span> on a result to read the passage.</li>
+          </ol>
+          <p>Press <kbd>Esc</kbd> or choose <span class="ui">Done</span> to return to the tab you were on.</p>
+
+          <h3 id="reader">Open the exact source</h3>
+          <p>The source reader shows the cited passage from the exact revision it came from, even after a newer version arrives. From the reader you can:</p>
+          <ul>
+            <li>open the original file or the page in its service;</li>
+            <li>choose <span class="ui">Copy citation link</span> to copy a link to this passage;</li>
+            <li>choose <span class="ui">Keep for backup</span> from the more actions menu, so this exact version stays in your backups.</li>
+          </ul>
+
+          <h3 id="citation-links">Citation links</h3>
+          <p>A citation link starts with <code>lcp://</code>. When you click one on your Mac, for example in an agent’s answer, LCP opens that exact passage. It only works on a Mac with your library.</p>
+        </section>
+
+        <!-- 5. Lectures -->
+        <section id="lectures" class="doc-section" aria-labelledby="lectures-title">
+          <h2 id="lectures-title"><span class="num">5.</span>Lectures</h2>
+
+          <h3 id="record">Record a lecture</h3>
+          <ul>
+            <li>From any page: choose <span class="ui">Record</span> in the toolbar, pick the <span class="ui">Class</span> and choose <span class="ui">Record</span>.</li>
+            <li>From a class: open the <span class="ui">Lectures</span> tab and choose <span class="ui">Record</span>.</li>
+          </ul>
+          <p>Recording continues while you use the rest of LCP. The LCP icon in the menu bar turns into a record symbol. To stop, choose <span class="ui">Stop and Finalize</span>, or <span class="ui">Stop and Finalize Recording</span> in the menu bar menu.</p>
+
+          <h3 id="destinations">Microphone and destination</h3>
+          <p>Open the recording options with the options button beside <span class="ui">Record</span> on the <span class="ui">Lectures</span> tab, with <span class="ui">More Recording Options…</span> in the toolbar’s Record popover, or with <span class="ui">View → Recording Options…</span>.</p>
+          <ul>
+            <li><strong>Microphone.</strong> Pick a microphone and choose <span class="ui">Test microphone</span> to check the level before class.</li>
+            <li><strong>Destination.</strong> Every class can record <span class="ui">On this Mac</span>. Recordings stay on your Mac unless you choose a synced folder. Synced folders come from the optional self-hosted transcription server. Pick one, choose <span class="ui">Save Mapping</span>, or choose <span class="ui">Make Local Recording the Default</span> to go back.</li>
+          </ul>
+
+          <h3 id="save-recording">Save or discard a recording</h3>
+          <p>When you stop, LCP asks <span class="ui">Save this recording?</span> and shows the class, destination, start time and length. Nothing is sent until you choose.</p>
+          <ul>
+            <li><span class="ui">Save to …</span> saves it under that class’s <span class="ui">Lectures</span> tab.</li>
+            <li><span class="ui">Save to Another Class…</span> lets you pick a different class, then <span class="ui">Move and Save</span>.</li>
+            <li><span class="ui">Decide Later</span> keeps it waiting. Nothing is saved or discarded.</li>
+            <li><span class="ui">Discard Recording…</span> moves the file to the macOS Trash, where you can still restore it.</li>
+            <li><span class="ui">Transcribe with ElevenLabs after saving</span> sends the audio for transcription once it’s saved. It’s off until you turn it on.</li>
+          </ul>
+
+          <h3 id="transcribe">Transcribe a lecture</h3>
+          <p>Transcription uses your own ElevenLabs account. ElevenLabs may charge you for it. Audio goes to ElevenLabs only when you ask.</p>
+          <ol class="steps" role="list">
+            <li>Set up your key once: <span class="ui">Connections → ElevenLabs → Set Up…</span>, paste the key, and choose <span class="ui">Test and Save Key</span>. The test sends no audio.</li>
+            <li>In the class’s <span class="ui">Lectures</span> tab, select a recording and choose <span class="ui">Transcribe Locally</span>.</li>
+            <li>To do every lecture without a transcript, choose <span class="ui">Transcribe Missing…</span> and then <span class="ui">Start</span>. LCP sends them one at a time.</li>
+          </ol>
+          <p>LCP leaves out long silence at the end of a recording. If a recording ran far past the class, the <span class="ui">Send…</span> menu lets you send only part of it. The original audio never changes. The transcript is saved in your library, split into sentence sections with their times.</p>
+
+          <h3 id="recover-transcript">Recover a transcript</h3>
+          <p>If a transcription finished at ElevenLabs but didn’t reach LCP, you can get it back without uploading the audio again:</p>
+          <ul>
+            <li>If LCP shows <span class="ui">Recover Saved Response</span>, choose it. The response is already on your Mac.</li>
+            <li>Otherwise choose <span class="ui">Recover Existing Transcript…</span>. Enter the ElevenLabs transcription ID and choose <span class="ui">Retrieve Transcript</span>, or choose <span class="ui">Import JSON…</span> for a JSON export.</li>
+          </ul>
+          <p><span class="ui">New Transcription…</span> uploads the audio again and may be charged again.</p>
+
+          <h3 id="cite-moment">Cite a moment in a lecture</h3>
+          <p>In a transcript, open a section’s actions menu:</p>
+          <ul>
+            <li><span class="ui">Open Exact Citation</span> opens that moment in the source reader.</li>
+            <li><span class="ui">Copy Citation Link</span> copies a link to it.</li>
+            <li><span class="ui">Bookmark Cue</span> saves it as a bookmark in the class’s notes.</li>
+          </ul>
+          <p>Older transcripts saved as one long passage can be split into sections on your Mac: <span class="ui">Settings → Classes → Transcript sections → Refine Transcript Sections…</span>. Nothing is sent anywhere.</p>
+        </section>
+
+        <!-- 6. Notes -->
+        <section id="notes" class="doc-section" aria-labelledby="notes-title">
+          <h2 id="notes-title"><span class="num">6.</span>Notes <span class="badge-test">Test builds</span></h2>
+          <p>In test builds, each class’s <span class="ui">Notes</span> tab is a full-page editor with Notion-style blocks. Notes are stored as Markdown, so they stay searchable and readable by other tools. Build 121 has simpler notes.</p>
+
+          <h3 id="notes-basics">Write and save a note</h3>
+          <ol class="steps" role="list">
+            <li>Open the class’s <span class="ui">Notes</span> tab and choose <span class="ui">New Note</span> (<kbd>⌘J</kbd>).</li>
+            <li>Type a title. To give the page an icon, start the title with an emoji.</li>
+            <li>Write below the title.</li>
+          </ol>
+          <p>LCP keeps a safe draft as you type. It saves a new revision when you leave the note, after 30 seconds without typing, when you press <kbd>⌘S</kbd>, and when you quit. Use <span class="ui">Search notes</span> to find a note in the list.</p>
+
+          <h3 id="blocks">Blocks and the / menu</h3>
+          <p>Type <kbd>/</kbd> to open the <span class="ui">Blocks</span> menu, then keep typing to filter it. It includes text, headings 1–4, lists, <span class="ui">To-do</span>, <span class="ui">Toggle</span>, toggle headings, <span class="ui">Quote</span>, <span class="ui">Callout</span>, <span class="ui">Code</span>, <span class="ui">Divider</span>, <span class="ui">Table</span>, <span class="ui">Table of contents</span>, math, <span class="ui">Cite a source</span>, <span class="ui">Emoji</span>, <span class="ui">Date</span>, media and <span class="ui">Lecture notes</span>.</p>
+          <p>Hover over a block to see <span class="ui">+</span> and a handle. Drag the handle to move the block, or click it for the block menu: <span class="ui">Turn into</span>, <span class="ui">Colour</span>, <span class="ui">Duplicate</span>, <span class="ui">Delete</span>, <span class="ui">Copy as Markdown</span>, <span class="ui">Move to another note</span> and the AI items. <kbd>⇧⌘↑</kbd> and <kbd>⇧⌘↓</kbd> move the block at the cursor.</p>
+          <p>Click a table cell to edit it. <kbd>Tab</kbd> moves to the next cell, and the block menu adds or removes rows and columns.</p>
+
+          <h3 id="markdown">Markdown and formatting shortcuts</h3>
+          <p>You can type Markdown and LCP styles it as you go:</p>
+          <ul>
+            <li><code>#</code> to <code>####</code> and a space for headings; <code>-</code> for a bulleted list; <code>1.</code> for a numbered list; <code>[]</code> and a space for a to-do;</li>
+            <li><code>&gt;</code> for a quote; <code>```</code> for code; <code>---</code> for a divider; <code>==text==</code> for a highlight.</li>
+          </ul>
+          <p>Select text to show the formatting toolbar, or use <kbd>⌘B</kbd> bold, <kbd>⌘I</kbd> italic, <kbd>⌘U</kbd> underline, <kbd>⌘E</kbd> inline code and <kbd>⌘K</kbd> link. <kbd>Tab</kbd> and <kbd>⇧Tab</kbd> indent and outdent list items. <kbd>⌘F</kbd> finds text in the note and <kbd>⌥⌘F</kbd> finds and replaces.</p>
+
+          <h3 id="math">Math</h3>
+          <ul>
+            <li>Write LaTeX between <code>$…$</code> in a sentence, or <code>$$…$$</code> on its own line. Equations render as you type, offline.</li>
+            <li><kbd>⇧⌘E</kbd> starts an inline equation. Typing <code>$$</code> and Return starts a display equation.</li>
+            <li>Click an equation to edit it. Return is <span class="ui">Done</span>, <kbd>⇧Return</kbd> adds a line, <kbd>Esc</kbd> cancels.</li>
+            <li>Amounts like “$5 and $10” stay plain text.</li>
+          </ul>
+          <p>Math also renders in Chat answers and Planner steps.</p>
+
+          <h3 id="at-citations">Cite with @</h3>
+          <p>Type <kbd>@</kbd> to open <span class="ui">Cite a source</span>, then type to search this class’s materials, lecture transcripts and Canvas items. The citation is pinned to the exact revision, and the note’s sources are listed below the note. You can only cite sources from the same class.</p>
+
+          <h3 id="media">Images, files and lectures</h3>
+          <ul>
+            <li>Paste or drop images, files, audio or video into a note, up to 8 at a time, or use <span class="ui">/ Image</span>, <span class="ui">File</span> or <span class="ui">Audio or video</span>. LCP removes location data from photos.</li>
+            <li>Hover over an image to resize it, add a <span class="ui">Caption</span>, or open <span class="ui">⋯</span> for <span class="ui">Replace…</span>, <span class="ui">Download…</span>, <span class="ui">Show in Finder</span>, <span class="ui">Full Width</span> and more.</li>
+            <li><span class="ui">/ Lecture</span> embeds a recording from this class. Timestamps such as <code>[12:34]</code> then play the lecture from that point.</li>
+            <li>Paste a web link on its own line and choose <span class="ui">Create bookmark</span> to make a card. LCP fetches the page only when you choose it.</li>
+          </ul>
+
+          <h3 id="notes-ai">AI in notes</h3>
+          <p>AI in notes uses the model provider you <a href="#providers">add in Connections</a>.</p>
+          <ul>
+            <li><strong>Ask AI.</strong> In the editor, press <kbd>⌘J</kbd> (or choose <span class="ui">Ask AI…</span> in the block menu), type a request and choose <span class="ui">Send</span>.</li>
+            <li><strong>Edit a selection.</strong> Select text and open <span class="ui">Ask AI</span> in the toolbar: <span class="ui">Explain</span>, <span class="ui">Summarize</span>, <span class="ui">Improve writing</span>, <span class="ui">Proofread</span>, <span class="ui">Make shorter</span>, <span class="ui">Translate…</span>, <span class="ui">Convert to LaTeX</span>, <span class="ui">Make flashcards</span> or <span class="ui">Quiz me</span>.</li>
+            <li><strong>Lecture notes.</strong> Type <span class="ui">/ Lecture notes</span> and pick a transcribed lecture. The notes link each timestamp to that moment in the transcript.</li>
+          </ul>
+          <p>Before you send, LCP shows exactly what it will send. The answer appears in a separate block marked “Not in your note yet”. Choose <span class="ui">Insert below</span>, <span class="ui">Replace selection</span>, <span class="ui">Try again</span> or <span class="ui">Discard</span>. <kbd>Esc</kbd> stops an answer. Your note doesn’t change until you insert it, and the note’s history marks revisions with AI-written text.</p>
+          <table class="guide-table">
+            <caption>What AI in notes sends to your provider</caption>
+            <thead><tr><th scope="col">Action</th><th scope="col">What is sent</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">Ask AI, Explain</th><td>Your request, the selection if any, and the whole note</td></tr>
+              <tr><th scope="row">Other selection actions</th><td>The instruction, the selection and the note’s title</td></tr>
+              <tr><th scope="row">Lecture notes</th><td>The transcript in parts, with the class and lecture title. No note text and no audio.</td></tr>
+            </tbody>
+          </table>
+          <p>Images and files are sent only as short labels such as “[Image: caption]”, never as files. <span class="ui">Include class context</span> also sends the class context Chat uses. It’s off until you turn it on.</p>
+
+          <h3 id="notes-history">History, Trash and PDF export</h3>
+          <ul>
+            <li><span class="ui">History</span> (the clock button) lists saved revisions. Each one opens read-only.</li>
+            <li>The <span class="ui">Page</span> menu shows word counts and has <span class="ui">History…</span>, <span class="ui">Duplicate</span>, <span class="ui">Move to Another Class</span>, <span class="ui">Export as PDF…</span> and <span class="ui">Move to Trash</span>. A note with citations can’t move to another class.</li>
+            <li><span class="ui">Trash</span> at the bottom of the note list holds trashed notes. <span class="ui">Restore</span> puts one back. Notes in the Trash keep their history, so citations to them still work.</li>
+            <li><span class="ui">File → Export Note as PDF…</span> exports the open note, with math, tables and images.</li>
+          </ul>
+          <p>If a note changed elsewhere while you were editing (for example, you accepted an agent’s proposal), LCP overwrites nothing. Choose <span class="ui">Keep Mine as a New Note</span> or <span class="ui">Reload Theirs</span>.</p>
+        </section>
+
+        <!-- 7. Chat -->
+        <section id="chat" class="doc-section" aria-labelledby="chat-title">
+          <h2 id="chat-title"><span class="num">7.</span>Chat</h2>
+          <p>Chat answers questions from your own class library, using the model provider you <a href="#providers">add in Connections</a>. Without one, Chat shows <span class="ui">Add AI Service…</span> instead of sending anything.</p>
+
+          <h3 id="chat-scopes">Class chat and all-classes Chat</h3>
+          <ul>
+            <li>A class’s <span class="ui">Chat</span> tab uses only that class.</li>
+            <li><span class="ui">Chat</span> in the sidebar covers all your active classes, for questions such as “What’s due this week?”</li>
+          </ul>
+
+          <h3 id="chat-ask">Ask a question</h3>
+          <ol class="steps" role="list">
+            <li>Type your question and choose <span class="ui">Send</span> (<kbd>⌘Return</kbd>).</li>
+            <li>Read the answer. Each answer lists the sources it used. Choose one to open the exact passage.</li>
+          </ol>
+          <p><span class="ui">Context</span> shows the sources LCP will send with your next message. <span class="ui">Stop</span> (<kbd>Esc</kbd>) ends a reply. If a request fails, <span class="ui">Copy Error Details</span> copies a report without your keys or class text.</p>
+
+          <h3 id="chat-files">Attach files</h3>
+          <p>Choose the paperclip, or drag files onto the chat, up to 8 per message. When <span class="ui">Let the agent file these uploads in class materials</span> is on, the assistant may save a useful file to a class. Turn it off to review its suggestions first. A file’s menu also offers <span class="ui">Save to …</span> a class or <span class="ui">Save a Copy…</span>.</p>
+
+          <h3 id="saved-chats">Saved chats</h3>
+          <p>Chats are saved in your library and survive a relaunch. <span class="ui">Saved Chats</span> lists them (in the sidebar’s Chat, from every class), and <span class="ui">New Chat</span> starts a fresh one.</p>
+
+          <h3 id="chat-sends">What Chat sends</h3>
+          <p>Each message sends your question, recent messages from the conversation, and up to 24 KiB of context: the class’s details and coursework, and matching passages from its materials, notes and lecture transcripts. Attachments are sent as text excerpts, or as the original file for images and scans. Audio, keys and classes outside the chat are never sent. A message like “thanks” on its own is answered by LCP without contacting the provider.</p>
+        </section>
+
+        <!-- 8. Planner -->
+        <section id="planner" class="doc-section" aria-labelledby="planner-title">
+          <h2 id="planner-title"><span class="num">8.</span>Planner</h2>
+          <p>The Planner makes a short study plan from your deadlines, readings, notes and lecture transcripts, using your model provider.</p>
+
+          <h3 id="plan-class">Plan for one class</h3>
+          <ol class="steps" role="list">
+            <li>Open the class’s <span class="ui">Plan</span> tab.</li>
+            <li>Under <span class="ui">What do you want to accomplish?</span>, type a goal, or leave it blank to plan around your next deadlines.</li>
+            <li>Choose <span class="ui">Generate Plan</span> (<kbd>⌘Return</kbd>).</li>
+            <li>Check the steps. Each shows its source and a “Done when” check.</li>
+            <li>Choose <span class="ui">Save to Class Notes</span> to keep it.</li>
+          </ol>
+          <p>The <span class="ui">Plan</span> tab also lists the class’s coursework, with <span class="ui">Refresh Canvas</span>, <span class="ui">Add Coursework…</span> and <span class="ui">University Services…</span>.</p>
+
+          <h3 id="plan-all">Plan across classes</h3>
+          <p>Choose <span class="ui">Planner</span> in the sidebar. Pick the classes to include (<span class="ui">All</span> or <span class="ui">None</span>), check <span class="ui">Coming up</span>, and choose <span class="ui">Generate Plan</span>. Saving adds the plan to each class’s notes.</p>
+
+          <h3 id="planner-sends">What the Planner sends</h3>
+          <p>A snapshot of the selected classes: their details and coursework, and passages from their materials, notes and lecture transcripts. Audio, credentials and other classes are left out. Generating or saving a plan changes nothing in Canvas or your class records.</p>
+        </section>
+
+        <!-- 9. Connections -->
+        <section id="connections" class="doc-section" aria-labelledby="connections-title">
+          <h2 id="connections-title"><span class="num">9.</span>Connections</h2>
+          <p><span class="ui">Connections</span> in the sidebar holds university accounts, lecture transcription, class resources and agents. Each service has <span class="ui">Set Up…</span>, or <span class="ui">Manage…</span> once it’s connected, with <span class="ui">Check Connection</span> and <span class="ui">Disconnect</span>. Keys and sign-ins are kept in your Mac’s Keychain.</p>
+
+          <h3 id="canvas">UCI Canvas</h3>
+          <ol class="steps" role="list">
+            <li>In UCI Canvas, create a personal access token in <span class="ui">Account → Settings → Approved Integrations</span>, if your account allows it.</li>
+            <li>In LCP, choose <span class="ui">Connections → UCI Canvas → Set Up…</span>, paste the token and choose <span class="ui">Connect to Canvas</span>.</li>
+            <li>Open a class and choose <span class="ui">Materials → Add → University Services…</span>, then <span class="ui">UCI Canvas</span>.</li>
+            <li>Choose <span class="ui">Load my courses</span> and pick the matching course under <span class="ui">Canvas course to sync</span>.</li>
+          </ol>
+          <p>With <span class="ui">Automatically import new Canvas updates</span> on, the class is subscribed. Only subscribed classes get future Canvas updates. New or changed assignments and deadlines wait for your review before they reach your coursework: choose <span class="ui">Review next</span> on the class’s <span class="ui">Plan</span> tab, then <span class="ui">Add Coursework</span> or <span class="ui">Apply Reviewed Facts</span>. Set how often LCP checks in <span class="ui">Settings → Classes → Canvas refresh</span>.</p>
+
+          <h3 id="google">Google Drive, Gmail and Calendar</h3>
+          <p>Google services need an OAuth client that you create in your own Google Cloud project.</p>
+          <ol class="steps" role="list">
+            <li>In Google Cloud, enable the APIs you want and create a <strong>Desktop app</strong> OAuth client. Download its JSON file. See <a href="https://developers.google.com/identity/protocols/oauth2/native-app">Google’s guide</a>.</li>
+            <li>In LCP, open <span class="ui">Connections</span>, choose <span class="ui">Set Up…</span> beside the service, then <span class="ui">Choose Google Client JSON…</span>.</li>
+            <li>Choose <span class="ui">Sign In with Google…</span> and finish in your browser. Do this for each service.</li>
+            <li>Import from a class: <span class="ui">Materials → Add → University Services…</span>, search, and choose <span class="ui">Import Selected Material</span>.</li>
+          </ol>
+          <p>Drive can also find or create a folder for each class under <span class="ui">School Lectures</span>. Turn on <span class="ui">Also create folders for new classes</span> when you sign in, or choose <span class="ui">Enable Folder Creation…</span> later.</p>
+
+          <h3 id="campus">Gradescope, Piazza, Zoom and the UCI Registrar</h3>
+          <p>Choose <span class="ui">Open for Class…</span> under <span class="ui">Class resources</span> in Connections, or <span class="ui">University Services…</span> in a class.</p>
+          <ul>
+            <li><strong>Gradescope:</strong> save a course or assignment link, or choose <span class="ui">Import Graded PDF…</span> for a submission you downloaded.</li>
+            <li><strong>Piazza and Zoom:</strong> save the class or meeting link.</li>
+            <li><strong>UCI Registrar:</strong> choose the term, department and course number, then <span class="ui">Find Sections</span> and <span class="ui">Import Schedule</span>. No account needed.</li>
+          </ul>
+
+          <h3 id="elevenlabs">ElevenLabs</h3>
+          <p>Choose <span class="ui">Connections → ElevenLabs → Set Up…</span>. Use <span class="ui">Get an API Key</span> if you need one, and turn on Speech to Text for the key. Paste it and choose <span class="ui">Test and Save Key</span>. You’ll find the same controls in <span class="ui">Settings → Accounts → Transcription</span>. Then <a href="#transcribe">transcribe a lecture</a>.</p>
+
+          <h3 id="providers">Model providers (bring your own key)</h3>
+          <p>Chat, the Planner and AI in notes use a provider you add with your own key. It must support an OpenAI-compatible Responses API.</p>
+          <ol class="steps" role="list">
+            <li>Choose <span class="ui">Connections</span>, then <span class="ui">Add BYOK Provider…</span> under <span class="ui">Agents</span>.</li>
+            <li>Enter a <span class="ui">Connection name</span>, <span class="ui">Base URL</span>, <span class="ui">Model</span> and <span class="ui">API key</span>, or choose <span class="ui">Import from Codex config</span>.</li>
+            <li>Choose <span class="ui">Test &amp; Save</span>.</li>
+          </ol>
+          <p>The test sends one short request with no class context. The key is stored in the Mac Keychain and stays out of backups and exports. Your provider may charge for use.</p>
+
+          <h3 id="local-agents">Agents on your Mac</h3>
+          <p>An agent app on your Mac that supports MCP, such as the Codex CLI, can read classes you choose through LCP’s local helper.</p>
+          <ol class="steps" role="list">
+            <li>Choose <span class="ui">Connections → New Local Agent Grant…</span>.</li>
+            <li>Name the client, choose its allowed classes, and choose <span class="ui">Create Grant</span>.</li>
+            <li>On the grant, choose <span class="ui">MCP JSON</span>, then <span class="ui">Copy MCP JSON</span>, and paste it into the agent’s settings.</li>
+          </ol>
+          <p>The helper runs only on your Mac. Your agent’s provider receives whatever the agent reads. <span class="ui">Revoke…</span> blocks future requests. If you allow proposals, the agent’s suggested notes wait on the Connections page until you choose <span class="ui">Accept into Class Notes</span> or <span class="ui">Reject</span>.</p>
+
+          <h3 id="export-context">Export Class Context</h3>
+          <p>For a chat app that takes file attachments:</p>
+          <ol class="steps" role="list">
+            <li>Open the class’s Class actions menu and choose <span class="ui">Export Class Context…</span>.</li>
+            <li>Choose <span class="ui">All Class Context</span> or <span class="ui">Selected Materials Only</span>, and optionally <span class="ui">Limit source time range</span>.</li>
+            <li>Choose <span class="ui">Choose Export Folder…</span>.</li>
+            <li>Read the exported <code>context.md</code>, then attach it in your agent’s chat.</li>
+          </ol>
+          <p>The export leaves out audio, access grants, credentials and other classes.</p>
+        </section>
+
+        <!-- 10. Backups and Sync -->
+        <section id="backups" class="doc-section" aria-labelledby="backups-title">
+          <h2 id="backups-title"><span class="num">10.</span>Backups, Sync and agent access</h2>
+
+          <h3 id="backup-folder">Back up to a folder</h3>
+          <ol class="steps" role="list">
+            <li>Choose <span class="ui">File → Back Up Library…</span> (also in <span class="ui">Settings → General</span> and the menu bar menu).</li>
+            <li>Choose a new, empty folder, for example on an external drive.</li>
+            <li>To keep recordings too, select <span class="ui">Include linked lecture audio</span>.</li>
+          </ol>
+          <p>Backups keep your classes, notes, original materials and citations. They never include service credentials. To restore, choose <span class="ui">Restore Verified Backup…</span> in <span class="ui">Settings → General</span>. LCP checks the whole backup before it replaces anything.</p>
+
+          <h3 id="sync">LCP Sync</h3>
+          <p>LCP Sync makes encrypted backups to a server. The server at lcp.betanine.dev is invite-only: you need an invite code from its operator.</p>
+          <ol class="steps" role="list">
+            <li>Open <span class="ui">Settings → Accounts → LCP Sync</span> and enter the server address.</li>
+            <li>Choose <span class="ui">Sign Up</span>, enter your invite code, a username and a password of at least 12 characters, and choose <span class="ui">Create Account</span>.</li>
+            <li>Save the recovery secret LCP shows you. It’s shown once.</li>
+          </ol>
+          <p>Your Mac encrypts everything before upload, so the server can’t read your backups. Backups run after changes and every 30 minutes. They include terms, classes, lecture details and transcripts, not audio, materials, notes, chats, coursework or connections. <span class="ui">Back Up Now</span> runs one at once, and <span class="ui">Restore into a New Library…</span> brings a library back.</p>
+          <div class="callout callout-note">
+            <p>If you lose both your password and your recovery secret, nobody can recover your backups.</p>
+          </div>
+
+          <h3 id="remote-agents">Share classes with a remote agent</h3>
+          <p>With LCP Sync, an agent that runs elsewhere, such as Claude Code, can read the classes you choose.</p>
+          <ol class="steps" role="list">
+            <li>Open <span class="ui">Settings → Agents</span>, read <span class="ui">Before you share</span>, and choose <span class="ui">I Understand</span>.</li>
+            <li>Under <span class="ui">Share classes with an agent</span>, enter the agent’s name, choose classes, enter your LCP Sync password and choose <span class="ui">Create Grant</span>.</li>
+            <li>Copy the token LCP shows once, and add it to the agent as a remote MCP server.</li>
+          </ol>
+          <div class="callout">
+            <p><strong>A shared class is not end-to-end encrypted.</strong> It’s readable by the server’s operator, other services on the same server, and the agent’s provider. Agent access is invite-only on lcp.betanine.dev. Read the <a href="/privacy/">privacy notice</a> before you share.</p>
+          </div>
+          <p>Tokens expire after 180 days. <span class="ui">Rotate…</span> gives the agent a new token, and <span class="ui">Revoke…</span> ends access and deletes the shared copy from the server.</p>
+        </section>
+
+        <!-- 11. Settings -->
+        <section id="settings" class="doc-section" aria-labelledby="settings-title">
+          <h2 id="settings-title"><span class="num">11.</span>Settings at a glance</h2>
+          <p>Open Settings from the bottom of the sidebar.</p>
+          <dl class="settings-list">
+            <dt>General</dt>
+            <dd><span class="ui">Appearance</span> <span class="badge-test">Test builds</span>, <span class="ui">Library</span> (where it lives, <span class="ui">Show Library in Finder</span>), <span class="ui">Backup and Recovery</span>, and <span class="ui">Updates</span>.</dd>
+            <dt>Classes</dt>
+            <dd><span class="ui">Terms</span>, <span class="ui">Canvas refresh</span> (interval, status, <span class="ui">Refresh Canvas Now</span>, <span class="ui">Review Next Item</span>), <span class="ui">Lecture feed</span> for the optional server, and <span class="ui">Transcript sections</span>.</dd>
+            <dt>Accounts</dt>
+            <dd><span class="ui">LCP Sync</span> and <span class="ui">Transcription</span> (your ElevenLabs key). Canvas and Google accounts are on the Connections page.</dd>
+            <dt>Agents</dt>
+            <dd><span class="ui">Share with a remote agent</span> through LCP Sync. Local agents are on the Connections page.</dd>
+          </dl>
+        </section>
+
+        <!-- 12. Privacy -->
+        <section id="privacy" class="doc-section" aria-labelledby="privacy-title">
+          <h2 id="privacy-title"><span class="num">12.</span>Your data and privacy</h2>
+          <p>Your class library stays on your Mac. Data leaves it only when you use a service:</p>
+          <ul>
+            <li><strong>Canvas and Google:</strong> when you connect, import or refresh. Your Mac talks to them directly.</li>
+            <li><strong>ElevenLabs:</strong> lecture audio, only when you start a transcription or turned on <span class="ui">Transcribe with ElevenLabs after saving</span>.</li>
+            <li><strong>Your model provider:</strong> the text described above, only when you send a chat message, generate a plan or use AI in notes.</li>
+            <li><strong>Web bookmarks in notes:</strong> one request for the page, only when you choose <span class="ui">Create bookmark</span>.</li>
+            <li><strong>LCP Sync:</strong> encrypted backups once you sign in, and readable copies of classes you share with a remote agent.</li>
+            <li><strong>Agents:</strong> what a local agent reads through a grant, or a <code>context.md</code> you attach yourself.</li>
+            <li><strong>Update checks:</strong> a plain request to lcp.betanine.dev, which carries your IP address and LCP’s version.</li>
+          </ul>
+          <p>Keys and sign-ins stay in your Mac’s Keychain and are never in backups or exports. Details about the server are in the <a href="/privacy/">privacy notice</a>.</p>
+        </section>
+
+        <!-- 13. Shortcuts -->
+        <section id="shortcuts" class="doc-section" aria-labelledby="shortcuts-title">
+          <h2 id="shortcuts-title"><span class="num">13.</span>Keyboard shortcuts</h2>
+
+          <h3 id="shortcuts-app">Anywhere in LCP</h3>
+          <table class="guide-table shortcuts">
+            <thead><tr><th scope="col">Keys</th><th scope="col">What it does</th></tr></thead>
+            <tbody>
+              <tr><th scope="row"><kbd>⇧⌘N</kbd></th><td>New Class…</td></tr>
+              <tr><th scope="row"><kbd>⌘J</kbd></th><td>New Note… for the open class</td></tr>
+              <tr><th scope="row"><kbd>⌘I</kbd></th><td>Import Material… into the open class</td></tr>
+              <tr><th scope="row"><kbd>⌘F</kbd></th><td>Search the open class</td></tr>
+              <tr><th scope="row"><kbd>Esc</kbd></th><td>Leave class search and return to the tab</td></tr>
+              <tr><th scope="row"><kbd>⌥⌘↑</kbd> <kbd>⌥⌘↓</kbd></th><td><span class="badge-test">Test builds</span>Move the open class up or down</td></tr>
+              <tr><th scope="row"><kbd>⌘Return</kbd></th><td>Send a chat message, or Generate Plan</td></tr>
+              <tr><th scope="row"><kbd>Esc</kbd></th><td>Stop a chat reply or a plan</td></tr>
+            </tbody>
+          </table>
+
+          <h3 id="shortcuts-notes">In the note editor <span class="badge-test">Test builds</span></h3>
+          <table class="guide-table shortcuts">
+            <thead><tr><th scope="col">Keys</th><th scope="col">What it does</th></tr></thead>
+            <tbody>
+              <tr><th scope="row"><kbd>/</kbd></th><td>Blocks menu</td></tr>
+              <tr><th scope="row"><kbd>@</kbd></th><td>Cite a source</td></tr>
+              <tr><th scope="row"><kbd>⌘B</kbd> <kbd>⌘I</kbd> <kbd>⌘U</kbd></th><td>Bold, italic, underline</td></tr>
+              <tr><th scope="row"><kbd>⌘E</kbd></th><td>Inline code</td></tr>
+              <tr><th scope="row"><kbd>⌘K</kbd></th><td>Link</td></tr>
+              <tr><th scope="row"><kbd>⇧⌘E</kbd></th><td>New inline equation</td></tr>
+              <tr><th scope="row"><kbd>⌘J</kbd></th><td>Ask AI</td></tr>
+              <tr><th scope="row"><kbd>⌘D</kbd></th><td>Duplicate the block</td></tr>
+              <tr><th scope="row"><kbd>⇧⌘↑</kbd> <kbd>⇧⌘↓</kbd></th><td>Move the block up or down</td></tr>
+              <tr><th scope="row"><kbd>⌘F</kbd> <kbd>⌥⌘F</kbd></th><td>Find, find and replace</td></tr>
+              <tr><th scope="row"><kbd>⌘S</kbd></th><td>Save a revision now</td></tr>
+              <tr><th scope="row"><kbd>Tab</kbd> <kbd>⇧Tab</kbd></th><td>Indent or outdent list items; next or previous table cell</td></tr>
+              <tr><th scope="row"><kbd>⌃Tab</kbd></th><td>Leave the editor</td></tr>
+              <tr><th scope="row"><kbd>Esc</kbd></th><td>Close a menu, or stop an AI answer</td></tr>
+            </tbody>
+          </table>
+          <p>In the equation editor, Return is Done, <kbd>⇧Return</kbd> adds a line and <kbd>Esc</kbd> cancels.</p>
+        </section>
+
+        <!-- 14. Troubleshooting -->
+        <section id="troubleshooting" class="doc-section" aria-labelledby="troubleshooting-title">
+          <h2 id="troubleshooting-title"><span class="num">14.</span>Troubleshooting</h2>
+
+          <h3 id="ts-first-launch">macOS won’t open LCP the first time</h3>
+          <p>Open <span class="ui">System Settings → Privacy &amp; Security</span>, find the message about LCP Desktop and choose <span class="ui">Open Anyway</span>. See <a href="https://support.apple.com/en-us/102445">Apple’s guide</a>.</p>
+
+          <h3 id="ts-microphone">Recording doesn’t start</h3>
+          <p>If LCP says it’s waiting for microphone access, open <span class="ui">System Settings → Privacy &amp; Security → Microphone</span> and turn on LCP Desktop. If a recording sounds very quiet, move the Mac closer to the speaker or pick another microphone in the <a href="#destinations">recording options</a>.</p>
+
+          <h3 id="ts-update-waiting">An update says it’s waiting</h3>
+          <p>Updates wait until the recording finishes. Choose <span class="ui">Stop and Finalize</span>, save the recording, then check for updates again.</p>
+
+          <h3 id="ts-recording-waiting">A recording is waiting for a decision</h3>
+          <p>If LCP closed before you saved a recording, it asks again at the next launch. You can also choose <span class="ui">Review Recording…</span> on the class’s <span class="ui">Lectures</span> tab.</p>
+
+          <h3 id="ts-canvas">Canvas stops working</h3>
+          <ul>
+            <li><strong>“Your sign-in has expired or the access token is invalid.”</strong> Create a new token in Canvas, then choose <span class="ui">Connections → UCI Canvas → Manage…</span>, <span class="ui">Disconnect</span>, and set it up again.</li>
+            <li><strong>“The service denied access.”</strong> Your Canvas account may not allow personal tokens, or may not be able to see that item.</li>
+            <li><strong>A class gets no updates.</strong> Only subscribed classes do. Open the class’s <span class="ui">University Services…</span> → <span class="ui">UCI Canvas</span> and check that a course is selected with <span class="ui">Automatically import new Canvas updates</span> on.</li>
+          </ul>
+
+          <h3 id="ts-transcription">A transcription failed or didn’t save</h3>
+          <p>Don’t start a new transcription first. Select the recording and choose <span class="ui">Recover Saved Response</span> if it’s shown, or <span class="ui">Recover Existing Transcript…</span>. See <a href="#recover-transcript">Recover a transcript</a>.</p>
+
+          <h3 id="ts-chat">A chat reply fails</h3>
+          <p>Your message goes back to the message box, so you can choose <span class="ui">Send</span> to try again. <span class="ui">Copy Error Details</span> copies a report you can share. If the reply arrived but didn’t save, choose <span class="ui">Retry Save</span> or <span class="ui">Copy Reply</span>.</p>
+
+          <h3 id="ts-dock-icon">The Dock shows the old icon after an update</h3>
+          <p>macOS caches app icons. Quit LCP and open it again from Applications. If the old icon stays, it’s only the cached image: the update is installed, and <span class="ui">Settings → General → Updates → Installed</span> shows the version.</p>
+
+          <h3 id="ts-library">LCP says the library is unavailable</h3>
+          <p>Your existing files are kept. Choose <span class="ui">Recover Backup to a New Library…</span> to restore a verified backup.</p>
+
+          <p>Still stuck? Ask on <a href="https://github.com/FakeZhiyuanLi/LCP">GitHub</a>.</p>
+        </section>
+      </div>
+    </div>
+    </div>
+  </main>
+
+  <footer class="footer">
+    <div class="wrap footer-inner">
+      <a class="brand brand-dark" href="/"><img src="/assets/lcp-mark.png?v=5" alt="" width="24" height="24"><span>LCP</span></a>
+      <nav aria-label="Project">
+        <ul role="list">
+          <li><a href="https://github.com/FakeZhiyuanLi/LCP">GitHub</a></li>
+          <li><a href="https://github.com/FakeZhiyuanLi/LCP/releases">Releases</a></li>
+          <li><a href="/guide/" aria-current="page">User guide</a></li>
+          <li><a href="/privacy/">Privacy notice</a></li>
+          <li><a href="https://github.com/FakeZhiyuanLi/LCP/blob/main/LICENSE">MIT License</a></li>
+        </ul>
+      </nav>
+      <p class="footer-note">No cookies, analytics or third-party requests on this site.</p>
+    </div>
+  </footer>
+</body>
+</html>

@@ -1,0 +1,214 @@
+/* LCP website: the user guide (/guide/). Builds on site.css (header, footer,
+   .doc typography and .callout). The host's CSP allows only same-origin
+   styles: no inline style attributes or <style> elements. */
+
+.guide { padding-bottom: 2rem; }
+
+.guide-head { max-width: 46rem; }
+
+.guide-head .summary p { margin: 0 0 0.6rem; color: var(--ink-soft); }
+
+.guide-head .summary p:last-child { margin-bottom: 0; }
+
+/* Layout: one column, with the contents in a <details> at the top. From 64rem,
+   two columns with a sticky table of contents on the left. */
+
+.guide-layout { margin-top: 2rem; }
+
+.guide-body { min-width: 0; max-width: 46rem; overflow-wrap: break-word; }
+
+.toc-side { display: none; }
+
+.toc-mobile {
+  margin: 0 0 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  background: var(--tint);
+}
+
+.toc-mobile summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.85rem 1.1rem;
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+}
+
+.toc-mobile summary::-webkit-details-marker { display: none; }
+
+.toc-mobile summary::after {
+  content: "+";
+  content: "+" / "";
+  flex: none;
+  width: 1.6rem;
+  height: 1.6rem;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--ink-soft);
+  font-weight: 500;
+  font-size: 1.15rem;
+  line-height: 1;
+}
+
+.toc-mobile[open] summary::after { content: "−"; content: "−" / ""; }
+
+.toc-mobile ol { margin: 0; padding: 0 1.1rem 1rem 2.6rem; }
+
+.guide-toc ol { list-style: decimal; color: var(--muted); }
+
+.guide-toc li { margin-bottom: 0.4rem; }
+
+.guide-toc a { color: var(--ink-soft); text-decoration: none; }
+
+.guide-toc a:hover { color: var(--blue-ink); text-decoration: underline; }
+
+.toc-title {
+  font-size: 0.8125rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 0.75rem;
+}
+
+@media (min-width: 64rem) {
+  .guide-layout {
+    display: grid;
+    grid-template-columns: 15rem minmax(0, 1fr);
+    gap: 3.5rem;
+    align-items: start;
+  }
+
+  .toc-side {
+    display: block;
+    position: sticky;
+    top: 1.5rem;
+    max-height: calc(100vh - 3rem);
+    overflow-y: auto;
+    padding: 0.25rem 0.5rem 1rem 0;
+    font-size: 0.9375rem;
+  }
+
+  .toc-side ol { margin: 0; padding-left: 1.4rem; }
+
+  .toc-mobile { display: none; }
+}
+
+/* Sections and headings */
+
+.guide .doc-section { scroll-margin-top: 1rem; }
+
+.guide .doc-section h3 { scroll-margin-top: 1rem; }
+
+.guide .doc-section h4 { font-size: 1rem; font-weight: 600; margin: 1.25rem 0 0.4rem; }
+
+.guide .doc-section ol:not(.steps) { padding-left: 1.4rem; margin: 0 0 1em; }
+
+/* Menu paths, labels and keys */
+
+.ui { font-weight: 600; color: var(--ink); }
+
+kbd {
+  display: inline-block;
+  padding: 0.05em 0.4em;
+  border: 1px solid #c3cad8;
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--ink);
+  font: 600 0.82em/1.4 var(--mono);
+  white-space: nowrap;
+}
+
+/* Numbered steps. role="list" keeps the list semantics that list-style: none drops in Safari. */
+
+.steps { list-style: none; counter-reset: step; margin: 0 0 1.25em; padding: 0; }
+
+.steps > li { counter-increment: step; position: relative; padding-left: 2.4rem; margin-bottom: 0.75rem; }
+
+.steps > li::before {
+  content: counter(step);
+  position: absolute;
+  left: 0;
+  top: 0.1rem;
+  width: 1.6rem;
+  height: 1.6rem;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--blue-soft);
+  color: var(--blue-ink);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+/* Callouts: .callout (site.css) is the caution style; .callout-note is a neutral note. */
+
+.callout p + p { margin-top: 0.6rem; }
+
+.callout-note { background: #eef3ff; border-color: #c9d8fb; }
+
+/* "Test builds" badge */
+
+.badge-test {
+  display: inline-block;
+  margin-left: 0.5rem;
+  padding: 0.1rem 0.55rem;
+  border: 1px solid #efcf8e;
+  border-radius: 999px;
+  background: #fff1d6;
+  color: #6e4300;
+  font: 700 0.75rem/1.4 var(--sans);
+  letter-spacing: 0.02em;
+  vertical-align: 0.2em;
+  white-space: nowrap;
+}
+
+.guide-toc .badge-test { margin-left: 0.35rem; font-size: 0.6875rem; vertical-align: 0.1em; }
+
+p > .badge-test:first-child, li > .badge-test:first-child { margin-left: 0; margin-right: 0.4rem; vertical-align: 0.1em; }
+
+/* Tables: keyboard shortcuts and what is sent */
+
+.guide-table {
+  width: 100%;
+  margin: 0.5rem 0 1.5rem;
+  border-collapse: collapse;
+  font-size: 0.9375rem;
+}
+
+.guide-table caption { text-align: left; font-weight: 600; color: var(--ink); padding-bottom: 0.4rem; }
+
+.guide-table th,
+.guide-table td {
+  padding: 0.55rem 0.6rem;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+  color: var(--ink-soft);
+}
+
+.guide-table thead th { background: var(--tint); color: var(--ink); font-weight: 600; }
+
+.guide-table tbody th { color: var(--ink); font-weight: 500; }
+
+.shortcuts tbody th { white-space: nowrap; width: 1%; }
+
+/* Settings list */
+
+.settings-list { margin: 0 0 1.25em; }
+
+.settings-list dt { font-weight: 600; color: var(--ink); margin-top: 1rem; }
+
+.settings-list dd { margin: 0.25rem 0 0; color: var(--ink-soft); }
+
+@media (max-width: 30rem) {
+  .steps > li { padding-left: 2.1rem; }
+  .guide-table th, .guide-table td { padding: 0.5rem 0.4rem; }
+}
