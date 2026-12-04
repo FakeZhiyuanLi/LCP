@@ -7,16 +7,17 @@
   // For each step: [milliseconds into the step, data-phase]. null is the
   // finished state, which is also the CSS default.
   const PHASES = {
-    record: [[0, "idle"], [1400, null]],
+    record: [[0, "idle"], [1400, "recording"], [4600, null]],
     transcribe: [[0, "idle"], [900, "working"], [2800, null]],
     ask: [[0, "empty"], [500, "asked"], [1300, "thinking"], [2600, "typing"]],
     cite: [[0, "closed"], [1500, null]],
     share: [[0, "closed"], [600, null]],
   };
   const RECORD_START_MS = 1400;
+  const RECORD_STOP_MS = 4600;
   const TYPE_START_MS = 2600;
   const MS_PER_CHAR = 16;
-  const FINISHED_TIMER_SECONDS = 8;
+  const FINISHED_TIMER_SECONDS = 3;
   // Long gaps only happen after the demo was halted, which resets the clock.
   const MAX_FRAME_MS = 1000;
 
@@ -91,7 +92,7 @@
       setText(answer, answerText);
 
       const seconds = step === "record" && !finished
-        ? Math.max(0, Math.floor((elapsed - RECORD_START_MS) / 1000))
+        ? Math.max(0, Math.floor((Math.min(elapsed, RECORD_STOP_MS) - RECORD_START_MS) / 1000))
         : FINISHED_TIMER_SECONDS;
       setText(timer, formatTimer(seconds));
 

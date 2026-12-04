@@ -312,8 +312,8 @@ ul[role="list"] { list-style: none; margin: 0; padding: 0; }
   display: inline-block;
   padding: 0.1rem 0.55rem;
   border-radius: 999px;
-  background: #e6f2ec;
-  color: #1a5c4c;
+  background: #e8eefc;
+  color: #2448c2;
   font-size: 0.75rem;
   font-weight: 600;
   white-space: nowrap;
@@ -327,9 +327,9 @@ ul[role="list"] { list-style: none; margin: 0; padding: 0; }
   display: inline-block;
   padding: 0.15rem 0.6rem;
   border-radius: 999px;
-  border: 1px solid #cfe3da;
-  background: #f1f8f5;
-  color: #1a5c4c;
+  border: 1px solid #d5def8;
+  background: #f2f5fe;
+  color: #2448c2;
   font-size: 0.75rem;
   font-weight: 600;
 }
@@ -396,7 +396,7 @@ ul[role="list"] { list-style: none; margin: 0; padding: 0; }
 
 .stat b:first-child { margin-left: 0; }
 
-.where, .soon { display: inline-flex; align-items: center; gap: 0.45rem; font-weight: 600; color: #1a5c4c; }
+.where, .soon { display: inline-flex; align-items: center; gap: 0.45rem; font-weight: 600; color: #2448c2; }
 
 .soon { color: #8a5300; }
 
@@ -431,15 +431,15 @@ ul[role="list"] { list-style: none; margin: 0; padding: 0; }
 
 .mock .seg span { flex: 1; text-align: center; padding: 0.35rem 0.3rem; border-radius: 0.45rem; color: var(--ink-soft); font-size: 0.75rem; white-space: nowrap; }
 
-.mock .seg .on { background: #1f6b58; color: #fff; }
+.mock .seg .on { background: #2f5fe3; color: #fff; }
 
 .excl { color: var(--muted); font-size: 0.8125rem; }
 
 .mono { font-family: var(--mono); font-size: 0.8125rem; color: var(--ink-soft); }
 
-.ok { display: flex; align-items: center; gap: 0.5rem; font-weight: 600; color: #1a5c4c; }
+.ok { display: flex; align-items: center; gap: 0.5rem; font-weight: 600; color: #2448c2; }
 
-.tick { width: 1rem; height: 1rem; border-radius: 50%; background: #1f6b58; position: relative; flex: none; }
+.tick { width: 1rem; height: 1rem; border-radius: 50%; background: #2f5fe3; position: relative; flex: none; }
 
 .tick::after {
   content: "";

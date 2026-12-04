@@ -12,13 +12,16 @@
   <meta property="og:title" content="LCP — a class library for your Mac">
   <meta property="og:description" content="Record the lecture. Ask your class. Cite the exact line.">
   <meta property="og:url" content="https://lcp.betanine.dev/">
-  <meta property="og:image" content="https://lcp.betanine.dev/assets/class-library.webp">
+  <meta property="og:image" content="https://lcp.betanine.dev/assets/og-lcp.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="LCP Desktop with fictional classes in the sidebar and a class note open.">
   <link rel="icon" href="/assets/lcp-icon.png?v=5" type="image/png">
   <link rel="icon" href="/assets/lcp-icon-dark.png?v=5" type="image/png" media="(prefers-color-scheme: dark)">
   <link rel="apple-touch-icon" href="/assets/lcp-icon.png?v=5">
-  <link rel="stylesheet" href="/site.css?v=20261201-2">
-  <link rel="stylesheet" href="/demo.css?v=20261202-2">
-  <script src="/demo.js?v=20261202-1" defer></script>
+  <link rel="stylesheet" href="/site.css?v=20261204-1">
+  <link rel="stylesheet" href="/demo.css?v=20261204-1">
+  <script src="/demo.js?v=20261204-1" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#content">Skip to content</a>
@@ -57,28 +60,25 @@
           <h2 class="visually-hidden" id="demo-title">Interactive demo of LCP Desktop</h2>
           <div class="desk">
             <div class="win" aria-hidden="true">
-              <div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="win-title">LCP Desktop</span></div>
+              <div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="win-title">CS 201</span><span class="win-record"><i></i>Record</span></div>
               <div class="win-body">
                 <div class="side">
                   <div class="side-brand"><img src="/assets/lcp-mark.png?v=5" alt="" width="20" height="20"><b>LCP</b></div>
-                  <ul>
-                    <li><i class="ic"></i>Class Library</li>
-                    <li><i class="ic"></i>Capture</li>
+                  <ul class="side-nav">
+                    <li><i class="ic"></i>Home</li>
+                    <li><i class="ic"></i>Chat</li>
+                    <li><i class="ic"></i>Planner</li>
                     <li><i class="ic"></i>Connections</li>
                   </ul>
-                  <p class="side-h">Fictional Autumn Term</p>
+                  <p class="side-h">Fictional Autumn Term<span>+</span></p>
                   <ul>
-                    <li class="on"><i class="ic ic-book"></i><span>CS 201<small>Data Structures</small></span></li>
-                    <li><i class="ic ic-book"></i><span>LIT 109<small>World Literature</small></span></li>
-                    <li><i class="ic ic-book"></i><span>PHIL 104<small>Ethics and Technology</small></span></li>
+                    <li><i class="ic ic-book c-gold"></i><span>BIO 140<small>Cell Biology</small></span></li>
+                    <li class="on"><i class="ic ic-book c-indigo"></i><span>CS 201<small>Data Structures</small></span></li>
+                    <li><i class="ic ic-book c-green"></i><span>LIT 109<small>World Literature</small></span></li>
+                    <li><i class="ic ic-book c-violet"></i><span>MATH 120<small>Linear Algebra</small></span></li>
+                    <li><i class="ic ic-book c-rose"></i><span>PHIL 104<small>Ethics and Technology</small></span></li>
                   </ul>
-                  <p class="side-h">Study Tools</p>
-                  <ul>
-                    <li><i class="ic"></i>Study Planner</li>
-                    <li><i class="ic"></i>University Chat</li>
-                    <li><i class="ic"></i>Chat History</li>
-                    <li><i class="ic"></i>Agent Connections</li>
-                  </ul>
+                  <p class="side-foot"><i class="ic ic-round"></i>Settings</p>
                 </div>
 
                 <div class="app">
@@ -86,37 +86,46 @@
                     <p><span class="code">CS 201</span>Fictional Autumn Term</p>
                     <strong>Data Structures</strong>
                     <span>Dr. Example</span>
+                    <span class="head-stats">3 materials · 1 note · 4 lectures</span>
+                    <span class="head-more">⋯</span>
                   </div>
-                  <div class="tabs">
-                    <span>Plan</span>
-                    <span class="tab-chat">Chat</span>
-                    <span class="tab-materials">Materials</span>
-                    <span>History</span>
-                    <span>Coursework</span>
-                    <span>Search Sources</span>
-                    <span class="tab-lectures">Lectures</span>
-                    <span class="tab-capture">Capture</span>
+                  <div class="tab-row">
+                    <div class="tabs">
+                      <span>Plan</span>
+                      <span class="tab-chat">Chat</span>
+                      <span class="tab-materials">Materials</span>
+                      <span class="tab-lectures">Lectures</span>
+                      <span>Notes</span>
+                    </div>
+                    <span class="search">Search class</span>
                   </div>
 
                   <div class="pane pane-record">
-                    <p class="pane-title">Record a lecture</p>
-                    <div class="field"><span>Class</span><span class="select">CS 201 · On this Mac</span></div>
+                    <p class="rec-bar"><span class="btn btn-blue rec-start">Record</span>Saves to Lectures in CS 201 on this Mac.</p>
                     <div class="rec">
-                      <span class="btn btn-teal rec-start">Start Recording</span>
                       <div class="rec-live">
-                        <p class="rec-time"><span class="rec-dot"></span><span data-timer>Recording · 00:08</span></p>
+                        <p class="rec-time"><span class="rec-dot"></span><span data-timer>Recording · 00:03</span></p>
                         <div class="wave"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
                         <span class="btn btn-stop">Stop and Finalize</span>
                       </div>
                     </div>
-                    <p class="hint">Saved under this class’s Lectures when you stop.</p>
+                    <div class="save-sheet">
+                      <strong class="dialog-title">Save this recording?</strong>
+                      <p class="dialog-note">Check where it goes before LCP saves it. Nothing is sent until you choose.</p>
+                      <dl class="save-facts">
+                        <div><dt>Class</dt><dd>CS 201 · Data Structures</dd></div>
+                        <div><dt>Destination</dt><dd>On this Mac</dd></div>
+                        <div><dt>Started</dt><dd>Dec 4, 2026 at 9:40 AM</dd></div>
+                      </dl>
+                      <p class="dialog-actions"><span class="btn">Discard Recording…</span><span class="btn">Decide Later</span><span class="btn btn-blue">Save to CS 201</span></p>
+                    </div>
                   </div>
 
                   <div class="pane pane-lectures">
                     <div class="lec">
                       <span class="lec-icon"></span>
                       <p><strong>Lecture 4 — Hash tables</strong><small>Nov 24, 2026 · 50:12 · On this Mac</small></p>
-                      <span class="btn btn-teal tx-start">Transcribe Locally</span>
+                      <span class="btn btn-blue tx-start">Transcribe Locally</span>
                       <span class="tag tx-done">Local transcription</span>
                     </div>
                     <div class="tx-progress"><span>Transcribing…</span><i></i></div>
@@ -129,12 +138,12 @@
                   </div>
 
                   <div class="pane pane-chat">
-                    <p class="ctx"><span class="tag">4 sources</span>Your question selects relevant passages from this class.</p>
+                    <p class="chat-head"><b>Class chat</b><span class="btn btn-sm">New Chat</span><span class="btn btn-sm">Context</span></p>
                     <div class="msg msg-you"><b>You</b><p>How did Lecture 4 explain collisions? Cite it.</p></div>
                     <div class="msg msg-reply">
                       <p class="thinking">Reviewing the latest saved sources…</p>
                       <p class="answer" data-type>Two keys collide when they hash to the same bucket. Lecture 4 handles this with chaining: each bucket keeps a short list of entries, and a low load factor keeps lookups close to constant time.</p>
-                      <p class="sources"><b>Sources · 2</b><span class="chip chip-hot">Lecture 4 · 12:31</span><span class="chip">Lecture 4 · 12:58</span></p>
+                      <p class="sources"><b>Sources used (2)</b><span class="chip chip-hot">Lecture 4 · 12:31</span><span class="chip">Lecture 4 · 12:58</span></p>
                     </div>
                     <div class="composer"><span>Message</span><span class="send"></span></div>
 
@@ -156,6 +165,7 @@
                   </div>
 
                   <div class="pane pane-materials">
+                    <p class="mats-bar"><span class="btn btn-sm">+ Add</span></p>
                     <ul class="mats">
                       <li><span class="lec-icon"></span><p><strong>CS-201-Syllabus</strong><small>PDF · Revision 2</small></p></li>
                       <li><span class="lec-icon"></span><p><strong>CS-201-Handout-1</strong><small>MD · Revision 1</small></p></li>
@@ -172,7 +182,7 @@
                         <p>No source time limit.</p>
                         <small>This creates a portable snapshot. Original audio, access grants, credentials, and other classes are excluded. Review its manifest and omissions before sending it to an external agent.</small>
                       </div>
-                      <p class="dialog-actions"><span class="btn">Cancel</span><span class="btn btn-teal">Choose Export Folder…</span></p>
+                      <p class="dialog-actions"><span class="btn">Cancel</span><span class="btn btn-blue">Choose Export Folder…</span></p>
                     </div>
                   </div>
                 </div>
@@ -183,7 +193,7 @@
           <div class="demo-controls">
             <div class="steps" role="group" aria-label="Demo steps">
               <span class="steps-thumb" aria-hidden="true"><span class="steps-progress"></span></span>
-              <button type="button" class="step" data-step="record" data-duration="6500"><span class="step-n">1</span>Record</button>
+              <button type="button" class="step" data-step="record" data-duration="8000"><span class="step-n">1</span>Record</button>
               <button type="button" class="step" data-step="transcribe" data-duration="7000"><span class="step-n">2</span>Transcribe</button>
               <button type="button" class="step" data-step="ask" data-duration="9000"><span class="step-n">3</span>Ask</button>
               <button type="button" class="step" data-step="cite" data-duration="6000"><span class="step-n">4</span>Cite</button>
@@ -192,7 +202,7 @@
             <button type="button" class="demo-toggle">Pause</button>
           </div>
           <div class="captions">
-            <p class="caption" data-for="record"><b>Record.</b> Start recording from the class you’re sitting in. The audio is saved under that class’s lectures, on your Mac.</p>
+            <p class="caption" data-for="record"><b>Record.</b> Start recording from the class you’re sitting in. When you stop, LCP asks before saving the audio under that class’s lectures, on your Mac.</p>
             <p class="caption" data-for="transcribe"><b>Transcribe.</b> Use your own ElevenLabs key, or a transcription worker you host. Every line keeps its timestamp.</p>
             <p class="caption" data-for="ask"><b>Ask.</b> The class chat picks relevant passages from this class and answers with its sources, using a model provider you add with your own key.</p>
             <p class="caption" data-for="cite"><b>Cite.</b> Open a source to see the exact passage and the revision it came from, even if the material changed later.</p>
@@ -221,7 +231,7 @@
           </article>
           <article class="card card-blue">
             <h3>In class, LCP <b>records the lecture</b></h3>
-            <p>Start recording from the class you’re in. The audio stays with that class, on your Mac.</p>
+            <p>Start recording from the class you’re in. When you stop, LCP asks before saving it, and the audio stays with that class, on your Mac.</p>
             <div class="mock mock-rec" aria-hidden="true">
               <p class="big-time">41:07</p>
               <p class="rec-label"><span class="rec-dot"></span>Recording · CS 201</p>
@@ -247,7 +257,7 @@
         <div class="grid">
           <article class="feature">
             <div class="mock mock-local" aria-hidden="true">
-              <p class="mock-h">Class Library</p>
+              <p class="mock-h">Home</p>
               <p class="stat"><b>3</b> classes <b>12</b> materials <b>9</b> lectures</p>
               <p class="where"><span class="lock"></span>On this Mac</p>
             </div>
@@ -280,7 +290,7 @@
           </article>
           <article class="feature">
             <div class="mock mock-key" aria-hidden="true">
-              <p class="mock-h">Agent Connections</p>
+              <p class="mock-h">Connections · Agents</p>
               <p class="prov"><b>Your provider</b><span>OpenAI-compatible · key in Keychain</span></p>
             </div>
             <h3>Bring your own model.</h3>
