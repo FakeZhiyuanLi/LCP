@@ -266,6 +266,22 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
         if arguments.contains("--wait-for-citation") && workspace.presentedCitation == nil { return }
         previewScheduled = true
         let output = URL(fileURLWithPath: arguments[index + 1])
+        // `--preview-click-record`: one injected click on the toolbar's Record button (build 128 fix check).
+        if workspace.allowsSyntheticDiagnostics, arguments.contains("--preview-click-record") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+                guard let main = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil && $0.frame.width >= 900 }),
+                      let frame = main.contentView?.superview?.bounds else { return }
+                // The Record button sits at the right end of the window's toolbar.
+                let point = NSPoint(x: frame.width - 62, y: frame.height - 26)
+                for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                    if let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                      windowNumber: main.windowNumber, context: nil, eventNumber: 0, clickCount: 1,
+                                                      pressure: type == .leftMouseDown ? 1 : 0) {
+                        main.sendEvent(event)
+                    }
+                }
+            }
+        }
         if arguments.contains("--preview-compositor"), #available(macOS 14.4, *) {
             // Synthetic previews only: capture this app's own workspace window through the window
             // server, so system materials such as toolbar glass appear as on screen. Uses the

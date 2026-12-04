@@ -166,25 +166,24 @@ struct ConnectionsPage: View {
     }
 }
 
+/// The toolbar's Record control (build 128 fix): one button with one identity whether or not
+/// capture is set up yet, so its popover always has an anchor. Before, the first click set up
+/// capture, which swapped the button for another view while the popover was opening, so it
+/// never appeared and a second click was needed. Capture is still set up lazily, on this first
+/// click: opening LCP never starts recording, asks for the microphone or touches the network.
 struct ToolbarRecordButton: View {
     @ObservedObject var model: WorkspaceModel
     @State private var showsPopover = false
 
     var body: some View {
-        Group {
-            if let capture = model.capture {
-                ToolbarRecordLabel(model: model, capture: capture, showsPopover: $showsPopover)
-            } else {
-                Button {
-                    model.initializeCapture()
-                    showsPopover = model.capture != nil
-                } label: {
-                    ToolbarRecordTitle(state: ToolbarRecordState(model: model))
-                }
-                .modifier(ToolbarRecordButtonStyle(recording: false))
-                .help("Record a lecture")
-            }
+        Button {
+            ToolbarRecordAction.activate(model, showsPopover: $showsPopover)
+        } label: {
+            ToolbarRecordLabelContent(model: model)
         }
+        .modifier(ToolbarRecordButtonStyle(recording: ToolbarRecordState(model: model).phase == .recording))
+        .help(ToolbarRecordAction.help(ToolbarRecordState(model: model)))
+        .accessibilityLabel(ToolbarRecordAction.accessibility(ToolbarRecordState(model: model)))
         .onChange(of: model.previewShowsRecordPopover) { _, show in
             if show { model.initializeCapture(); showsPopover = model.capture != nil }
         }
@@ -196,24 +195,26 @@ struct ToolbarRecordButton: View {
     }
 }
 
-private struct ToolbarRecordLabel: View {
-    @ObservedObject var model: WorkspaceModel
-    @ObservedObject var capture: CaptureCoordinator
-    @Binding var showsPopover: Bool
-
-    var body: some View {
-        let state = ToolbarRecordState(model: model)
-        Button {
-            if state.phase == .pendingDecision { state.activate(model) } else { showsPopover.toggle() }
-        } label: {
-            ToolbarRecordTitle(state: state)
+/// What a click on Record does.
+@MainActor
+enum ToolbarRecordAction {
+    /// First click: set up capture, then open the popover on the next run-loop turn, once the
+    /// button's label has settled. Later clicks toggle the popover; while a recording is waiting
+    /// for its save-or-discard decision, a click reopens that decision instead.
+    static func activate(_ model: WorkspaceModel, showsPopover: Binding<Bool>) {
+        if model.capture == nil {
+            model.initializeCapture()
+            guard model.capture != nil else { return }
+            let state = ToolbarRecordState(model: model)
+            if state.phase == .pendingDecision { state.activate(model); return }
+            DispatchQueue.main.async { showsPopover.wrappedValue = true }
+            return
         }
-        .modifier(ToolbarRecordButtonStyle(recording: state.phase == .recording))
-        .help(help(state))
-        .accessibilityLabel(accessibility(state))
+        let state = ToolbarRecordState(model: model)
+        if state.phase == .pendingDecision { state.activate(model) } else { showsPopover.wrappedValue.toggle() }
     }
 
-    private func help(_ state: ToolbarRecordState) -> String {
+    static func help(_ state: ToolbarRecordState) -> String {
         switch state.phase {
         case .recording: "Recording. Click to stop and finalize."
         case .pendingDecision: "A stopped recording is waiting for you to save or discard it."
@@ -221,7 +222,7 @@ private struct ToolbarRecordLabel: View {
         }
     }
 
-    private func accessibility(_ state: ToolbarRecordState) -> String {
+    static func accessibility(_ state: ToolbarRecordState) -> String {
         switch state.phase {
         case .recording: "Recording, \(state.title) elapsed"
         case .pendingDecision: state.title
@@ -230,8 +231,27 @@ private struct ToolbarRecordLabel: View {
     }
 }
 
-/// The system's own glass button at the large toolbar size (macOS 26 and later), red while
-/// recording. Earlier systems keep the toolbar's standard button.
+/// The button's label: it follows the capture coordinator once there is one (elapsed time,
+/// pending decision) without changing the button's identity.
+private struct ToolbarRecordLabelContent: View {
+    @ObservedObject var model: WorkspaceModel
+
+    var body: some View {
+        if let capture = model.capture {
+            ToolbarRecordLiveTitle(model: model, capture: capture)
+        } else {
+            ToolbarRecordTitle(state: ToolbarRecordState(model: model))
+        }
+    }
+}
+
+private struct ToolbarRecordLiveTitle: View {
+    @ObservedObject var model: WorkspaceModel
+    @ObservedObject var capture: CaptureCoordinator
+
+    var body: some View { ToolbarRecordTitle(state: ToolbarRecordState(model: model)) }
+}
+
 private struct ToolbarRecordButtonStyle: ViewModifier {
     let recording: Bool
 
