@@ -174,6 +174,63 @@ kbd {
 
 p > .badge-test:first-child, li > .badge-test:first-child { margin-left: 0; margin-right: 0.4rem; vertical-align: 0.1em; }
 
+/* Figures: screenshots of test build 136 with fictional classes. Each image links to its
+   full-size file. Narrow figures keep dialogs and panels close to their real size. */
+
+.figure { margin: 1.5rem 0 1.75rem; }
+
+.figure > a { display: block; border-radius: 12px; }
+
+.figure img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--tint);
+  box-shadow: 0 1px 2px rgb(13 20 36 / 0.06), 0 14px 32px -18px rgb(13 20 36 / 0.28);
+}
+
+.figure-md { max-width: 36rem; }
+
+.figure-sm { max-width: 26rem; }
+
+.figure-xs { max-width: 23rem; }
+
+.figure figcaption { margin-top: 0.65rem; color: var(--muted); font-size: 0.875rem; line-height: 1.5; }
+
+/* The numbered parts of a figure; the numbers match the markers drawn on the image. */
+
+.figure-key {
+  list-style: none;
+  counter-reset: key;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: 0.45rem 1.5rem;
+  margin: 1rem 0 0;
+  padding: 0;
+  font-size: 0.9375rem;
+}
+
+.figure-key > li { counter-increment: key; position: relative; padding-left: 2rem; color: var(--ink-soft); }
+
+.figure-key > li::before {
+  content: counter(key);
+  position: absolute;
+  left: 0;
+  top: 0.05rem;
+  width: 1.45rem;
+  height: 1.45rem;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--blue);
+  color: #fff;
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
 /* Tables: keyboard shortcuts and what is sent */
 
 .guide-table {

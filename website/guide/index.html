@@ -11,7 +11,7 @@
   <link rel="icon" href="/assets/lcp-icon-dark.png?v=5" type="image/png" media="(prefers-color-scheme: dark)">
   <link rel="apple-touch-icon" href="/assets/lcp-icon.png?v=5">
   <link rel="stylesheet" href="/site.css?v=20261201-2">
-  <link rel="stylesheet" href="/guide.css?v=20261204-1">
+  <link rel="stylesheet" href="/guide.css?v=20261204-2">
 </head>
 <body>
   <a class="skip-link" href="#content">Skip to content</a>
@@ -42,6 +42,7 @@
         <h2 id="purpose-title">On this page</h2>
         <p>Short, step-by-step answers to “How do I…?” for LCP Desktop: installing it, setting up your classes, importing readings, recording lectures, taking notes, and keeping your library safe.</p>
         <p>The free download is the stable build (121). Parts marked <span class="badge-test">Test builds</span> arrived after that and are only in test builds for now. To try them, <a href="#test-builds">turn on test builds</a>.</p>
+        <p>The screenshots show test build 136 with fictional classes. Select one to see it full size.</p>
       </section>
     </div>
 
@@ -50,6 +51,7 @@
         <h2 class="toc-title" id="toc-side-title">Contents</h2>
         <ol>
           <li><a href="#get-started">Get started</a></li>
+          <li><a href="#week">A week with LCP</a></li>
           <li><a href="#updates">Updates and test builds</a></li>
           <li><a href="#around">Find your way around</a></li>
           <li><a href="#materials">Materials and citations</a></li>
@@ -59,10 +61,12 @@
           <li><a href="#planner">Planner</a></li>
           <li><a href="#connections">Connections</a></li>
           <li><a href="#backups">Backups, Sync and agent access</a></li>
+          <li><a href="#move">Move to a new Mac or remove LCP</a></li>
           <li><a href="#settings">Settings at a glance</a></li>
           <li><a href="#privacy">Your data and privacy</a></li>
           <li><a href="#shortcuts">Keyboard shortcuts</a></li>
           <li><a href="#troubleshooting">Troubleshooting</a></li>
+          <li><a href="#glossary">Glossary</a></li>
         </ol>
       </nav>
 
@@ -72,6 +76,7 @@
             <summary>Contents</summary>
             <ol>
               <li><a href="#get-started">Get started</a></li>
+              <li><a href="#week">A week with LCP</a></li>
               <li><a href="#updates">Updates and test builds</a></li>
               <li><a href="#around">Find your way around</a></li>
               <li><a href="#materials">Materials and citations</a></li>
@@ -81,10 +86,12 @@
               <li><a href="#planner">Planner</a></li>
               <li><a href="#connections">Connections</a></li>
               <li><a href="#backups">Backups, Sync and agent access</a></li>
+              <li><a href="#move">Move to a new Mac or remove LCP</a></li>
               <li><a href="#settings">Settings at a glance</a></li>
               <li><a href="#privacy">Your data and privacy</a></li>
               <li><a href="#shortcuts">Keyboard shortcuts</a></li>
               <li><a href="#troubleshooting">Troubleshooting</a></li>
+              <li><a href="#glossary">Glossary</a></li>
             </ol>
           </details>
         </nav>
@@ -132,11 +139,47 @@
             <li>Check the details and choose <span class="ui">Save to …</span> (the button shows your class’s name).</li>
           </ol>
           <p>The recording appears in the class’s <span class="ui">Lectures</span> tab. See <a href="#lectures">Lectures</a> for destinations and transcripts.</p>
+          <figure class="figure figure-xs">
+            <a href="/assets/guide/record-popover.webp?v=20261204-1"><img src="/assets/guide/record-popover.webp?v=20261204-1" width="732" height="346" alt="The Record popover: Class set to CS 201 · Data Structures, the note Saves to Lectures in CS 201 on this Mac, More Recording Options… and a Record button." loading="lazy" decoding="async"></a>
+            <figcaption>The <span class="ui">Record</span> popover in the toolbar.</figcaption>
+          </figure>
         </section>
 
-        <!-- 2. Updates -->
+        <!-- 2. A week with LCP -->
+        <section id="week" class="doc-section" aria-labelledby="week-title">
+          <h2 id="week-title"><span class="num">2.</span>A week with LCP</h2>
+          <p>How the parts fit together over one week of a class. Each step links to the details.</p>
+
+          <h3 id="week-before">Before class</h3>
+          <ul>
+            <li>Open the class’s <span class="ui">Plan</span> tab to see what’s due. If the class is <a href="#canvas">subscribed to Canvas</a>, choose <span class="ui">Review next</span> to check new assignments and deadlines before they reach your coursework.</li>
+            <li>Add this week’s readings in the <span class="ui">Materials</span> tab (<a href="#add-materials">Add materials</a>).</li>
+            <li>Choose <span class="ui">Generate Plan</span> for a short study plan built from your deadlines and sources (<a href="#planner">Planner</a>).</li>
+          </ul>
+
+          <h3 id="week-during">During class</h3>
+          <ul>
+            <li>Choose <span class="ui">Record</span> in the toolbar and pick the class (<a href="#record">Record a lecture</a>). Recording continues while you use the rest of LCP, so you can take notes in the class’s <span class="ui">Notes</span> tab.</li>
+            <li>When class ends, choose <span class="ui">Stop and Finalize</span>, check the details and save it to the class (<a href="#save-recording">Save or discard a recording</a>).</li>
+          </ul>
+
+          <h3 id="week-after">After class</h3>
+          <ul>
+            <li>Transcribe the lecture, so you can search it and cite it (<a href="#transcribe">Transcribe a lecture</a>).</li>
+            <li>Ask the class’s <span class="ui">Chat</span> about the lecture and readings. Each answer lists its sources; open one to read the exact passage (<a href="#chat">Chat</a>, <a href="#reader">Open the exact source</a>).</li>
+            <li>Cite that passage in your notes with <kbd>@</kbd> (<a href="#at-citations">Cite with @</a>).</li>
+          </ul>
+
+          <h3 id="week-weekly">Once a week</h3>
+          <ul>
+            <li>Back up your library to a folder, or let LCP Sync back it up (<a href="#backups">Backups, Sync and agent access</a>).</li>
+            <li>Install updates when LCP offers them (<a href="#check-updates">Update LCP</a>).</li>
+          </ul>
+        </section>
+
+        <!-- 3. Updates -->
         <section id="updates" class="doc-section" aria-labelledby="updates-title">
-          <h2 id="updates-title"><span class="num">2.</span>Updates and test builds</h2>
+          <h2 id="updates-title"><span class="num">3.</span>Updates and test builds</h2>
 
           <h3 id="check-updates">Update LCP</h3>
           <ol class="steps" role="list">
@@ -158,12 +201,16 @@
           <p>To go back, turn <span class="ui">Receive test builds</span> off. LCP never installs an older build, so you stay on your current test build until the next stable build is released.</p>
         </section>
 
-        <!-- 3. Find your way around -->
+        <!-- 4. Find your way around -->
         <section id="around" class="doc-section" aria-labelledby="around-title">
-          <h2 id="around-title"><span class="num">3.</span>Find your way around</h2>
+          <h2 id="around-title"><span class="num">4.</span>Find your way around</h2>
 
           <h3 id="home">Home</h3>
           <p><span class="ui">Home</span> shows your classes grouped by term, and your <span class="ui">Recent materials</span>. Click a class to open it, or right-click it for the class menu. <span class="ui">Show Archived</span> brings back archived classes and terms.</p>
+          <figure class="figure">
+            <a href="/assets/guide/home.webp?v=20261204-1"><img src="/assets/guide/home.webp?v=20261204-1" width="1400" height="995" alt="Home in LCP Desktop: fictional classes grouped under two terms, each in its own colour, and a list of recent materials." loading="lazy" decoding="async"></a>
+            <figcaption><span class="ui">Home</span> lists your classes by term, with your recent materials below.</figcaption>
+          </figure>
 
           <h3 id="sidebar">The sidebar</h3>
           <ul>
@@ -183,6 +230,19 @@
             <li><span class="ui">Search class</span> (<kbd>⇧⌘F</kbd>; <kbd>⌘F</kbd> in build 121): search this class’s materials, lectures and notes.</li>
           </ul>
           <p>The Class actions menu has <span class="ui">Open Class Planner</span>, <span class="ui">Open Class Chat</span>, <span class="ui">New Note…</span>, <span class="ui">Import Material…</span>, <span class="ui">Export Class Context…</span>, <span class="ui">Edit Class…</span> and <span class="ui">Archive Class</span>. Archived classes keep all their materials and lectures.</p>
+          <figure class="figure">
+            <a href="/assets/guide/class-tour.webp?v=20261204-1"><img src="/assets/guide/class-tour.webp?v=20261204-1" width="1400" height="995" alt="A class page in LCP Desktop with numbered markers: 1 the sidebar’s pages, 2 the terms and classes, 3 the Class actions menu, 4 the tabs, 5 Search class, 6 the Record button, 7 the Lectures tab showing a transcript." loading="lazy" decoding="async"></a>
+            <ol class="figure-key" role="list">
+              <li>Home, Chat, Planner and Connections</li>
+              <li>Your terms and classes</li>
+              <li>The <span class="ui">⋯</span> Class actions menu</li>
+              <li>The class’s tabs</li>
+              <li><span class="ui">Search class</span></li>
+              <li><span class="ui">Record</span>, from any page</li>
+              <li>The open tab: here, a lecture and its transcript</li>
+            </ol>
+            <figcaption>A class page with its <span class="ui">Lectures</span> tab open.</figcaption>
+          </figure>
 
           <h3 id="organize">Organize your classes <span class="badge-test">Test builds</span></h3>
           <ul>
@@ -198,9 +258,9 @@
           <p>After you move a note or put it in the Trash, archive a class or term, sort a term A to Z, or reject an agent’s proposal, an <span class="ui">Undo</span> button appears for a few seconds.</p>
         </section>
 
-        <!-- 4. Materials -->
+        <!-- 5. Materials -->
         <section id="materials" class="doc-section" aria-labelledby="materials-title">
-          <h2 id="materials-title"><span class="num">4.</span>Materials and citations</h2>
+          <h2 id="materials-title"><span class="num">5.</span>Materials and citations</h2>
 
           <h3 id="add-materials">Add materials</h3>
           <p>In a class’s <span class="ui">Materials</span> tab, choose <span class="ui">Add</span>:</p>
@@ -232,14 +292,18 @@
             <li>choose <span class="ui">Copy citation link</span> to copy a link to this passage;</li>
             <li>choose <span class="ui">Keep for backup</span> from the more actions menu, so this exact version stays in your backups.</li>
           </ul>
+          <figure class="figure figure-sm">
+            <a href="/assets/guide/source-reader.webp?v=20261204-1"><img src="/assets/guide/source-reader.webp?v=20261204-1" width="1002" height="998" alt="The source reader for the material CS-201-Handout-1: the handout’s text, Source details, Open original file and Copy citation link." loading="lazy" decoding="async"></a>
+            <figcaption>The source reader shows the exact text a citation points to.</figcaption>
+          </figure>
 
           <h3 id="citation-links">Citation links</h3>
           <p>A citation link starts with <code>lcp://</code>. When you click one on your Mac, for example in an agent’s answer, LCP opens that exact passage. It only works on a Mac with your library.</p>
         </section>
 
-        <!-- 5. Lectures -->
+        <!-- 6. Lectures -->
         <section id="lectures" class="doc-section" aria-labelledby="lectures-title">
-          <h2 id="lectures-title"><span class="num">5.</span>Lectures</h2>
+          <h2 id="lectures-title"><span class="num">6.</span>Lectures</h2>
 
           <h3 id="record">Record a lecture</h3>
           <ul>
@@ -264,6 +328,10 @@
             <li><span class="ui">Discard Recording…</span> moves the file to the macOS Trash, where you can still restore it.</li>
             <li><span class="ui">Transcribe with ElevenLabs after saving</span> sends the audio for transcription once it’s saved. It’s off until you turn it on.</li>
           </ul>
+          <figure class="figure figure-md">
+            <a href="/assets/guide/save-recording.webp?v=20261204-1"><img src="/assets/guide/save-recording.webp?v=20261204-1" width="1292" height="718" alt="The Save this recording? sheet: class BIO 140 · Cell Biology, destination On this Mac, start time and length, the Transcribe with ElevenLabs after saving option, and Discard Recording…, Decide Later, Save to Another Class… and Save to BIO 140." loading="lazy" decoding="async"></a>
+            <figcaption><span class="ui">Save this recording?</span> shows where a recording will go before anything is saved.</figcaption>
+          </figure>
 
           <h3 id="transcribe">Transcribe a lecture</h3>
           <p>Transcription uploads the lecture’s audio to ElevenLabs on your own ElevenLabs account, which may charge you for it. Audio goes to ElevenLabs only when you ask. In test builds, LCP also asks once on each Mac before the first upload.</p>
@@ -272,6 +340,10 @@
             <li>In the class’s <span class="ui">Lectures</span> tab, select a recording. Under <span class="ui">Transcription (ElevenLabs)</span>, choose <span class="ui">Transcribe with ElevenLabs…</span>, or <span class="ui">Transcribe Again…</span> if it already has a transcript. In build 121 the button is <span class="ui">Transcribe Locally</span>.</li>
             <li>To do every lecture without a transcript, choose <span class="ui">Transcribe Missing…</span> and then <span class="ui">Start</span>. LCP sends them one at a time.</li>
           </ol>
+          <figure class="figure">
+            <a href="/assets/guide/transcribe.webp?v=20261204-1"><img src="/assets/guide/transcribe.webp?v=20261204-1" width="1400" height="561" alt="A lecture without a transcript. Its Transcription (ElevenLabs) area has Send…, Transcribe with ElevenLabs… and Recover Existing Transcript…." loading="lazy" decoding="async"></a>
+            <figcaption>A lecture without a transcript, with ElevenLabs set up.</figcaption>
+          </figure>
           <p>LCP leaves out long silence at the end of a recording. If a recording ran far past the class, the <span class="ui">Send…</span> menu lets you send only part of it. The original audio never changes. The transcript is saved in your library, split into sentence sections with their times.</p>
 
           <h3 id="recover-transcript">Recover a transcript</h3>
@@ -292,10 +364,14 @@
           <p>Older transcripts saved as one long passage can be split into sections on your Mac: <span class="ui">Settings → Classes → Transcript sections → Refine Transcript Sections…</span>. Nothing is sent anywhere.</p>
         </section>
 
-        <!-- 6. Notes -->
+        <!-- 7. Notes -->
         <section id="notes" class="doc-section" aria-labelledby="notes-title">
-          <h2 id="notes-title"><span class="num">6.</span>Notes <span class="badge-test">Test builds</span></h2>
+          <h2 id="notes-title"><span class="num">7.</span>Notes <span class="badge-test">Test builds</span></h2>
           <p>In test builds, each class’s <span class="ui">Notes</span> tab is a full-page editor with Notion-style blocks. Notes are stored as Markdown, so they stay searchable and readable by other tools. Build 121 has simpler notes.</p>
+          <figure class="figure">
+            <a href="/assets/guide/notes-editor.webp?v=20261204-1"><img src="/assets/guide/notes-editor.webp?v=20261204-1" width="1400" height="995" alt="A fictional note, Fictional Exam Review, with equations, a to-do list, a callout and a citation to CS-201-Handout-1 listed under Sources." loading="lazy" decoding="async"></a>
+            <figcaption>A note with equations, a to-do list and a citation.</figcaption>
+          </figure>
 
           <h3 id="notes-basics">Write and save a note</h3>
           <ol class="steps" role="list">
@@ -346,6 +422,10 @@
             <li><strong>Edit a selection.</strong> Select text and open <span class="ui">Ask AI</span> in the toolbar: <span class="ui">Explain</span>, <span class="ui">Summarize</span>, <span class="ui">Improve writing</span>, <span class="ui">Proofread</span>, <span class="ui">Make shorter</span>, <span class="ui">Translate…</span>, <span class="ui">Convert to LaTeX</span>, <span class="ui">Make flashcards</span> or <span class="ui">Quiz me</span>.</li>
             <li><strong>Lecture notes.</strong> Type <span class="ui">/ Lecture notes</span> and pick a transcribed lecture. The notes link each timestamp to that moment in the transcript.</li>
           </ul>
+          <figure class="figure">
+            <a href="/assets/guide/notes-ai.webp?v=20261204-1"><img src="/assets/guide/notes-ai.webp?v=20261204-1" width="1400" height="995" alt="An AI answer about binary heaps in its own block in a note, with Insert below, Replace selection, Copy, Try again and Discard." loading="lazy" decoding="async"></a>
+            <figcaption>An AI answer stays in its own block until you insert it, copy it or discard it.</figcaption>
+          </figure>
           <p>Before you send, LCP shows exactly what it will send. The answer appears in a separate block marked “Not in your note yet”. Choose <span class="ui">Insert below</span>, <span class="ui">Replace selection</span>, <span class="ui">Copy</span>, <span class="ui">Try again</span> or <span class="ui">Discard</span>. If the selected text changed after you asked, <span class="ui">Replace selection</span> is unavailable and LCP says why; <span class="ui">Insert below</span> and <span class="ui">Copy</span> still work. <kbd>Esc</kbd> stops an answer. Your note doesn’t change until you insert it, and the note’s history marks revisions with AI-written text.</p>
           <table class="guide-table">
             <caption>What AI in notes sends to your provider</caption>
@@ -368,9 +448,9 @@
           <p>If a note changed elsewhere while you were editing (for example, you accepted an agent’s proposal), LCP overwrites nothing. Choose <span class="ui">Keep Mine as a New Note</span> or <span class="ui">Reload Theirs</span>.</p>
         </section>
 
-        <!-- 7. Chat -->
+        <!-- 8. Chat -->
         <section id="chat" class="doc-section" aria-labelledby="chat-title">
-          <h2 id="chat-title"><span class="num">7.</span>Chat</h2>
+          <h2 id="chat-title"><span class="num">8.</span>Chat</h2>
           <p>Chat answers questions from your own class library, using the model provider you <a href="#providers">add in Connections</a>. Without one, Chat shows <span class="ui">Add AI Service…</span> instead of sending anything.</p>
 
           <h3 id="chat-scopes">Class chat and all-classes Chat</h3>
@@ -384,6 +464,10 @@
             <li>Type your question and choose <span class="ui">Send</span> (<kbd>⌘Return</kbd>).</li>
             <li>Read the answer. Each answer lists the sources it used. Choose one to open the exact passage.</li>
           </ol>
+          <figure class="figure">
+            <a href="/assets/guide/chat.webp?v=20261204-1"><img src="/assets/guide/chat.webp?v=20261204-1" width="1734" height="540" alt="A chat with a question about a fictional hash table quiz and an answer whose Sources used list shows CS-201-Handout-1 and PHIL-104-Handout-2." loading="lazy" decoding="async"></a>
+            <figcaption><span class="ui">Chat</span> in the sidebar answers across your classes. <span class="ui">Sources used</span> lists what an answer came from.</figcaption>
+          </figure>
           <p><span class="ui">Context</span> shows the sources LCP will send with your next message. <span class="ui">Stop</span> (<kbd>Esc</kbd>) ends a reply. If a request fails, <span class="ui">Copy Error Details</span> copies a report without your keys or class text.</p>
 
           <h3 id="chat-files">Attach files</h3>
@@ -396,9 +480,9 @@
           <p>Each message sends your question, recent messages from the conversation, and up to 24 KiB of context: the class’s details and coursework, and matching passages from its materials, notes and lecture transcripts. Attachments are sent as text excerpts, or as the original file for images and scans. Audio, keys and classes outside the chat are never sent. A message like “thanks” on its own is answered by LCP without contacting the provider.</p>
         </section>
 
-        <!-- 8. Planner -->
+        <!-- 9. Planner -->
         <section id="planner" class="doc-section" aria-labelledby="planner-title">
-          <h2 id="planner-title"><span class="num">8.</span>Planner</h2>
+          <h2 id="planner-title"><span class="num">9.</span>Planner</h2>
           <p>The Planner makes a short study plan from your deadlines, readings, notes and lecture transcripts, using your model provider.</p>
 
           <h3 id="plan-class">Plan for one class</h3>
@@ -413,15 +497,23 @@
 
           <h3 id="plan-all">Plan across classes</h3>
           <p>Choose <span class="ui">Planner</span> in the sidebar. Pick the classes to include (<span class="ui">All</span> or <span class="ui">None</span>), check <span class="ui">Coming up</span>, and choose <span class="ui">Generate Plan</span>. Saving adds the plan to each class’s notes.</p>
+          <figure class="figure">
+            <a href="/assets/guide/planner.webp?v=20261204-1"><img src="/assets/guide/planner.webp?v=20261204-1" width="1400" height="995" alt="The Planner: a goal field, the classes to include, upcoming coursework and a saved study plan with its steps." loading="lazy" decoding="async"></a>
+            <figcaption>The Planner with a saved study plan.</figcaption>
+          </figure>
 
           <h3 id="planner-sends">What the Planner sends</h3>
           <p>A snapshot of the selected classes: their details and coursework, and passages from their materials, notes and lecture transcripts. Audio, credentials and other classes are left out. Generating or saving a plan changes nothing in Canvas or your class records.</p>
         </section>
 
-        <!-- 9. Connections -->
+        <!-- 10. Connections -->
         <section id="connections" class="doc-section" aria-labelledby="connections-title">
-          <h2 id="connections-title"><span class="num">9.</span>Connections</h2>
+          <h2 id="connections-title"><span class="num">10.</span>Connections</h2>
           <p><span class="ui">Connections</span> in the sidebar holds university accounts, lecture transcription, class resources and agents. Each service has <span class="ui">Set Up…</span>, or <span class="ui">Manage…</span> once it’s connected, with <span class="ui">Check Connection</span> and <span class="ui">Disconnect</span>. Keys and sign-ins are kept in your Mac’s Keychain.</p>
+          <figure class="figure">
+            <a href="/assets/guide/connections.webp?v=20261204-1"><img src="/assets/guide/connections.webp?v=20261204-1" width="1400" height="995" alt="The Connections page: a proposal to review, university accounts for UCI Canvas, Google Drive, Gmail and Google Calendar, and ElevenLabs under Lecture transcription." loading="lazy" decoding="async"></a>
+            <figcaption><span class="ui">Connections</span> holds your accounts, lecture transcription, class resources and agents.</figcaption>
+          </figure>
 
           <h3 id="canvas">UCI Canvas</h3>
           <ol class="steps" role="list">
@@ -482,9 +574,9 @@
           <p>The export leaves out audio, access grants, credentials and other classes.</p>
         </section>
 
-        <!-- 10. Backups and Sync -->
+        <!-- 11. Backups and Sync -->
         <section id="backups" class="doc-section" aria-labelledby="backups-title">
-          <h2 id="backups-title"><span class="num">10.</span>Backups, Sync and agent access</h2>
+          <h2 id="backups-title"><span class="num">11.</span>Backups, Sync and agent access</h2>
 
           <h3 id="backup-folder">Back up to a folder</h3>
           <ol class="steps" role="list">
@@ -520,10 +612,37 @@
           <p>Tokens expire after 180 days. <span class="ui">Rotate…</span> gives the agent a new token, and <span class="ui">Revoke…</span> ends access and deletes the shared copy from the server.</p>
         </section>
 
-        <!-- 11. Settings -->
+        <!-- 12. Move to a new Mac or remove LCP -->
+        <section id="move" class="doc-section" aria-labelledby="move-title">
+          <h2 id="move-title"><span class="num">12.</span>Move to a new Mac or remove LCP</h2>
+
+          <h3 id="new-mac">Move your library to a new Mac</h3>
+          <ol class="steps" role="list">
+            <li>On the old Mac, choose <span class="ui">File → Back Up Library…</span>, select <span class="ui">Include linked lecture audio</span> to bring your recordings, and save the backup to a new, empty folder, for example on an external drive.</li>
+            <li>On the new Mac, <a href="#install">install LCP Desktop</a> and open it.</li>
+            <li>In <span class="ui">Settings → General</span>, choose <span class="ui">Restore Verified Backup…</span>, pick the backup folder and choose <span class="ui">Validate and Restore</span>. LCP checks the whole backup before it replaces the new Mac’s library.</li>
+            <li>Set up your services again. Keys and sign-ins are never in backups, so add your ElevenLabs key and model provider, connect Canvas and Google, and sign in to LCP Sync. Agent grants need to be set up again too.</li>
+          </ol>
+          <p>LCP Sync’s <span class="ui">Restore into a New Library…</span> brings back terms, classes, lecture details and transcripts, but not audio, materials, notes, chats, coursework or connections. To move everything, use a folder backup.</p>
+
+          <h3 id="remove">Remove LCP and your data</h3>
+          <ol class="steps" role="list">
+            <li>If you might want your work later, <a href="#backup-folder">back it up</a> first.</li>
+            <li>In <span class="ui">Connections</span>, open each connected service and choose <span class="ui">Disconnect</span>, and remove your model providers with <span class="ui">Remove Provider</span>. This removes their keys and sign-ins from your Mac’s Keychain. You can also revoke LCP’s access in Canvas or your Google account.</li>
+            <li>If you use LCP Sync, choose <span class="ui">Delete Account…</span> in <span class="ui">Settings → Accounts → LCP Sync</span>. The server deletes the account and all its backups after 7 days.</li>
+            <li>Find your library: <span class="ui">Settings → General → Library → Show Library in Finder</span>. Unless you chose another place, it’s the <code>LCP Desktop</code> folder in <code>~/Library/Application Support</code>, and your recordings are in its <code>Recordings</code> folder.</li>
+            <li>Quit LCP. Move <span class="ui">LCP Desktop</span> from Applications, and the library folder, to the Trash.</li>
+          </ol>
+        </section>
+
+        <!-- 13. Settings -->
         <section id="settings" class="doc-section" aria-labelledby="settings-title">
-          <h2 id="settings-title"><span class="num">11.</span>Settings at a glance</h2>
+          <h2 id="settings-title"><span class="num">13.</span>Settings at a glance</h2>
           <p>Open Settings from the bottom of the sidebar.</p>
+          <figure class="figure figure-md">
+            <a href="/assets/guide/settings-general.webp?v=20261204-1"><img src="/assets/guide/settings-general.webp?v=20261204-1" width="1400" height="1860" alt="Settings, General: Appearance, Library with its location and size, Backup and Recovery, and Updates." loading="lazy" decoding="async"></a>
+            <figcaption><span class="ui">Settings → General</span>.</figcaption>
+          </figure>
           <dl class="settings-list">
             <dt>General</dt>
             <dd><span class="ui">Appearance</span> <span class="badge-test">Test builds</span>, <span class="ui">Library</span> (where it lives, <span class="ui">Show Library in Finder</span>, and <span class="ui">Library size</span> <span class="badge-test">Test builds</span>, which warns from 75% of the limit), <span class="ui">Backup and Recovery</span>, and <span class="ui">Updates</span>.</dd>
@@ -536,9 +655,9 @@
           </dl>
         </section>
 
-        <!-- 12. Privacy -->
+        <!-- 14. Privacy -->
         <section id="privacy" class="doc-section" aria-labelledby="privacy-title">
-          <h2 id="privacy-title"><span class="num">12.</span>Your data and privacy</h2>
+          <h2 id="privacy-title"><span class="num">14.</span>Your data and privacy</h2>
           <p>Your class library stays on your Mac. Data leaves it only when you use a service:</p>
           <ul>
             <li><strong>Canvas and Google:</strong> when you connect, import or refresh. Your Mac talks to them directly.</li>
@@ -552,9 +671,9 @@
           <p>Keys and sign-ins stay in your Mac’s Keychain and are never in backups or exports. Details about the server are in the <a href="/privacy/">privacy notice</a>.</p>
         </section>
 
-        <!-- 13. Shortcuts -->
+        <!-- 15. Shortcuts -->
         <section id="shortcuts" class="doc-section" aria-labelledby="shortcuts-title">
-          <h2 id="shortcuts-title"><span class="num">13.</span>Keyboard shortcuts</h2>
+          <h2 id="shortcuts-title"><span class="num">15.</span>Keyboard shortcuts</h2>
 
           <h3 id="shortcuts-app">Anywhere in LCP</h3>
           <table class="guide-table shortcuts">
@@ -597,9 +716,9 @@
           <p>In the equation editor, Return is Done, <kbd>⇧Return</kbd> adds a line and <kbd>Esc</kbd> cancels.</p>
         </section>
 
-        <!-- 14. Troubleshooting -->
+        <!-- 16. Troubleshooting -->
         <section id="troubleshooting" class="doc-section" aria-labelledby="troubleshooting-title">
-          <h2 id="troubleshooting-title"><span class="num">14.</span>Troubleshooting</h2>
+          <h2 id="troubleshooting-title"><span class="num">16.</span>Troubleshooting</h2>
 
           <h3 id="ts-first-launch">macOS won’t open LCP the first time</h3>
           <p>Open <span class="ui">System Settings → Privacy &amp; Security</span>, find the message about LCP Desktop and choose <span class="ui">Open Anyway</span>. See <a href="https://support.apple.com/en-us/102445">Apple’s guide</a>.</p>
@@ -632,11 +751,50 @@
           <h3 id="ts-library">LCP says the library is unavailable</h3>
           <p>Your existing files are kept. Choose <span class="ui">Recover Backup to a New Library…</span> to restore a verified backup.</p>
           <p><span class="badge-test">Test builds</span>If the library’s database is missing or damaged, LCP shows a recovery page instead of the library: choose <span class="ui">Restore from Backup…</span>, <span class="ui">Locate…</span> if you moved the library, or <span class="ui">Quit LCP</span>. LCP never creates an empty library in its place. A library made by a newer LCP opens once you update.</p>
+          <figure class="figure figure-md">
+            <a href="/assets/guide/library-recovery.webp?v=20261204-1"><img src="/assets/guide/library-recovery.webp?v=20261204-1" width="1400" height="684" alt="The recovery page: Library database is missing or damaged, with Restore from Backup…, Locate… and Quit LCP." loading="lazy" decoding="async"></a>
+            <figcaption>The recovery page for a missing or damaged library.</figcaption>
+          </figure>
 
           <h3 id="ts-synced-folder">LCP warns that the library is in a synced folder <span class="badge-test">Test builds</span></h3>
           <p>LCP warns you once if your library is inside iCloud Drive, Dropbox, Google Drive or OneDrive. Syncing a library while LCP has it open can damage it. Keep it in a folder that isn’t synced, and use <a href="#backup-folder">Back Up Library</a> or <a href="#sync">LCP Sync</a> instead.</p>
 
           <p>Still stuck? Ask on <a href="https://github.com/FakeZhiyuanLi/LCP">GitHub</a>.</p>
+        </section>
+
+        <!-- 17. Glossary -->
+        <section id="glossary" class="doc-section" aria-labelledby="glossary-title">
+          <h2 id="glossary-title"><span class="num">17.</span>Glossary</h2>
+          <dl class="settings-list glossary">
+            <dt id="g-term">Term</dt>
+            <dd>A school term that groups your classes, such as Autumn 2026.</dd>
+            <dt id="g-class">Class</dt>
+            <dd>One course. Each class has its own <span class="ui">Plan</span>, <span class="ui">Chat</span>, <span class="ui">Materials</span>, <span class="ui">Lectures</span> and <span class="ui">Notes</span>.</dd>
+            <dt id="g-material">Material</dt>
+            <dd>A reading, slide deck, web link or imported item saved in a class.</dd>
+            <dt id="g-revision">Revision</dt>
+            <dd>One saved version of a material, transcript or note. LCP never overwrites a revision; a change becomes a new one.</dd>
+            <dt id="g-lecture">Lecture</dt>
+            <dd>A recording saved under a class, with its transcript once you transcribe it.</dd>
+            <dt id="g-citation">Citation</dt>
+            <dd>A pointer to an exact passage in an exact revision. Opening it shows that passage, even after a newer version arrives.</dd>
+            <dt id="g-citation-link">Citation link</dt>
+            <dd>A link starting with <code>lcp://</code> that opens a citation in LCP on a Mac with your library.</dd>
+            <dt id="g-coursework">Coursework</dt>
+            <dd>Assignments and deadlines on a class’s <span class="ui">Plan</span> tab, from Canvas or added by you.</dd>
+            <dt id="g-subscribed">Subscribed class</dt>
+            <dd>A class linked to a Canvas course with <span class="ui">Automatically import new Canvas updates</span> on. Only subscribed classes get future Canvas updates.</dd>
+            <dt id="g-context">Class context</dt>
+            <dd>The class’s details, coursework and matching passages that LCP sends with a chat message or a plan, or writes to <code>context.md</code> with <span class="ui">Export Class Context…</span>.</dd>
+            <dt id="g-provider">Model provider</dt>
+            <dd>The AI service that Chat, the Planner and AI in notes use, added with your own key (“bring your own key”).</dd>
+            <dt id="g-grant">Grant</dt>
+            <dd>Permission for one agent to read the classes you choose, either on your Mac or through LCP Sync. You can revoke it at any time.</dd>
+            <dt id="g-proposal">Proposal</dt>
+            <dd>A note an agent suggests. It waits on the Connections page until you accept or reject it.</dd>
+            <dt id="g-test-builds">Test builds</dt>
+            <dd>Newer builds with features that haven’t reached the stable channel yet. Turn them on in <span class="ui">Settings → General → Updates</span>.</dd>
+          </dl>
         </section>
       </div>
     </div>

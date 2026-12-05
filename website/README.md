@@ -4,6 +4,8 @@ The public site at [lcp.betanine.dev](https://lcp.betanine.dev/) has three pages
 
 The guide describes the newest test build and marks features that aren't in the stable download with a “Test builds” badge. When a release changes a label, menu path or shortcut, update the guide and its date, and remove a badge once its feature reaches the stable channel.
 
+The guide's screenshots in `assets/guide/` are lossless WebP files cropped from LCP Desktop's synthetic preview mode (a temporary `--demo` profile with fictional classes, rendered with `--render-preview`). Never use a real library for them. When a release changes a pictured screen, render it again, keep the crop and raise the images' `?v=` value.
+
 The host's Content Security Policy allows only same-origin styles, images and scripts. Keep styles in `site.css`, `demo.css` and `guide.css` and scripts in `demo.js`: inline `style` attributes, `<style>` elements and inline scripts are blocked.
 
 ## Deploy
