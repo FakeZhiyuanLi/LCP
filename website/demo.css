@@ -62,23 +62,31 @@
   font-size: 12.5px;
 }
 
-.side-brand { display: flex; align-items: center; gap: 8px; margin: 2px 6px 14px; font-size: 15px; }
+.side-brand { display: flex; align-items: center; gap: 8px; margin: 0 6px 14px; font-size: 17px; letter-spacing: -0.4px; color: #1b1f24; }
 
-.side-brand img { border-radius: 5px; }
+.side-brand img { border-radius: 7px; }
 
 .side ul { list-style: none; margin: 0; padding: 0; }
 
-.side li { display: flex; align-items: center; gap: 9px; padding: 5px 8px; border-radius: 7px; color: #2b3140; }
+.side ul { display: grid; gap: 2px; }
 
-.side li small { display: block; color: #667085; font-size: 11px; }
+.side li { position: relative; display: flex; align-items: center; gap: 9px; padding: 6px 8px 6px 11px; border-radius: 8px; color: #1b1f24; }
 
-.side li.on { background: #e8eefc; box-shadow: inset 3px 0 0 #2f5fe3; }
+.side-classes li > span { font-weight: 600; }
 
-.side-h { margin: 14px 8px 5px !important; font-size: 11px; font-weight: 600; color: #667085; }
+.side li small { display: block; margin-top: 1px; color: #5a626c; font-size: 10.5px; font-weight: 400; }
 
-.ic { flex: none; width: 13px; height: 13px; border: 1.5px solid #6b7486; border-radius: 4px; opacity: 0.85; }
+/* The selected row: a tinted fill and a short accent capsule, as in the app. */
+.side li.on { background: #e8eefc; }
 
-.ic-book { border-radius: 2px 4px 4px 2px; }
+.side li.on::before { content: ""; position: absolute; left: 4px; top: 50%; width: 3px; height: 13px; margin-top: -6.5px; border-radius: 2px; background: #2f5fe3; }
+
+.side-h { margin: 14px 4px 4px 7px !important; font-size: 11px; font-weight: 600; color: #5a626c; }
+
+/* Icons: an inline SVG sprite drawn like the app's symbols, stroked in the current colour. */
+.sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
+
+.si { flex: none; width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; color: #5a626c; }
 
 /* App area */
 
@@ -410,19 +418,22 @@
 
 .side-nav { margin-bottom: 4px !important; }
 
-.side-h { display: flex; justify-content: space-between; }
+.side-h { display: flex; align-items: center; gap: 5px; }
 
-.side-h span { font-size: 13px; font-weight: 500; }
+.side-h span { flex: 1; min-width: 0; }
 
-.side-foot { display: flex; align-items: center; gap: 9px; margin: auto 8px 2px !important; color: #2b3140; }
+.si-chev { width: 10px; height: 10px; stroke-width: 2.8; }
 
-.ic-round { border-radius: 50%; }
+.si-plus { width: 11px; height: 11px; margin-right: 4px; stroke-width: 2.4; }
 
-.c-gold { border-color: #b08a2e; }
-.c-indigo { border-color: #3f51d6; }
-.c-green { border-color: #2f8a5b; }
-.c-violet { border-color: #7a4fd0; }
-.c-rose { border-color: #c2414b; }
+.side-foot { display: flex; align-items: center; gap: 9px; margin: auto -10px -14px !important; padding: 10px 19px 12px; border-top: 1px solid #e5e8f0; color: #1b1f24; }
+
+/* Class colours: the app's mustard, cobalt, mint, plum and peach. */
+.c-gold { color: #946f16; }
+.c-indigo { color: #3d50c9; }
+.c-green { color: #205a42; }
+.c-violet { color: #422578; }
+.c-rose { color: #934435; }
 
 .class-head { position: relative; }
 
